@@ -11,7 +11,11 @@ from threading import RLock
 from typing import Dict, Iterable, Optional
 
 from src.data.stock_mapping import is_meaningful_stock_name
-from src.services.market_symbol_utils import get_suffix_market, suffix_base_lookup_allowed
+from src.services.market_symbol_utils import (
+    get_suffix_market,
+    is_valid_tw_base_code,
+    suffix_base_lookup_allowed,
+)
 from src.services.stock_index_remote_service import (
     get_remote_stock_index_cache_path,
     is_valid_remote_stock_index_file,
@@ -51,6 +55,8 @@ _STOCK_CODE_CANDIDATES_CACHE: Dict[str, tuple[str, ...]] | None = None
 _ACTIVE_INDEX_ROWS_CACHE: list | None = None
 _CHAT_INDEX_PAYLOAD_CACHE: list | None = None
 _CHAT_STOCK_LOOKUP_CACHE: dict | None = None
+_TW_CODE_LOOKUP_CACHE: Dict[str, str] | None = None
+_TW_NAME_LOOKUP_CACHE: Dict[str, str] | None = None
 _REMOTE_INDEX_VALIDITY_CACHE: tuple[Path, float, int, bool] | None = None
 _STOCK_INDEX_CACHE_LOCK = RLock()
 
@@ -343,6 +349,91 @@ def resolve_index_stock_code_candidates(query: str) -> tuple[str, ...]:
     if not code:
         return ()
     return get_stock_code_candidates_map().get(code, ())
+
+
+def _load_tw_lookup_caches() -> tuple[Dict[str, str], Dict[str, str]]:
+    """Lazily load TW-only bare-code and Chinese-name lookup tables from the stock index."""
+    global _TW_CODE_LOOKUP_CACHE, _TW_NAME_LOOKUP_CACHE
+
+    if _TW_CODE_LOOKUP_CACHE is not None and _TW_NAME_LOOKUP_CACHE is not None:
+        return _TW_CODE_LOOKUP_CACHE, _TW_NAME_LOOKUP_CACHE
+
+    with _STOCK_INDEX_CACHE_LOCK:
+        if _TW_CODE_LOOKUP_CACHE is not None and _TW_NAME_LOOKUP_CACHE is not None:
+            return _TW_CODE_LOOKUP_CACHE, _TW_NAME_LOOKUP_CACHE
+
+        code_map: Dict[str, str] = {}
+        name_candidates: Dict[str, set[str]] = {}
+        remote_path = get_remote_stock_index_cache_path()
+        raw_items: list = []
+        for index_path in _get_fresh_stock_index_candidates(get_stock_index_candidate_paths(), remote_path):
+            try:
+                loaded = _load_stock_index_payload(index_path)
+                if _same_path(index_path, remote_path):
+                    validate_stock_index_payload(loaded)
+                raw_items = loaded
+                break
+            except (OSError, TypeError, ValueError) as exc:
+                logger.debug("[StockName] Failed to load TW lookup index %s: %s", index_path, exc)
+
+        for item in raw_items:
+            if not isinstance(item, list) or len(item) < 9:
+                continue
+            if item[8] is False:
+                continue
+            canonical = str(item[0] or "").strip().upper()
+            market = str(item[6] or "").strip().upper()
+            if market != "TW" and get_suffix_market(canonical) != "tw":
+                continue
+            if "." not in canonical:
+                continue
+            base, suffix = canonical.rsplit(".", 1)
+            if suffix not in {"TW", "TWO"} or not is_valid_tw_base_code(base):
+                continue
+            # Prefer TWSE (.TW) over TPEx (.TWO) if the same base ever appears in both.
+            if base not in code_map or suffix == "TW":
+                code_map[base] = canonical
+            code_map[canonical] = canonical
+
+            name = str(item[2] or "").strip()
+            aliases = item[5] if isinstance(item[5], list) else []
+            for label in [name, *(a for a in aliases if isinstance(a, str))]:
+                norm_label = "".join(unicodedata.normalize("NFKC", label).split()).casefold()
+                if norm_label and not norm_label.isdigit():
+                    name_candidates.setdefault(norm_label, set()).add(canonical)
+
+        name_map = {
+            key: next(iter(codes))
+            for key, codes in name_candidates.items()
+            if len(codes) == 1
+        }
+        _TW_CODE_LOOKUP_CACHE = code_map
+        _TW_NAME_LOOKUP_CACHE = name_map
+        return _TW_CODE_LOOKUP_CACHE, _TW_NAME_LOOKUP_CACHE
+
+
+def resolve_tw_stock_code(raw_code: str) -> str | None:
+    """Resolve a Taiwan bare code (e.g. '2330', '6488', '00878', '00407A', '00679B', '2881A') to canonical '.TW'/'.TWO'."""
+    text = unicodedata.normalize("NFKC", str(raw_code or "")).strip().upper()
+    if not text:
+        return None
+    if text.startswith("TW."):
+        text = text[3:].strip()
+    elif text.startswith("TW") and is_valid_tw_base_code(text[2:]):
+        text = text[2:]
+    if not text:
+        return None
+    code_map, _ = _load_tw_lookup_caches()
+    return code_map.get(text)
+
+
+def resolve_tw_stock_name(name: str) -> str | None:
+    """Resolve a Taiwan stock name or alias (e.g. '台積電', 'TSMC', '環球晶') to canonical '.TW'/'.TWO'."""
+    norm = "".join(unicodedata.normalize("NFKC", str(name or "")).split()).casefold()
+    if not norm:
+        return None
+    _, name_map = _load_tw_lookup_caches()
+    return name_map.get(norm)
 
 
 def get_stock_code_candidates_map() -> Dict[str, tuple[str, ...]]:
@@ -706,6 +797,7 @@ def clear_stock_index_cache() -> None:
     global _REMOTE_INDEX_VALIDITY_CACHE
     global _STOCK_CODE_CANDIDATES_CACHE, _STOCK_CODE_LOOKUP_CACHE, _STOCK_INDEX_CACHE
     global _ACTIVE_INDEX_ROWS_CACHE, _CHAT_INDEX_PAYLOAD_CACHE, _CHAT_STOCK_LOOKUP_CACHE
+    global _TW_CODE_LOOKUP_CACHE, _TW_NAME_LOOKUP_CACHE
     with _STOCK_INDEX_CACHE_LOCK:
         _STOCK_INDEX_CACHE = None
         _STOCK_CODE_LOOKUP_CACHE = None
@@ -713,6 +805,8 @@ def clear_stock_index_cache() -> None:
         _ACTIVE_INDEX_ROWS_CACHE = None
         _CHAT_INDEX_PAYLOAD_CACHE = None
         _CHAT_STOCK_LOOKUP_CACHE = None
+        _TW_CODE_LOOKUP_CACHE = None
+        _TW_NAME_LOOKUP_CACHE = None
         _REMOTE_INDEX_VALIDITY_CACHE = None
 
 

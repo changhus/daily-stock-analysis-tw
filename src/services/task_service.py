@@ -108,7 +108,7 @@ class TaskService:
         else:
             normalized_code = resolve_index_stock_code_for_analysis(code)
         if not normalized_code:
-            raise ValueError("股票代码不能为空或仅包含空白字符")
+            raise ValueError("股票代號不能為空或僅包含空白字符")
 
         task_id = f"{normalized_code}_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
 
@@ -131,7 +131,7 @@ class TaskService:
 
         return {
             "success": True,
-            "message": "分析任务已提交，将异步执行并推送通知",
+            "message": "分析任務已提交，將非同步執行並推播通知",
             "code": normalized_code,
             "task_id": task_id,
             "report_type": report_type.value
@@ -238,7 +238,7 @@ class TaskService:
                 logger.info(f"[TaskService] Stock {code} analysis completed: {result.operation_advice}")
                 return {"success": True, "task_id": task_id, "result": result_data}
             else:
-                fail_message = "分析返回空结果"
+                fail_message = "分析返回空結果"
                 log_fail_message = "empty analysis result"
                 if result is not None:
                     fail_message = result.error_message or fail_message

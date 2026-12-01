@@ -20,18 +20,18 @@ interface PaletteItem {
 }
 
 const STATIC_COMMANDS: PaletteItem[] = [
-  { id: 'nav-home', titleZh: '首页工作台', titleEn: 'Home Dashboard', subtitleZh: '分析与决策报告主工作台', subtitleEn: 'Single-stock analysis & reports', keywords: 'home dashboard report 首页 报告 分析', to: '/' },
-  { id: 'nav-chat', titleZh: '策略问股 Agent', titleEn: 'Agent Ask Chat', subtitleZh: '20 种内置策略多轮对话分析', subtitleEn: 'Multi-turn strategy Q&A', keywords: 'chat ask agent strategy 问股 策略 对话', to: '/chat' },
-  { id: 'nav-screening', titleZh: '智能选股', titleEn: 'Stock Screening', subtitleZh: '多因子与自然语言条件筛选', subtitleEn: 'Multi-factor & NL screening', keywords: 'screening filter quant 选股 筛选', to: '/screening' },
-  { id: 'nav-portfolio', titleZh: '真实持仓与风控', titleEn: 'Portfolio & Risk', subtitleZh: '账户快照、相关性压力测试与仓位计算', subtitleEn: 'Holdings, correlation & risk control', keywords: 'portfolio holdings risk stress 持仓 组合 风险 压力测试', to: '/portfolio' },
-  { id: 'nav-signals', titleZh: 'AI 决策信号池', titleEn: 'AI Decision Signals', subtitleZh: '结构化信号与止盈止损跟踪', subtitleEn: 'Tracked AI signals & outcomes', keywords: 'signals decision 建议 信号', to: '/decision-signals' },
-  { id: 'nav-backtest', titleZh: '历史回测', titleEn: 'Backtest', subtitleZh: 'T+N 历史胜率与方向验证', subtitleEn: 'Historical outcome evaluation', keywords: 'backtest 回测 胜率', to: '/backtest' },
-  { id: 'nav-alerts', titleZh: '实时告警中心', titleEn: 'Alerts', subtitleZh: '价格与观点失效盯盘触发器', subtitleEn: 'Price & thesis watch rules', keywords: 'alerts monitor 告警 盯盘 监控', to: '/alerts' },
-  { id: 'nav-data', titleZh: '数据源中心', titleEn: 'Data Center', subtitleZh: '行情源可用性与优先级诊断', subtitleEn: 'Quote & news source diagnostics', keywords: 'data provider quote 数据中心 行情', to: '/data' },
-  { id: 'nav-usage', titleZh: 'Token 用量监控', titleEn: 'Token Usage', subtitleZh: 'LLM 调用统计与费用核算', subtitleEn: 'LLM calls & token accounting', keywords: 'usage token llm cost 用量 统计', to: '/usage' },
-  { id: 'nav-settings', titleZh: '系统设置', titleEn: 'Settings', subtitleZh: '全局参数搜索与系统体检', subtitleEn: 'System configuration & Doctor', keywords: 'settings config env doctor 设置 配置 体检', to: '/settings' },
-  { id: 'cfg-llm', titleZh: '设置 -> AI 模型接入', titleEn: 'Settings -> AI Models', subtitleZh: '管理 Gemini / DeepSeek / Modelflare / 多渠道', subtitleEn: 'Configure LLM channels & keys', keywords: 'llm model api key gemini deepseek modelflare 模型 渠道', to: '/settings?category=ai_model' },
-  { id: 'cfg-notify', titleZh: '设置 -> 推送通知', titleEn: 'Settings -> Notifications', subtitleZh: '配置微信/飞书/Telegram/Discord 并一键测试', subtitleEn: 'Configure & test webhooks', keywords: 'notify webhook wechat feishu telegram discord 通知 推送 飞书 微信', to: '/settings?category=notification' },
+  { id: 'nav-home', titleZh: '首頁工作臺', titleEn: 'Home Dashboard', subtitleZh: '分析與決策報告主工作臺', subtitleEn: 'Single-stock analysis & reports', keywords: 'home dashboard report 首頁 報告 分析', to: '/' },
+  { id: 'nav-chat', titleZh: '策略問股 Agent', titleEn: 'Agent Ask Chat', subtitleZh: '20 種內置策略多輪對話分析', subtitleEn: 'Multi-turn strategy Q&A', keywords: 'chat ask agent strategy 問股 策略 對話', to: '/chat' },
+  { id: 'nav-screening', titleZh: '智能選股', titleEn: 'Stock Screening', subtitleZh: '多因子與自然語言條件篩選', subtitleEn: 'Multi-factor & NL screening', keywords: 'screening filter quant 選股 篩選', to: '/screening' },
+  { id: 'nav-portfolio', titleZh: '真實持股與風控', titleEn: 'Portfolio & Risk', subtitleZh: '帳戶快照、相關性壓力測試與倉位計算', subtitleEn: 'Holdings, correlation & risk control', keywords: 'portfolio holdings risk stress 持股 組合 風險 壓力測試', to: '/portfolio' },
+  { id: 'nav-signals', titleZh: 'AI 決策信號池', titleEn: 'AI Decision Signals', subtitleZh: '結構化信號與停利停損跟蹤', subtitleEn: 'Tracked AI signals & outcomes', keywords: 'signals decision 建議 信號', to: '/decision-signals' },
+  { id: 'nav-backtest', titleZh: '歷史回測', titleEn: 'Backtest', subtitleZh: 'T+N 歷史勝率與方向驗證', subtitleEn: 'Historical outcome evaluation', keywords: 'backtest 回測 勝率', to: '/backtest' },
+  { id: 'nav-alerts', titleZh: '即時警示中心', titleEn: 'Alerts', subtitleZh: '價格與觀點失效盯盤觸發器', subtitleEn: 'Price & thesis watch rules', keywords: 'alerts monitor 警示 盯盤 監控', to: '/alerts' },
+  { id: 'nav-data', titleZh: '資料來源中心', titleEn: 'Data Center', subtitleZh: '行情源可用性與優先級診斷', subtitleEn: 'Quote & news source diagnostics', keywords: 'data provider quote 資料中心 行情', to: '/data' },
+  { id: 'nav-usage', titleZh: 'Token 用量監控', titleEn: 'Token Usage', subtitleZh: 'LLM 呼叫統計與費用核算', subtitleEn: 'LLM calls & token accounting', keywords: 'usage token llm cost 用量 統計', to: '/usage' },
+  { id: 'nav-settings', titleZh: '系統設定', titleEn: 'Settings', subtitleZh: '全局參數搜尋與系統體檢', subtitleEn: 'System configuration & Doctor', keywords: 'settings config env doctor 設定 配置 體檢', to: '/settings' },
+  { id: 'cfg-llm', titleZh: '設定 -> AI 模型接入', titleEn: 'Settings -> AI Models', subtitleZh: '管理 Gemini / DeepSeek / Modelflare / 多管道', subtitleEn: 'Configure LLM channels & keys', keywords: 'llm model api key gemini deepseek modelflare 模型 管道', to: '/settings?category=ai_model' },
+  { id: 'cfg-notify', titleZh: '設定 -> 推播通知', titleEn: 'Settings -> Notifications', subtitleZh: '配置微信/飛書/Telegram/Discord 並一鍵測試', subtitleEn: 'Configure & test webhooks', keywords: 'notify webhook wechat feishu telegram discord 通知 推播 飛書 微信', to: '/settings?category=notification' },
 ];
 
 const TICKER_PATTERN = /^[A-Za-z0-9.]{2,12}$/;

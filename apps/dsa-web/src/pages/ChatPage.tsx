@@ -54,12 +54,12 @@ const QUICK_QUESTIONS: Array<{
   skill: string;
   stockContext?: ActiveStockContext;
 }> = [
-  { label: '用缠论分析茅台', skill: 'chan_theory', stockContext: { stock_code: '600519', stock_name: '贵州茅台' } },
-  { label: '波浪理论看宁德时代', skill: 'wave_theory', stockContext: { stock_code: '300750', stock_name: '宁德时代' } },
-  { label: '分析比亚迪趋势', skill: 'bull_trend', stockContext: { stock_code: '002594', stock_name: '比亚迪' } },
-  { label: '用箱体震荡分析 A 股中芯国际 688981', skill: 'box_oscillation', stockContext: { stock_code: '688981', stock_name: '中芯国际' } },
-  { label: '分析腾讯 hk00700', skill: 'bull_trend', stockContext: { stock_code: 'HK00700', stock_name: '腾讯控股' } },
-  { label: '用情绪周期分析东方财富', skill: 'emotion_cycle', stockContext: { stock_code: '300059', stock_name: '东方财富' } },
+  { label: '用纏論分析台積電 2330', skill: 'chan_theory', stockContext: { stock_code: '2330.TW', stock_name: '台積電' } },
+  { label: '波浪理論看鴻海 2317', skill: 'wave_theory', stockContext: { stock_code: '2317.TW', stock_name: '鴻海' } },
+  { label: '分析聯發科 2454 趨勢', skill: 'bull_trend', stockContext: { stock_code: '2454.TW', stock_name: '聯發科' } },
+  { label: '用箱體震盪分析台達電 2308', skill: 'box_oscillation', stockContext: { stock_code: '2308.TW', stock_name: '台達電' } },
+  { label: '分析元大台灣50（0050）', skill: 'bull_trend', stockContext: { stock_code: '0050.TW', stock_name: '元大台灣50' } },
+  { label: '用情緒週期分析上櫃環球晶 6488', skill: 'emotion_cycle', stockContext: { stock_code: '6488.TWO', stock_name: '環球晶' } },
 ];
 
 const MAX_SELECTED_SKILLS = 3;
@@ -551,7 +551,7 @@ const ChatPage: React.FC = () => {
     setDeleteConfirmId(null);
   }, [deleteConfirmId, sessionId, loadSessions, handleStartNewChat]);
 
-  // Handle follow-up from report page: ?stock=600519&name=贵州茅台&recordId=xxx
+  // Handle follow-up from report page: ?stock=600519&name=貴州茅臺&recordId=xxx
   useEffect(() => {
     const rawStockCode = searchParams.get('stock');
     if (!rawStockCode) {
@@ -1534,7 +1534,7 @@ const ChatPage: React.FC = () => {
                       <div
                         className="flex w-full flex-wrap items-center gap-1 pb-1"
                         role="group"
-                        aria-label={language === 'en' ? 'Strategy categories' : '策略分类'}
+                        aria-label={language === 'en' ? 'Strategy categories' : '策略分類'}
                       >
                         {BUILTIN_STRATEGY_CATEGORIES.map((categoryId) => {
                           const count = skillCategoryCounts[categoryId];

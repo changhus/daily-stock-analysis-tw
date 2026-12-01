@@ -29,4 +29,16 @@ describe('reportLanguage ko support', () => {
     expect(getSentimentLabel(10, 'ko')).toBe('매우 비관');
     expect(getSentimentLabel(90, 'en')).toBe('Very Bullish');
   });
+
+  it('normalizes and renders Traditional Chinese (zh-tw) report copy and sentiment labels', () => {
+    expect(normalizeReportLanguage('zh-TW')).toBe('zh-tw');
+    expect(normalizeReportLanguage('zh_tw')).toBe('zh-tw');
+    expect(normalizeReportLanguage('zh-Hant')).toBe('zh-tw');
+    const tw = getReportText('zh-tw');
+    expect(tw.actionAdvice).toBe('操作建議');
+    expect(tw.idealBuy).toBe('理想買點');
+    expect(tw.stopLoss).toBe('停損價位');
+    expect(getSentimentLabel(90, 'zh-tw')).toBe('極度樂觀');
+    expect(getSentimentLabel(10, 'zh-tw')).toBe('極度悲觀');
+  });
 });

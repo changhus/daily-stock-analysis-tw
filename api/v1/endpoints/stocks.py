@@ -67,7 +67,7 @@ _STOCK_CODE_RE = re.compile(
     r"|\d{5}"                                 # bare 5-digit HK code
     r"|\d{4,5}\.T"                            # Japan Yahoo suffix format
     r"|\d{6}\.(?:KS|KQ)"                     # Korea Yahoo suffix format
-    r"|\d{4,6}\.(?:TW|TWO)"                  # Taiwan Yahoo suffix format
+    r"|(?:\d{4,6}|\d{4,5}[A-Z]\d?)\.(?:TW|TWO)"  # Taiwan Yahoo suffix format (stocks, ETFs, preferred)
     r"|[A-Z]{1,5}(?:\.(?:US|[A-Z]))?"         # US ticker
     r")$",
     re.IGNORECASE,
@@ -81,8 +81,13 @@ def _validate_stock_code(code: str, *, allow_watchlist_aliases: bool = False) ->
     if not stripped:
         raise HTTPException(
             status_code=400,
-            detail={"error": "invalid_stock_code", "message": "股票代码不能为空"},
+            detail={"error": "invalid_stock_code", "message": "股票代號不能為空"},
         )
+    from src.services.stock_code_utils import resolve_default_market_stock_code
+
+    default_market_code = resolve_default_market_stock_code(stripped)
+    if default_market_code and _STOCK_CODE_RE.fullmatch(default_market_code):
+        return default_market_code
     if _STOCK_CODE_RE.fullmatch(stripped):
         return stripped
     if is_suffix_market_symbol(stripped, "au"):
@@ -103,7 +108,7 @@ def _validate_stock_code(code: str, *, allow_watchlist_aliases: bool = False) ->
         status_code=400,
         detail={
             "error": "invalid_stock_code",
-            "message": f"'{stripped}' 不是合法的股票代码格式",
+            "message": f"'{stripped}' 不是合法的股票代號格式",
         },
     )
 
@@ -112,16 +117,16 @@ def _validate_stock_code(code: str, *, allow_watchlist_aliases: bool = False) ->
     "/extract-from-image",
     response_model=ExtractFromImageResponse,
     responses={
-        200: {"description": "提取的股票代码"},
-        400: {"description": "图片无效", "model": ErrorResponse},
-        500: {"description": "服务器错误", "model": ErrorResponse},
+        200: {"description": "提取的股票代號"},
+        400: {"description": "圖片無效", "model": ErrorResponse},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
     },
-    summary="从图片提取股票代码",
-    description="上传截图/图片，通过 Vision LLM 提取股票代码。支持 JPEG、PNG、WebP、GIF，最大 5MB。",
+    summary="從圖片提取股票代號",
+    description="上傳螢幕截圖/圖片，通過 Vision LLM 提取股票代號。支援 JPEG、PNG、WebP、GIF，最大 5MB。",
 )
 def extract_from_image(
-    file: Optional[UploadFile] = File(None, description="图片文件（表单字段名 file）"),
-    include_raw: bool = Query(False, description="是否在结果中包含原始 LLM 响应"),
+    file: Optional[UploadFile] = File(None, description="圖片檔案（表單欄位名 file）"),
+    include_raw: bool = Query(False, description="是否在結果中包含原始 LLM 回應"),
 ) -> ExtractFromImageResponse:
     """
     从上传的图片中提取股票代码（使用 Vision LLM）。
@@ -131,7 +136,7 @@ def extract_from_image(
     if not file or not file.filename:
         raise HTTPException(
             status_code=400,
-            detail={"error": "bad_request", "message": "未提供文件，请使用表单字段 file 上传图片"},
+            detail={"error": "bad_request", "message": "未提供檔案，請使用表單欄位 file 上傳圖片"},
         )
 
     content_type = (file.content_type or "").split(";")[0].strip().lower()
@@ -140,7 +145,7 @@ def extract_from_image(
             status_code=400,
             detail={
                 "error": "unsupported_type",
-                "message": f"不支持的类型: {content_type}。允许: {ALLOWED_MIME_STR}",
+                "message": f"不支援的類型: {content_type}。允許: {ALLOWED_MIME_STR}",
             },
         )
 
@@ -152,7 +157,7 @@ def extract_from_image(
                 status_code=400,
                 detail={
                     "error": "file_too_large",
-                    "message": f"图片超过 {MAX_SIZE_BYTES // (1024 * 1024)}MB 限制",
+                    "message": f"圖片超過 {MAX_SIZE_BYTES // (1024 * 1024)}MB 限制",
                 },
             )
     except HTTPException:
@@ -161,7 +166,7 @@ def extract_from_image(
         logger.warning(f"Failed to read uploaded file: {e}")
         raise HTTPException(
             status_code=400,
-            detail={"error": "read_failed", "message": "读取上传文件失败"},
+            detail={"error": "read_failed", "message": "讀取上傳檔案失敗"},
         )
 
     try:
@@ -181,7 +186,7 @@ def extract_from_image(
         logger.error(f"Image extraction failed: {e}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail={"error": "internal_error", "message": "图片提取失败"},
+            detail={"error": "internal_error", "message": "圖片提取失敗"},
         )
 
 
@@ -189,12 +194,12 @@ def extract_from_image(
     "/parse-import",
     response_model=ExtractFromImageResponse,
     responses={
-        200: {"description": "解析结果"},
-        400: {"description": "未提供数据或解析失败", "model": ErrorResponse},
-        500: {"description": "服务器错误", "model": ErrorResponse},
+        200: {"description": "解析結果"},
+        400: {"description": "未提供資料或解析失敗", "model": ErrorResponse},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
     },
-    summary="解析 CSV/Excel/剪贴板",
-    description="上传 CSV/Excel 文件或粘贴文本，自动解析股票代码。文件上限 2MB，文本上限 100KB。",
+    summary="解析 CSV/Excel/剪貼簿",
+    description="上傳 CSV/Excel 檔案或貼上文字，自動解析股票代號。檔案上限 2MB，文字上限 100KB。",
 )
 async def parse_import(request: Request) -> ExtractFromImageResponse:
     """
@@ -213,13 +218,13 @@ async def parse_import(request: Request) -> ExtractFromImageResponse:
             logger.warning("[parse_import] JSON parse failed: %s", e)
             raise HTTPException(
                 status_code=400,
-                detail={"error": "invalid_json", "message": f"JSON 解析失败: {e}"},
+                detail={"error": "invalid_json", "message": f"JSON 解析失敗: {e}"},
             )
         text = body.get("text") if isinstance(body, dict) else None
         if not text or not isinstance(text, str):
             raise HTTPException(
                 status_code=400,
-                detail={"error": "bad_request", "message": "未提供 text，请使用 {\"text\": \"...\"}"},
+                detail={"error": "bad_request", "message": "未提供 text，請使用 {\"text\": \"...\"}"},
             )
         try:
             items = parse_import_from_text(text)
@@ -237,7 +242,7 @@ async def parse_import(request: Request) -> ExtractFromImageResponse:
         if not file or not hasattr(file, "read"):
             raise HTTPException(
                 status_code=400,
-                detail={"error": "bad_request", "message": "未提供文件，请使用表单字段 file"},
+                detail={"error": "bad_request", "message": "未提供檔案，請使用表單欄位 file"},
             )
         file_size = getattr(file, "size", None)
         if isinstance(file_size, int) and file_size > MAX_FILE_BYTES:
@@ -245,7 +250,7 @@ async def parse_import(request: Request) -> ExtractFromImageResponse:
                 status_code=400,
                 detail={
                     "error": "file_too_large",
-                    "message": f"文件超过 {MAX_FILE_BYTES // (1024 * 1024)}MB 限制",
+                    "message": f"檔案超過 {MAX_FILE_BYTES // (1024 * 1024)}MB 限制",
                 },
             )
         try:
@@ -255,7 +260,7 @@ async def parse_import(request: Request) -> ExtractFromImageResponse:
                     status_code=400,
                     detail={
                         "error": "file_too_large",
-                        "message": f"文件超过 {MAX_FILE_BYTES // (1024 * 1024)}MB 限制",
+                        "message": f"檔案超過 {MAX_FILE_BYTES // (1024 * 1024)}MB 限制",
                     },
                 )
         except HTTPException:
@@ -271,7 +276,7 @@ async def parse_import(request: Request) -> ExtractFromImageResponse:
             )
             raise HTTPException(
                 status_code=400,
-                detail={"error": "read_failed", "message": "读取文件失败"},
+                detail={"error": "read_failed", "message": "讀取檔案失敗"},
             )
         filename = getattr(file, "filename", None) or ""
         try:
@@ -291,7 +296,7 @@ async def parse_import(request: Request) -> ExtractFromImageResponse:
             status_code=400,
             detail={
                 "error": "bad_request",
-                "message": "请使用 multipart/form-data 上传文件，或 application/json 提交 {\"text\": \"...\"}",
+                "message": "請使用 multipart/form-data 上傳檔案，或 application/json 提交 {\"text\": \"...\"}",
             },
         )
 
@@ -307,26 +312,26 @@ async def parse_import(request: Request) -> ExtractFromImageResponse:
     "/watchlist",
     response_model=WatchlistResponse,
     responses={
-        200: {"description": "当前自选队列"},
-        409: {"description": "配置版本冲突", "model": ErrorResponse},
-        500: {"description": "服务器错误", "model": ErrorResponse},
+        200: {"description": "當前自選佇列"},
+        409: {"description": "配置版本衝突", "model": ErrorResponse},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
     },
-    summary="获取自选队列",
-    description="返回当前 STOCK_LIST 配置中的所有股票代码。",
+    summary="獲取自選佇列",
+    description="返回當前 STOCK_LIST 配置中的所有股票代號。",
 )
 def get_watchlist(
     service: SystemConfigService = Depends(get_system_config_service),
 ) -> WatchlistResponse:
     try:
         codes, _ = service.get_watchlist_snapshot()
-        return WatchlistResponse(stock_codes=codes, message=f"当前自选 {len(codes)} 只股票")
+        return WatchlistResponse(stock_codes=codes, message=f"當前自選 {len(codes)} 檔股票")
     except ConfigConflictError as exc:
         raise api_error(409, "config_conflict", str(exc)) from exc
     except Exception as e:
         logger.error(f"Failed to get watchlist: {e}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail={"error": "internal_error", "message": f"获取自选队列失败: {str(e)}"},
+            detail={"error": "internal_error", "message": f"獲取自選佇列失敗: {str(e)}"},
         )
 
 
@@ -334,13 +339,13 @@ def get_watchlist(
     "/watchlist/add",
     response_model=WatchlistResponse,
     responses={
-        200: {"description": "已加入自选"},
-        400: {"description": "参数错误", "model": ErrorResponse},
-        409: {"description": "配置版本冲突", "model": ErrorResponse},
-        500: {"description": "服务器错误", "model": ErrorResponse},
+        200: {"description": "已加入自選"},
+        400: {"description": "參數錯誤", "model": ErrorResponse},
+        409: {"description": "配置版本衝突", "model": ErrorResponse},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
     },
-    summary="加入自选队列",
-    description="将指定股票代码加入 STOCK_LIST。",
+    summary="加入自選佇列",
+    description="將指定股票代號加入 STOCK_LIST。",
 )
 def add_to_watchlist(
     request: WatchlistRequest,
@@ -364,7 +369,7 @@ def add_to_watchlist(
         logger.error(f"Failed to add to watchlist: {e}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail={"error": "internal_error", "message": f"加入自选失败: {str(e)}"},
+            detail={"error": "internal_error", "message": f"加入自選失敗: {str(e)}"},
         )
 
 
@@ -372,13 +377,13 @@ def add_to_watchlist(
     "/watchlist/remove",
     response_model=WatchlistResponse,
     responses={
-        200: {"description": "已从自选删除"},
-        400: {"description": "参数错误", "model": ErrorResponse},
-        409: {"description": "配置版本冲突", "model": ErrorResponse},
-        500: {"description": "服务器错误", "model": ErrorResponse},
+        200: {"description": "已從自選刪除"},
+        400: {"description": "參數錯誤", "model": ErrorResponse},
+        409: {"description": "配置版本衝突", "model": ErrorResponse},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
     },
-    summary="从自选队列删除",
-    description="从 STOCK_LIST 中移除指定股票代码。",
+    summary="從自選佇列刪除",
+    description="從 STOCK_LIST 中移除指定股票代號。",
 )
 def remove_from_watchlist(
     request: WatchlistRequest,
@@ -404,7 +409,7 @@ def remove_from_watchlist(
         logger.error(f"Failed to remove from watchlist: {e}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail={"error": "internal_error", "message": f"从自选删除失败: {str(e)}"},
+            detail={"error": "internal_error", "message": f"從自選刪除失敗: {str(e)}"},
         )
 
 
@@ -412,18 +417,18 @@ def remove_from_watchlist(
     "/{stock_code}/profile",
     response_model=StockProfileResponse,
     responses={
-        400: {"description": "股票代码无效", "model": ErrorResponse},
-        500: {"description": "服务器错误", "model": ErrorResponse},
+        400: {"description": "股票代號無效", "model": ErrorResponse},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
     },
-    summary="获取个股研究聚合档案",
-    description="按独立质量状态聚合行情、历史、研究产物、资讯、持仓关系和监控规则。",
+    summary="獲取個股研究聚合檔案",
+    description="按獨立品質狀態聚合行情、歷史、研究產物、資訊、持股關係和監控規則。",
 )
 def get_stock_profile(
     stock_code: str,
-    history_days: int = Query(60, ge=1, le=365, description="日线历史天数"),
+    history_days: int = Query(60, ge=1, le=365, description="日線歷史天數"),
 ) -> StockProfileResponse:
     """Return partial profile data without failing on one optional block."""
-    _validate_stock_code(stock_code)
+    stock_code = _validate_stock_code(stock_code)
     try:
         return StockProfileResponse(
             **StockProfileService().get_profile(stock_code, history_days=history_days)
@@ -431,14 +436,14 @@ def get_stock_profile(
     except InvalidStockProfileCode:
         raise HTTPException(
             status_code=400,
-            detail={"error": "invalid_stock_code", "message": "股票代码与交易所不匹配"},
+            detail={"error": "invalid_stock_code", "message": "股票代號與交易所不匹配"},
         )
     except Exception as exc:
         sanitized = sanitize_diagnostic_text(str(exc), max_length=300) or "internal profile error"
         logger.error("Failed to get stock profile: %s", sanitized)
         raise HTTPException(
             status_code=500,
-            detail={"error": "internal_error", "message": "获取个股研究聚合档案失败"},
+            detail={"error": "internal_error", "message": "獲取個股研究聚合檔案失敗"},
         )
 
 
@@ -446,12 +451,12 @@ def get_stock_profile(
     "/{stock_code}/quote",
     response_model=StockQuote,
     responses={
-        200: {"description": "行情数据"},
+        200: {"description": "行情資料"},
         404: {"description": "股票不存在", "model": ErrorResponse},
-        500: {"description": "服务器错误", "model": ErrorResponse},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
     },
-    summary="获取股票实时行情",
-    description="获取指定股票的最新行情数据"
+    summary="獲取股票即時行情",
+    description="獲取指定股票的最新行情資料"
 )
 def get_stock_quote(stock_code: str) -> StockQuote:
     """
@@ -469,6 +474,9 @@ def get_stock_quote(stock_code: str) -> StockQuote:
         HTTPException: 404 - 股票不存在
     """
     try:
+        from src.services.stock_code_utils import resolve_default_market_stock_code
+
+        stock_code = resolve_default_market_stock_code(stock_code) or stock_code
         service = StockService()
         
         # 使用 def 而非 async def，FastAPI 自动在线程池中执行
@@ -479,13 +487,24 @@ def get_stock_quote(stock_code: str) -> StockQuote:
                 status_code=404,
                 detail={
                     "error": "not_found",
-                    "message": f"未找到股票 {stock_code} 的行情数据"
+                    "message": f"未找到股票 {stock_code} 的行情資料"
                 }
             )
         
+        resolved_code = result.get("stock_code", stock_code)
+        quote_name = result.get("stock_name")
+        if str(resolved_code).upper().endswith((".TW", ".TWO")) and (
+            not quote_name or all(ord(ch) < 128 for ch in str(quote_name))
+        ):
+            from src.data.stock_index_loader import get_index_stock_name
+
+            indexed_tw_name = get_index_stock_name(str(resolved_code))
+            if indexed_tw_name:
+                quote_name = indexed_tw_name
+
         return StockQuote(
-            stock_code=result.get("stock_code", stock_code),
-            stock_name=result.get("stock_name"),
+            stock_code=resolved_code,
+            stock_name=quote_name,
             current_price=result.get("current_price", 0.0),
             change=result.get("change"),
             change_percent=result.get("change_percent"),
@@ -506,7 +525,7 @@ def get_stock_quote(stock_code: str) -> StockQuote:
             status_code=500,
             detail={
                 "error": "internal_error",
-                "message": f"获取实时行情失败: {str(e)}"
+                "message": f"獲取即時行情失敗: {str(e)}"
             }
         )
 
@@ -515,17 +534,17 @@ def get_stock_quote(stock_code: str) -> StockQuote:
     "/{stock_code}/history",
     response_model=StockHistoryResponse,
     responses={
-        200: {"description": "历史行情数据"},
-        422: {"description": "不支持的周期参数", "model": ErrorResponse},
-        500: {"description": "服务器错误", "model": ErrorResponse},
+        200: {"description": "歷史行情資料"},
+        422: {"description": "不支援的週期參數", "model": ErrorResponse},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
     },
-    summary="获取股票历史行情",
-    description="获取指定股票的历史 K 线数据"
+    summary="獲取股票歷史行情",
+    description="獲取指定股票的歷史 K 線資料"
 )
 def get_stock_history(
     stock_code: str,
-    period: str = Query("daily", description="K 线周期", pattern="^(daily|weekly|monthly)$"),
-    days: int = Query(30, ge=1, le=365, description="获取天数")
+    period: str = Query("daily", description="K 線週期", pattern="^(daily|weekly|monthly)$"),
+    days: int = Query(30, ge=1, le=365, description="獲取天數")
 ) -> StockHistoryResponse:
     """
     获取股票历史行情
@@ -541,6 +560,9 @@ def get_stock_history(
         StockHistoryResponse: 历史行情数据
     """
     try:
+        from src.services.stock_code_utils import resolve_default_market_stock_code
+
+        stock_code = resolve_default_market_stock_code(stock_code) or stock_code
         service = StockService()
         
         # 使用 def 而非 async def，FastAPI 自动在线程池中执行
@@ -589,6 +611,6 @@ def get_stock_history(
             status_code=500,
             detail={
                 "error": "internal_error",
-                "message": f"获取历史行情失败: {str(e)}"
+                "message": f"獲取歷史行情失敗: {str(e)}"
             }
         )

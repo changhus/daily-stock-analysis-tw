@@ -35,34 +35,65 @@ const COMPONENT_ORDER = [
 
 const TEXT = {
   zh: {
-    eyebrow: '运行诊断',
-    title: '运行状态',
-    loading: '诊断加载中...',
-    unavailable: '运行诊断暂不可用',
-    noComponents: '暂无组件诊断',
-    components: '关键链路',
-    advanced: '高级字段',
-    copy: '复制排障信息',
-    copied: '已复制',
-    copyFailed: '复制失败',
-    scope: '抓取 / LLM / 保存 / 通知链路',
+    eyebrow: '運行診斷',
+    title: '運行狀態',
+    loading: '診斷載入中...',
+    unavailable: '運行診斷暫不可用',
+    noComponents: '暫無元件診斷',
+    components: '關鍵鏈路',
+    advanced: '高級欄位',
+    copy: '複製排障資訊',
+    copied: '已複製',
+    copyFailed: '複製失敗',
+    scope: '抓取 / LLM / 儲存 / 通知鏈路',
     trace: 'Trace',
     task: 'Task',
     query: 'Query',
-    trigger: '触发来源',
+    trigger: '觸發來源',
     overall: {
       normal: '正常',
-      degraded: '部分降级',
-      failed: '失败',
+      degraded: '部分降級',
+      failed: '失敗',
       unknown: '未知',
     },
     component: {
       ok: '正常',
-      degraded: '最近失败后已降级',
-      failed: '失败',
+      degraded: '最近失敗後已降級',
+      failed: '失敗',
       unknown: '未知',
       not_configured: '未配置',
-      skipped: '已跳过',
+      skipped: '已跳過',
+    },
+  },
+  'zh-tw': {
+    eyebrow: '執行診斷',
+    title: '執行狀態',
+    loading: '診斷載入中...',
+    unavailable: '執行診斷暫不可用',
+    noComponents: '暫無元件診斷',
+    components: '關鍵鏈路',
+    advanced: '進階欄位',
+    copy: '複製排障資訊',
+    copied: '已複製',
+    copyFailed: '複製失敗',
+    scope: '抓取 / LLM / 儲存 / 通知鏈路',
+    trace: 'Trace',
+    task: 'Task',
+    query: 'Query',
+    trigger: '觸發來源',
+    overall: {
+      normal: '正常',
+      degraded: '部分降級',
+      failed: '失敗',
+      unknown: '未知',
+    },
+    component: {
+      ok: '正常',
+      degraded: '最近失敗後已降級',
+      failed: '失敗',
+      unknown: '未知',
+      not_configured: '未設定',
+      skipped: '已略過',
     },
   },
   en: {
@@ -174,7 +205,7 @@ export const ReportDiagnostics: React.FC<ReportDiagnosticsProps> = ({
 }) => {
   const reportLanguage = normalizeReportLanguage(language);
   const text = TEXT[reportLanguage];
-  const runFlowText = UI_TEXT[reportLanguage === 'ko' ? 'en' : reportLanguage];
+  const runFlowText = UI_TEXT[reportLanguage === 'en' || reportLanguage === 'ko' ? 'en' : 'zh'];
   const [fetchState, setFetchState] = useState<{
     recordId?: number;
     summary: RunDiagnosticSummary | null;

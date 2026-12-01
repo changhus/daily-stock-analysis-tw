@@ -24,7 +24,11 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
 from src.data.stock_mapping import STOCK_NAME_MAP
-from src.services.stock_code_utils import is_code_like, normalize_code
+from src.services.stock_code_utils import (
+    is_code_like,
+    normalize_code,
+    resolve_default_market_stock_code,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -357,6 +361,16 @@ def _get_akshare_name_to_code() -> Optional[Dict[str, str]]:
     return result
 
 
+def _is_tw_default_market() -> bool:
+    """Return True when DEFAULT_MARKET is configured to Taiwan ('tw')."""
+    try:
+        from src.services.stock_code_utils import _get_configured_default_market
+
+        return _get_configured_default_market() == "tw"
+    except Exception:
+        return False
+
+
 def warmup_akshare_cache() -> None:
     """进程启动预热：后台线程触发一次解析链填充（幂等、非阻塞）。
 
@@ -364,6 +378,8 @@ def warmup_akshare_cache() -> None:
     本 daemon 线程内，不阻塞调用方。重复调用共享同一在途句柄，不会
     触发多次网络拉取。
     """
+    if _is_tw_default_market():
+        return
 
     def _warm():
         try:
@@ -758,9 +774,29 @@ def resolve_name_to_code(name: str) -> Optional[str]:
     if not s:
         return None
 
+    # 0. Taiwan-focused default market resolution (bare 4-6 digit codes & TW names/aliases)
+    default_market_resolved = resolve_default_market_stock_code(
+        s,
+        allow_unlisted_four_digit_tw_fallback=False,
+    )
+    if default_market_resolved:
+        return default_market_resolved
+
     # 1. Input looks like code
     if _is_code_like(s):
         return _normalize_code(s)
+
+    # 1.5. Fast offline Taiwan stock index name lookup (e.g. '台積電', '環球晶', '元大台灣50')
+    from src.data.stock_index_loader import resolve_tw_stock_name
+
+    tw_name_hit = resolve_tw_stock_name(s)
+    if tw_name_hit:
+        return tw_name_hit
+
+    # In Taiwan-focused mode, do not fall back to mainland A-share static maps or AkShare.
+    if _is_tw_default_market():
+        logger.debug("[NameResolver] Skip non-TW A-share fallbacks in DEFAULT_MARKET=tw mode: %s", s)
+        return None
 
     # 2. Local reverse map (no duplicates)
     local_reverse = _LOCAL_REVERSE_MAP
@@ -788,6 +824,12 @@ def resolve_name_to_code(name: str) -> Optional[str]:
     # These paths are expensive and only meaningfully help Chinese stock names.
     if not _contains_cjk(s):
         logger.debug(f"[NameResolver] Skip CJK-only fallbacks for non-CJK input: {s}")
+        return None
+
+    # In Taiwan-focused mode, avoid blocking 25s on mainland AkShare A-share lookup
+    # when the Taiwan stock index already missed.
+    if _is_tw_default_market():
+        logger.debug("[NameResolver] Skip AkShare A-share fallback in DEFAULT_MARKET=tw mode: %s", s)
         return None
 
     # 4. AkShare fallback

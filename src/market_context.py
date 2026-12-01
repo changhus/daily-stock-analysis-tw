@@ -167,6 +167,12 @@ _MARKET_GUIDELINES = {
             "三大法人（外资／投信／自营商）买卖超、融资融券与当冲，以及 TWSE/TPEx ±10% 涨跌停制度；"
             "不要套用 A 股专属的北向资金、龙虎榜等概念（台股的法人结构与资金流口径与 A 股不同）。"
         ),
+        "zh-tw": (
+            "- 本次分析標的為 **台股**（臺灣證券交易所上市 `.TW`，或證券櫃檯買賣中心上櫃 `.TWO`）。\n"
+            "- 請依台灣市場語境分析，關注新台幣（TWD）匯率、央行政策、半導體／AI 伺服器／電子代工供應鏈、"
+            "三大法人（外資／投信／自營商）買賣超、融資融券與當沖結構，以及台股 ±10% 漲跌停與 1 張 = 1,000 股制度；"
+            "切勿套用中國 A 股專屬的北向資金、龍虎榜、科創板／創業板等概念。"
+        ),
         "en": (
             "- This analysis covers a **Taiwan stock** (TWSE-listed `.TW`, or TPEx/OTC `.TWO`).\n"
             "- Use Taiwan-market context: TWD FX, Central Bank of the ROC policy, the semiconductor/"
@@ -183,7 +189,7 @@ def get_market_role(stock_code: Optional[str], lang: str = "zh") -> str:
 
     Args:
         stock_code: The stock code being analyzed.
-        lang: 'zh' or 'en'.
+        lang: 'zh', 'zh-tw', 'en', or 'ko'.
 
     Returns:
         Role string like 'A 股投资分析' or 'US stock investment analysis'.
@@ -198,11 +204,14 @@ def get_market_guidelines(stock_code: Optional[str], lang: str = "zh") -> str:
 
     Args:
         stock_code: The stock code being analyzed.
-        lang: 'zh' or 'en'.
+        lang: 'zh', 'zh-tw', 'en', or 'ko'.
 
     Returns:
         Multi-line string with market-specific guidelines.
     """
     market = detect_market(stock_code)
+    guidelines_by_lang = _MARKET_GUIDELINES.get(market, _MARKET_GUIDELINES["cn"])
+    if lang == "zh-tw" and "zh-tw" in guidelines_by_lang:
+        return guidelines_by_lang["zh-tw"]
     lang_key = "en" if lang in ("en", "ko") else "zh"
-    return _MARKET_GUIDELINES.get(market, _MARKET_GUIDELINES["cn"])[lang_key]
+    return guidelines_by_lang[lang_key]

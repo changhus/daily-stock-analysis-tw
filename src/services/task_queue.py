@@ -414,7 +414,7 @@ class AnalysisTaskQueue:
         """
         stock_code = resolve_index_stock_code_for_analysis(stock_code)
         if not stock_code:
-            raise ValueError("股票代码不能为空或仅包含空白字符")
+            raise ValueError("股票代號不能為空或僅包含空白字符")
 
         accepted, duplicates = self.submit_tasks_batch(
             [stock_code],
@@ -506,7 +506,7 @@ class AnalysisTaskQueue:
                     stock_code=stock_code,
                     stock_name=stock_name,
                     status=TaskStatus.PENDING,
-                    message="任务已加入队列",
+                    message="任務已加入佇列",
                     report_type=report_type,
                     analysis_phase=analysis_phase or "auto",
                     original_query=original_query,
@@ -559,7 +559,7 @@ class AnalysisTaskQueue:
         stock_code: str,
         stock_name: Optional[str] = None,
         report_type: str = "detailed",
-        message: Optional[str] = "任务已加入队列",
+        message: Optional[str] = "任務已加入佇列",
         task_id: Optional[str] = None,
         trace_id: Optional[str] = None,
         region: Optional[str] = None,
@@ -584,7 +584,7 @@ class AnalysisTaskQueue:
 
         with self._data_lock:
             if task_id in self._tasks:
-                raise ValueError(f"任务 ID 已存在: {task_id}")
+                raise ValueError(f"任務 ID 已存在: {task_id}")
             self._tasks[task_id] = task_info
             try:
                 future = self.executor.submit(self._execute_background_task, task_id, run_task)
@@ -862,7 +862,7 @@ class AnalysisTaskQueue:
                 return result
             else:
                 # 分析返回空结果
-                raise Exception(service.last_error or "分析返回空结果")
+                raise Exception(service.last_error or "分析返回空結果")
                 
         except Exception as e:
             if "diag_token" in locals():
@@ -876,7 +876,7 @@ class AnalysisTaskQueue:
                     task.status = TaskStatus.FAILED
                     task.completed_at = datetime.now()
                     task.error = error_msg[:200]  # 限制错误信息长度
-                    task.message = f"分析失败: {error_msg[:50]}"
+                    task.message = f"分析失敗: {error_msg[:50]}"
                     
                     # 从分析中集合移除（使用 submit 时固化的 key，避免不一致残留）
                     dedupe_key = task.dedupe_key or _dedupe_task_key(
@@ -916,7 +916,7 @@ class AnalysisTaskQueue:
             trace_id = task.trace_id or task_id
             task.status = TaskStatus.PROCESSING
             task.started_at = datetime.now()
-            task.message = "任务执行中"
+            task.message = "任務執行中"
             task.progress = 10
             self._broadcast_event("task_started", task.to_dict())
 
@@ -936,7 +936,7 @@ class AnalysisTaskQueue:
             finally:
                 reset_run_diagnostic_context(diag_token)
             if result is None:
-                raise RuntimeError("任务返回空结果，未生成可持久化内容")
+                raise RuntimeError("任務返回空結果，未生成可持久化內容")
 
             with self._data_lock:
                 task = self._tasks.get(task_id)
@@ -945,7 +945,7 @@ class AnalysisTaskQueue:
                     task.progress = 100
                     task.completed_at = datetime.now()
                     task.result = result
-                    task.message = "任务执行完成"
+                    task.message = "任務執行完成"
 
             self._broadcast_event("task_completed", task.to_dict())
             logger.info(f"[TaskQueue] Custom task completed: {task_id}")
@@ -965,7 +965,7 @@ class AnalysisTaskQueue:
                     task.status = TaskStatus.FAILED
                     task.completed_at = datetime.now()
                     task.error = error_msg[:200]
-                    task.message = f"任务失败: {error_msg[:80]}"
+                    task.message = f"任務失敗: {error_msg[:80]}"
 
             if task:
                 self._broadcast_event("task_failed", task.to_dict())

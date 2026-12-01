@@ -472,6 +472,14 @@ def create_app(static_dir: Optional[Path] = None) -> FastAPI:
         local_path = next((path for path in local_candidates if path.is_file()), None)
         if local_path is None:
             return (get_remote_stock_index_cache_path(),)
+        try:
+            from src.config import get_config
+
+            cfg = get_config()
+            if not getattr(cfg, "stock_index_remote_update_enabled", True):
+                return (local_path,)
+        except Exception:
+            pass
         return (
             get_remote_stock_index_cache_path(),
             local_path,

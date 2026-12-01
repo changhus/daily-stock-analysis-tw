@@ -1331,6 +1331,342 @@ def _iter_responses_stream_chunks(
 # ============================================================
 
 
+# ============================================================
+# Native Ollama /api/chat Adapter (enabled when num_ctx is set)
+# ============================================================
+
+
+def _extract_ollama_num_ctx(
+    entry: DeploymentSpec,
+    caller_extra: Optional[Mapping[str, Any]] = None,
+) -> Optional[int]:
+    """Return positive num_ctx when an Ollama deployment requests explicit context length."""
+    if entry.provider not in {"ollama", "ollama_chat"}:
+        return None
+    raw = None
+    if isinstance(caller_extra, Mapping) and caller_extra.get("num_ctx") is not None:
+        raw = caller_extra.get("num_ctx")
+    elif isinstance(entry.extra_body, Mapping) and entry.extra_body.get("num_ctx") is not None:
+        raw = entry.extra_body.get("num_ctx")
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return val if val >= 512 else None
+
+
+def _resolve_ollama_native_chat_url(openai_url: str) -> str:
+    """Map an Ollama OpenAI-compat URL (e.g. .../v1/chat/completions) to .../api/chat."""
+    from urllib.parse import urlsplit, urlunsplit
+
+    parsed = urlsplit(openai_url)
+    path = (parsed.path or "").rstrip("/")
+    for suffix in ("/v1/chat/completions", "/v1/responses", "/chat/completions", "/v1"):
+        if path.lower().endswith(suffix):
+            path = path[: len(path) - len(suffix)]
+            break
+    if not path.lower().endswith("/api/chat"):
+        path = f"{path}/api/chat" if path else "/api/chat"
+    return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+
+
+def _convert_messages_for_ollama_chat(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Translate OpenAI Chat Completions messages into Ollama /api/chat message format."""
+    converted: List[Dict[str, Any]] = []
+    for raw_msg in _sanitize_chat_messages(messages):
+        role = str(raw_msg.get("role") or "user")
+        content = raw_msg.get("content")
+        text_parts: List[str] = []
+        images: List[str] = []
+        if isinstance(content, list):
+            for part in content:
+                if isinstance(part, str):
+                    text_parts.append(part)
+                elif isinstance(part, Mapping):
+                    ptype = str(part.get("type") or "")
+                    if ptype in {"text", "input_text", "output_text"}:
+                        text_parts.append(str(part.get("text") or ""))
+                    elif ptype == "image_url":
+                        img_obj = part.get("image_url")
+                        img_url = img_obj.get("url") if isinstance(img_obj, Mapping) else img_obj
+                        if isinstance(img_url, str) and img_url:
+                            if img_url.startswith("data:") and ";base64," in img_url:
+                                images.append(img_url.split(";base64,", 1)[1])
+                            else:
+                                images.append(img_url)
+            msg_content = "\n".join(p for p in text_parts if p)
+        else:
+            msg_content = "" if content is None else str(content)
+
+        out_msg: Dict[str, Any] = {"role": role, "content": msg_content}
+        if images:
+            out_msg["images"] = images
+        if role == "tool" and raw_msg.get("name"):
+            out_msg["tool_name"] = str(raw_msg["name"])
+
+        raw_tcs = raw_msg.get("tool_calls")
+        if isinstance(raw_tcs, list) and raw_tcs:
+            ollama_tcs: List[Dict[str, Any]] = []
+            for raw_tc in raw_tcs:
+                if not isinstance(raw_tc, Mapping):
+                    continue
+                fn = raw_tc.get("function") or {}
+                if not isinstance(fn, Mapping):
+                    continue
+                raw_args = fn.get("arguments")
+                if isinstance(raw_args, Mapping):
+                    parsed_args: Any = dict(raw_args)
+                elif isinstance(raw_args, str):
+                    try:
+                        parsed_args = json.loads(raw_args) if raw_args.strip() else {}
+                    except Exception:
+                        parsed_args = {}
+                else:
+                    parsed_args = {}
+                ollama_tcs.append(
+                    {
+                        "function": {
+                            "name": str(fn.get("name") or ""),
+                            "arguments": parsed_args if isinstance(parsed_args, Mapping) else {},
+                        }
+                    }
+                )
+            if ollama_tcs:
+                out_msg["tool_calls"] = ollama_tcs
+        converted.append(out_msg)
+    return converted
+
+
+def build_ollama_native_chat_payload(
+    *,
+    wire_model: str,
+    messages: List[Dict[str, Any]],
+    stream: bool,
+    num_ctx: int,
+    deployment_extra_body: Optional[Mapping[str, Any]] = None,
+    deployment_request_defaults: Optional[Mapping[str, Any]] = None,
+    **kwargs: Any,
+) -> Dict[str, Any]:
+    """Build native Ollama /api/chat payload honoring options.num_ctx and think."""
+    merged_extra: Dict[str, Any] = {}
+    if isinstance(deployment_extra_body, Mapping):
+        merged_extra.update(deployment_extra_body)
+    if isinstance(kwargs.get("extra_body"), Mapping):
+        merged_extra.update(kwargs["extra_body"])
+
+    req_defaults = deployment_request_defaults if isinstance(deployment_request_defaults, Mapping) else {}
+    options: Dict[str, Any] = {"num_ctx": int(num_ctx)}
+    temp = kwargs.get("temperature") if kwargs.get("temperature") is not None else req_defaults.get("temperature")
+    if temp is not None:
+        options["temperature"] = float(temp)
+    top_p = kwargs.get("top_p") if kwargs.get("top_p") is not None else req_defaults.get("top_p")
+    if top_p is not None:
+        options["top_p"] = float(top_p)
+    max_tok = (
+        kwargs.get("max_tokens")
+        if kwargs.get("max_tokens") is not None
+        else (
+            kwargs.get("max_completion_tokens")
+            if kwargs.get("max_completion_tokens") is not None
+            else req_defaults.get("max_tokens")
+        )
+    )
+    if max_tok is not None:
+        options["num_predict"] = int(max_tok)
+    stop = kwargs.get("stop") if kwargs.get("stop") is not None else req_defaults.get("stop")
+    if stop is not None:
+        options["stop"] = list(stop) if isinstance(stop, (list, tuple)) else [str(stop)]
+
+    payload: Dict[str, Any] = {
+        "model": wire_model,
+        "messages": _convert_messages_for_ollama_chat(messages),
+        "stream": bool(stream),
+        "options": options,
+    }
+
+    effort = kwargs.get("reasoning_effort") or merged_extra.get("reasoning_effort")
+    if effort is not None:
+        effort_norm = str(effort).strip().lower()
+        if effort_norm in {"none", "off", "false", "0"}:
+            payload["think"] = False
+        elif effort_norm in {"low", "medium", "high"}:
+            payload["think"] = effort_norm
+    elif "think" in merged_extra and merged_extra["think"] is not None:
+        payload["think"] = merged_extra["think"]
+
+    if kwargs.get("tools"):
+        payload["tools"] = kwargs["tools"]
+    resp_fmt = kwargs.get("response_format")
+    if isinstance(resp_fmt, Mapping) and resp_fmt.get("type") == "json_object":
+        payload["format"] = "json"
+
+    return payload
+
+
+def _parse_ollama_tool_calls(raw_tcs: Any) -> Optional[List[NativeToolCall]]:
+    if not isinstance(raw_tcs, list) or not raw_tcs:
+        return None
+    tool_calls: List[NativeToolCall] = []
+    for idx, raw_tc in enumerate(raw_tcs):
+        if not isinstance(raw_tc, Mapping):
+            continue
+        fn = raw_tc.get("function") or {}
+        if not isinstance(fn, Mapping):
+            continue
+        raw_args = fn.get("arguments")
+        if isinstance(raw_args, str):
+            args_str = raw_args
+        else:
+            args_str = json.dumps(raw_args if raw_args is not None else {}, ensure_ascii=False)
+        tool_calls.append(
+            NativeToolCall(
+                id=str(raw_tc.get("id") or f"call_{uuid.uuid4().hex[:12]}"),
+                type="function",
+                index=idx,
+                function=NativeFunctionCall(
+                    name=str(fn.get("name") or ""),
+                    arguments=args_str,
+                ),
+            )
+        )
+    return tool_calls or None
+
+
+def parse_ollama_chat_response(
+    payload: Mapping[str, Any],
+    *,
+    default_model: str = "",
+    provider: str = "ollama",
+    secrets: Iterable[str] = (),
+) -> NativeCompletionResponse:
+    """Normalize Ollama /api/chat JSON response into :class:`NativeCompletionResponse`."""
+    check_in_band_json_error(payload, provider=provider, secrets=secrets)
+    raw_msg = payload.get("message") or {}
+    if not isinstance(raw_msg, Mapping):
+        raw_msg = {}
+    tool_calls = _parse_ollama_tool_calls(raw_msg.get("tool_calls"))
+    msg = NativeMessage(
+        role=str(raw_msg.get("role") or "assistant"),
+        content=raw_msg.get("content"),
+        tool_calls=tool_calls,
+        reasoning_content=raw_msg.get("thinking") or raw_msg.get("reasoning"),
+    )
+    finish_reason = payload.get("done_reason") or ("tool_calls" if tool_calls else "stop")
+    prompt_tokens = payload.get("prompt_eval_count")
+    completion_tokens = payload.get("eval_count")
+    usage = (
+        NativeUsage(
+            prompt_tokens=int(prompt_tokens or 0),
+            completion_tokens=int(completion_tokens or 0),
+            total_tokens=int(prompt_tokens or 0) + int(completion_tokens or 0),
+        )
+        if (prompt_tokens is not None or completion_tokens is not None)
+        else None
+    )
+    return NativeCompletionResponse(
+        id=f"ollama-{uuid.uuid4().hex[:12]}",
+        model=str(payload.get("model") or default_model),
+        choices=[NativeChoice(index=0, message=msg, finish_reason=str(finish_reason))],
+        usage=usage,
+        created=int(time.time()),
+        object="chat.completion",
+    )
+
+
+def _iter_ollama_chat_stream_chunks(
+    byte_chunks: Iterable[bytes],
+    *,
+    default_model: str = "",
+    provider: str = "ollama",
+    secrets: Iterable[str] = (),
+    cancel_check: Optional[Callable[[], None]] = None,
+) -> Iterator[NativeStreamChunk]:
+    """Iterate Ollama /api/chat NDJSON stream chunks, requiring a ``done: true`` terminal event."""
+    buffer = bytearray()
+    saw_done = False
+    chunk_id = f"ollama-{uuid.uuid4().hex[:12]}"
+
+    def _process_line(raw_line: bytes) -> Optional[NativeStreamChunk]:
+        nonlocal saw_done
+        text = raw_line.decode("utf-8", errors="replace").strip()
+        if not text:
+            return None
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise NativeAPIError(
+                f"Malformed Ollama NDJSON stream chunk: {exc}",
+                provider=provider,
+                secrets=secrets,
+            ) from exc
+        if not isinstance(data, Mapping):
+            return None
+        check_in_band_json_error(data, provider=provider, secrets=secrets)
+        raw_msg = data.get("message") if isinstance(data.get("message"), Mapping) else {}
+        tool_calls = _parse_ollama_tool_calls(raw_msg.get("tool_calls"))
+        is_done = bool(data.get("done"))
+        if is_done:
+            saw_done = True
+        finish_reason = None
+        if is_done:
+            finish_reason = str(data.get("done_reason") or ("tool_calls" if tool_calls else "stop"))
+        prompt_tokens = data.get("prompt_eval_count")
+        completion_tokens = data.get("eval_count")
+        usage = (
+            NativeUsage(
+                prompt_tokens=int(prompt_tokens or 0),
+                completion_tokens=int(completion_tokens or 0),
+                total_tokens=int(prompt_tokens or 0) + int(completion_tokens or 0),
+            )
+            if (is_done and (prompt_tokens is not None or completion_tokens is not None))
+            else None
+        )
+        delta = NativeMessage(
+            role=str(raw_msg.get("role") or "assistant"),
+            content=raw_msg.get("content") or None,
+            tool_calls=tool_calls,
+            reasoning_content=raw_msg.get("thinking") or raw_msg.get("reasoning") or None,
+        )
+        return NativeStreamChunk(
+            id=chunk_id,
+            model=str(data.get("model") or default_model),
+            choices=[NativeChoice(index=0, delta=delta, finish_reason=finish_reason)],
+            usage=usage,
+            created=int(time.time()),
+        )
+
+    for raw_bytes in byte_chunks:
+        if cancel_check is not None:
+            cancel_check()
+        if not raw_bytes:
+            continue
+        buffer.extend(raw_bytes)
+        while True:
+            nl = buffer.find(b"\n")
+            if nl < 0:
+                break
+            line = bytes(buffer[:nl])
+            del buffer[: nl + 1]
+            chunk = _process_line(line)
+            if chunk is not None:
+                yield chunk
+
+    if buffer.strip():
+        chunk = _process_line(bytes(buffer))
+        if chunk is not None:
+            yield chunk
+
+    if not saw_done:
+        raise NativeIncompleteStreamError(
+            "Ollama /api/chat NDJSON stream ended without done=true terminal marker",
+            provider=provider,
+            secrets=secrets,
+            error_code="incomplete_stream",
+        )
+
+
 def prepare_openai_request(
     entry: DeploymentSpec,
     messages: List[Dict[str, Any]],
@@ -1404,7 +1740,20 @@ def prepare_openai_request(
             headers["Authorization"] = f"Bearer {api_key}"
 
     caller_kwargs = _extract_caller_kwargs(kwargs)
-    if entry.protocol == "openai_responses":
+    caller_extra_body = caller_kwargs.get("extra_body") if isinstance(caller_kwargs.get("extra_body"), Mapping) else None
+    ollama_num_ctx = _extract_ollama_num_ctx(entry, caller_extra_body)
+    if ollama_num_ctx is not None:
+        url = _resolve_ollama_native_chat_url(url)
+        payload = build_ollama_native_chat_payload(
+            wire_model=entry.wire_model,
+            messages=messages,
+            stream=stream,
+            num_ctx=ollama_num_ctx,
+            deployment_extra_body=entry.extra_body,
+            deployment_request_defaults=entry.request_defaults,
+            **caller_kwargs,
+        )
+    elif entry.protocol == "openai_responses":
         payload = build_responses_api_payload(
             wire_model=entry.wire_model,
             messages=messages,
@@ -1433,7 +1782,18 @@ def parse_openai_response(
     payload: Mapping[str, Any],
     secrets: Iterable[str] = (),
 ) -> NativeCompletionResponse:
-    """Parse OpenAI Chat Completions or Responses JSON response."""
+    """Parse OpenAI Chat Completions, Responses, or native Ollama /api/chat JSON response."""
+    if (
+        entry.provider in {"ollama", "ollama_chat"}
+        and "message" in payload
+        and "choices" not in payload
+    ):
+        return parse_ollama_chat_response(
+            payload,
+            default_model=entry.wire_model,
+            provider=entry.provider or "ollama",
+            secrets=secrets,
+        )
     if entry.protocol == "openai_responses":
         return parse_responses_api_response(
             payload,
@@ -1455,7 +1815,15 @@ def iter_openai_stream_chunks(
     secrets: Iterable[str] = (),
     cancel_check: Optional[Callable[[], None]] = None,
 ) -> Iterator[NativeStreamChunk]:
-    """Iterate normalized stream chunks for OpenAI Chat Completions or Responses SSE."""
+    """Iterate normalized stream chunks for OpenAI SSE or native Ollama NDJSON."""
+    if _extract_ollama_num_ctx(entry) is not None:
+        return _iter_ollama_chat_stream_chunks(
+            byte_chunks,
+            default_model=entry.wire_model,
+            provider=entry.provider or "ollama",
+            secrets=secrets,
+            cancel_check=cancel_check,
+        )
     if entry.protocol == "openai_responses":
         return _iter_responses_stream_chunks(
             byte_chunks,

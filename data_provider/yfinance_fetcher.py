@@ -563,8 +563,8 @@ class YfinanceFetcher(BaseFetcher):
     def _get_tw_main_indices(self, yf) -> Optional[List[Dict[str, Any]]]:
         """获取台湾主要指数行情（加权指数 ^TWII、柜买指数 ^TWOII），复用 _fetch_yf_ticker_data。"""
         tw_indices = {
-            'TWII': ('^TWII', '台湾加权指数'),
-            'TWOII': ('^TWOII', '台湾柜买指数'),
+            'TWII': ('^TWII', '台灣加權指數'),
+            'TWOII': ('^TWOII', '台灣櫃買指數'),
         }
         results = []
         try:

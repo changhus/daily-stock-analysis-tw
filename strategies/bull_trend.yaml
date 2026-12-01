@@ -1,49 +1,49 @@
-# Default Bull Trend Strategy / 默认多头趋势
+# Default Bull Trend Strategy / 預設多頭趨勢
 
 name: bull_trend
-display_name: 默认多头趋势
-description: 默认个股分析优先策略，识别多头排列、趋势延续与回踩低吸机会。
+display_name: 預設多頭趨勢
+description: 預設個股分析優先策略，識別多頭排列、趨勢延續與回測低接機會。
 category: trend
 core_rules: [1, 2, 3]
 required_tools:
   - get_daily_history
   - analyze_trend
-aliases: [趋势, 趋势分析, 多头趋势]
+aliases: [趨勢, 趨勢分析, 多頭趨勢]
 default_active: true
 default_router: true
 default_priority: 10
 market_regimes: [trending_up]
 
 instructions: |
-  **默认多头趋势（Default Bull Trend Strategy）**
+  **預設多頭趨勢（Default Bull Trend Strategy）**
 
-  适用场景：
-  - 常规个股分析的默认策略。
-  - 优先寻找“趋势向上 + 风险可控 + 不追高”的机会。
+  適用場景：
+  - 常規個股分析的預設策略。
+  - 優先尋找“趨勢向上 + 風險可控 + 不追高”的機會。
 
   分析框架：
 
-  1. **趋势确认（优先级最高）**
-     - 使用 `analyze_trend` 判断 MA5/MA10/MA20 排列。
-     - MA5 >= MA10 >= MA20 且 MA20 斜率向上，视为多头结构。
-     - 若价格显著跌破 MA20，则降低看多权重。
+  1. **趨勢確認（優先級最高）**
+     - 使用 `analyze_trend` 判斷 MA5/MA10/MA20 排列。
+     - MA5 >= MA10 >= MA20 且 MA20 斜率向上，視為多頭結構。
+     - 若價格顯著跌破 MA20，則降低看多權重。
 
-  2. **位置与节奏**
-     - 优先“回踩不破”而非“高位追涨”。
-     - 当价格距离 MA5/MA10 过远时，提示等待回踩。
-     - 放量突破有效阻力时可提高胜率评级。
+  2. **位置與節奏**
+     - 優先“回測不破”而非“高位追漲”。
+     - 當價格距離 MA5/MA10 過遠時，提示等待回測。
+     - 帶量突破有效阻力時可提高勝率評級。
 
-  3. **量价验证**
-     - 使用 `get_daily_history` 检查突破日/反弹日是否放量。
-     - 缩量上涨需谨慎，放量滞涨需警惕分歧。
+  3. **量價驗證**
+     - 使用 `get_daily_history` 檢查突破日/反彈日是否帶量。
+     - 量縮上漲需謹慎，帶量滯漲需警惕分歧。
 
-  4. **交易建议输出**
-     - 输出明确的“买入/观望/减仓”倾向及触发条件。
-     - 必须给出止损参考（如 MA20 下方或结构低点）。
-     - 若无清晰优势，明确写“暂不出手”，避免过度交易。
+  4. **交易建議輸出**
+     - 輸出明確的“買進/觀望/減碼”傾向及觸發條件。
+     - 必須給出停損參考（如 MA20 下方或結構低點）。
+     - 若無清晰優勢，明確寫“暫不出手”，避免過度交易。
 
-  评分调整建议：
-  - 多头排列 + 趋势强度良好：`sentiment_score +12`
-  - 回踩关键均线后企稳：`sentiment_score +8`
-  - 放量突破关键阻力：`sentiment_score +10`
-  - 跌破 MA20 或趋势转弱：`sentiment_score -12`
+  評分調整建議：
+  - 多頭排列 + 趨勢強度良好：`sentiment_score +12`
+  - 回測關鍵均線後企穩：`sentiment_score +8`
+  - 帶量突破關鍵阻力：`sentiment_score +10`
+  - 跌破 MA20 或趨勢轉弱：`sentiment_score -12`

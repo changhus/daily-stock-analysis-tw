@@ -90,15 +90,15 @@ function buildOutOfOrderTestFeedback(
     const hiddenFailedCount = isMultiTarget ? Math.max(0, failedCount - failedTargets.length) : 0;
     const hiddenNote = hiddenFailedCount > 0
       ? (failedTargets.length > 0
-        ? `另有 ${hiddenFailedCount} 个标的评估失败（超出展示上限未逐条列出）`
-        : `共 ${failedCount} 个标的评估失败（超出展示上限未逐条列出）`)
+        ? `另有 ${hiddenFailedCount} 個標的評估失敗（超出展示上限未逐條列出）`
+        : `共 ${failedCount} 個標的評估失敗（超出展示上限未逐條列出）`)
       : '';
     const combinedMessage = [result.message, failedDetails, hiddenNote].filter(Boolean).join('；');
     return {
       kind: 'error',
       error: createParsedApiError({
-        title: `规则「${rule.name}」测试失败`,
-        message: combinedMessage || '规则测试评估失败',
+        title: `規則「${rule.name}」測試失敗`,
+        message: combinedMessage || '規則測試評估失敗',
         rawMessage: combinedMessage || undefined,
         category: 'unknown',
       }),
@@ -110,15 +110,15 @@ function buildOutOfOrderTestFeedback(
     const hiddenFailedCount = isMultiTarget ? Math.max(0, failedCount - failedTargets.length) : 0;
     const hiddenNote = hiddenFailedCount > 0
       ? (failedTargets.length > 0
-        ? `另有 ${hiddenFailedCount} 个标的评估失败（超出展示上限未逐条列出）`
-        : `共 ${failedCount} 个标的评估失败（超出展示上限未逐条列出）`)
+        ? `另有 ${hiddenFailedCount} 個標的評估失敗（超出展示上限未逐條列出）`
+        : `共 ${failedCount} 個標的評估失敗（超出展示上限未逐條列出）`)
       : '';
     const combinedMessage = [result.message, failedDetails, hiddenNote].filter(Boolean).join('；');
     return {
       kind: 'error',
       error: createParsedApiError({
-        title: isMultiTarget ? `规则「${rule.name}」部分标的测试失败` : `规则「${rule.name}」测试失败`,
-        message: combinedMessage || failedDetails || '部分标的测试评估失败',
+        title: isMultiTarget ? `規則「${rule.name}」部分標的測試失敗` : `規則「${rule.name}」測試失敗`,
+        message: combinedMessage || failedDetails || '部分標的測試評估失敗',
         rawMessage: combinedMessage || undefined,
         category: 'unknown',
       }),
@@ -143,10 +143,10 @@ function buildOutOfOrderTestFeedback(
         (degradedCount > 0 || topLevelStatus === 'degraded')
         && skippedCount === 0
         && topLevelStatus !== 'skipped';
-      const fallbackMessage = isDegradedOnly ? '规则测试数据降级，未完成评估' : '规则测试已跳过，未完成评估';
+      const fallbackMessage = isDegradedOnly ? '規則測試資料降級，未完成評估' : '規則測試已跳過，未完成評估';
       return {
         kind: 'warning',
-        title: isDegradedOnly ? `规则「${rule.name}」测试数据降级` : `规则「${rule.name}」测试未评估`,
+        title: isDegradedOnly ? `規則「${rule.name}」測試資料降級` : `規則「${rule.name}」測試未評估`,
         message: messageParts.join('；') || fallbackMessage,
       };
     }
@@ -155,14 +155,14 @@ function buildOutOfOrderTestFeedback(
     const hiddenDiagnosticCount = Math.max(0, totalDiagnosticCount - diagnosticTargets.length);
     const hiddenNote = hiddenDiagnosticCount > 0
       ? (diagnosticTargets.length > 0
-        ? `另有 ${hiddenDiagnosticCount} 个标的降级或跳过（超出展示上限未逐条列出）`
-        : `共 ${totalDiagnosticCount} 个标的降级或跳过（超出展示上限未逐条列出）`)
+        ? `另有 ${hiddenDiagnosticCount} 個標的降級或跳過（超出展示上限未逐條列出）`
+        : `共 ${totalDiagnosticCount} 個標的降級或跳過（超出展示上限未逐條列出）`)
       : '';
     const combinedMessage = [result.message, diagnosticDetails, hiddenNote].filter(Boolean).join('；');
     return {
       kind: 'warning',
-      title: `规则「${rule.name}」部分标的未完成评估`,
-      message: combinedMessage || diagnosticDetails || '部分标的未完成评估',
+      title: `規則「${rule.name}」部分標的未完成評估`,
+      message: combinedMessage || diagnosticDetails || '部分標的未完成評估',
     };
   }
 
@@ -175,17 +175,17 @@ function renderTestResultMessage(result: AlertRuleTestResponse): React.ReactNode
     <div className="space-y-2">
       <div>
         {result.message}
-        {' · 状态：'}
+        {' · 狀態：'}
         {result.status}
-        {' · 触发：'}
+        {' · 觸發：'}
         {result.triggered ? '是' : '否'}
-        {' · 观察值：'}
+        {' · 觀察值：'}
         {result.observedValue == null ? '--' : String(result.observedValue)}
       </div>
       {result.evaluatedCount != null && result.evaluatedCount > 1 ? (
         <div className="text-xs">
-          评估 {result.evaluatedCount} · 触发 {result.triggeredCount ?? 0} · 降级 {result.degradedCount ?? 0} · 跳过 {result.skippedCount ?? 0}
-          {result.failedCount != null ? ` · 失败 ${result.failedCount}` : ''}
+          評估 {result.evaluatedCount} · 觸發 {result.triggeredCount ?? 0} · 降級 {result.degradedCount ?? 0} · 跳過 {result.skippedCount ?? 0}
+          {result.failedCount != null ? ` · 失敗 ${result.failedCount}` : ''}
         </div>
       ) : null}
       {targetResults.length > 1 ? (
@@ -206,12 +206,12 @@ function renderTestResultMessage(result: AlertRuleTestResponse): React.ReactNode
 }
 
 const notificationChannelLabel: Record<string, string> = {
-  __cooldown__: '业务冷却',
-  __cooldown_read_failed__: '冷却读取失败',
+  __cooldown__: '業務冷卻',
+  __cooldown_read_failed__: '冷卻讀取失敗',
   __noise_suppressed__: '通知降噪',
-  __no_channel__: '无可用渠道',
-  __dispatch__: '通知调度',
-  __context__: '会话渠道',
+  __no_channel__: '無可用管道',
+  __dispatch__: '通知調度',
+  __context__: '會話管道',
 };
 
 function formatNotificationChannel(channel: string): string {
@@ -220,16 +220,16 @@ function formatNotificationChannel(channel: string): string {
 
 function formatNotificationStatus(notification: AlertNotificationItem): string {
   if (notification.success) return '成功';
-  if (notification.errorCode === 'cooldown_active') return '冷却抑制';
-  if (notification.errorCode === 'cooldown_read_failed') return '冷却读取失败';
+  if (notification.errorCode === 'cooldown_active') return '冷卻抑制';
+  if (notification.errorCode === 'cooldown_read_failed') return '冷卻讀取失敗';
   if (notification.errorCode === 'noise_suppressed') return '降噪抑制';
-  if (notification.errorCode === 'no_channel') return '无渠道';
-  return '失败';
+  if (notification.errorCode === 'no_channel') return '無管道';
+  return '失敗';
 }
 
 const AlertsPage: React.FC = () => {
   useEffect(() => {
-    document.title = '告警中心 - DSA';
+    document.title = '警示中心 - DSA';
   }, []);
 
   const [rules, setRules] = useState<AlertRuleItem[]>([]);
@@ -393,7 +393,7 @@ const AlertsPage: React.FC = () => {
     try {
       const created = await alertsApi.createRule(payload);
       if (!mountedRef.current) return false;
-      setCreateSuccess(`已创建告警规则「${created.name}」`);
+      setCreateSuccess(`已建立警示規則「${created.name}」`);
       setRulesPage(1);
       setRulesRefreshKey((value) => value + 1);
       return true;
@@ -505,19 +505,19 @@ const AlertsPage: React.FC = () => {
     <AppPage className="space-y-5">
       <PageHeader
         eyebrow="Alert Center"
-        title="告警中心"
-        description="管理事件告警、日线技术指标、自选股、持仓/账户联动和大盘红绿灯规则，执行一次性测试，并查看后台评估任务记录的触发历史。"
+        title="警示中心"
+        description="管理事件警示、日線技術指標、自選股、持股/帳戶聯動和大盤紅綠燈規則，執行一次性測試，並查看後臺評估任務紀錄的觸發歷史。"
       />
 
       {createError ? <ApiErrorAlert error={createError} onDismiss={() => setCreateError(null)} /> : null}
       {createSuccess ? (
         <InlineAlert
-          title="创建成功"
+          title="建立成功"
           message={createSuccess}
           variant="success"
           action={(
             <button type="button" className="text-sm underline" onClick={() => setCreateSuccess(null)}>
-              关闭
+              關閉
             </button>
           )}
         />
@@ -542,7 +542,7 @@ const AlertsPage: React.FC = () => {
               variant="warning"
               action={(
                 <button type="button" className="text-sm underline" onClick={dismissFeedback}>
-                  关闭
+                  關閉
                 </button>
               )}
             />
@@ -558,9 +558,9 @@ const AlertsPage: React.FC = () => {
       })}
       {!rulesError && ruleSources && ruleSources.legacyConfigured > 0 ? (
         <InlineAlert
-          title="存在环境变量告警规则"
+          title="存在環境變量警示規則"
           variant="warning"
-          message={`环境变量配置了 ${ruleSources.legacyConfigured} 条有效规则，按当前启用的页面规则去重后有 ${ruleSources.legacyEffective} 条可供后台轮询。此数量不受页面筛选影响，也不表示后台轮询已启动。页面仅管理数据库规则；删除或禁用页面规则不会停用环境规则。若需停用，请在部署配置中修改 AGENT_EVENT_ALERT_RULES_JSON 并重新加载配置。`}
+          message={`環境變量配置了 ${ruleSources.legacyConfigured} 條有效規則，按當前啟用的頁面規則去重後有 ${ruleSources.legacyEffective} 條可供後臺輪詢。此數量不受頁面篩選影響，也不表示後臺輪詢已啟動。頁面僅管理資料庫規則；刪除或停用頁面規則不會停用環境規則。若需停用，請在部署配置中修改 AGENT_EVENT_ALERT_RULES_JSON 並重新載入配置。`}
         />
       ) : null}
 
@@ -592,7 +592,7 @@ const AlertsPage: React.FC = () => {
           />
           {testResult ? (
             <InlineAlert
-              title="测试结果"
+              title="測試結果"
               variant={testVariant(testResult.response)}
               message={renderTestResultMessage(testResult.response)}
             />
@@ -604,13 +604,13 @@ const AlertsPage: React.FC = () => {
       <AlertTriggerHistory triggers={triggers} isLoading={triggersLoading} />
 
       {notificationsError ? <ApiErrorAlert error={notificationsError} onDismiss={() => setNotificationsError(null)} /> : null}
-      <Card title="通知尝试记录" subtitle="通知结果" variant="bordered" padding="md">
-        {notificationsLoading ? <Loading label="正在加载通知尝试记录" /> : null}
+      <Card title="通知嘗試紀錄" subtitle="通知結果" variant="bordered" padding="md">
+        {notificationsLoading ? <Loading label="正在載入通知嘗試紀錄" /> : null}
         {!notificationsLoading && notifications.length === 0 ? (
           <EmptyState
             icon={<BellRing className="h-6 w-6" />}
-            title="暂无通知尝试记录"
-            description="当前没有可展示的通知尝试明细；告警触发仍会按已配置通知渠道发送。"
+            title="暫無通知嘗試紀錄"
+            description="當前沒有可展示的通知嘗試明細；警示觸發仍會按已配置通知管道發送。"
           />
         ) : null}
         {!notificationsLoading && notifications.length > 0 ? (
@@ -618,12 +618,12 @@ const AlertsPage: React.FC = () => {
             <table className="w-full min-w-[680px] text-left text-sm">
               <thead className="border-b border-border/60 text-xs uppercase text-muted-text">
                 <tr>
-                  <th className="px-3 py-2 font-medium">渠道</th>
-                  <th className="px-3 py-2 font-medium">状态</th>
-                  <th className="px-3 py-2 font-medium">错误码</th>
-                  <th className="px-3 py-2 font-medium">耗时</th>
-                  <th className="px-3 py-2 font-medium">时间</th>
-                  <th className="px-3 py-2 font-medium">诊断</th>
+                  <th className="px-3 py-2 font-medium">管道</th>
+                  <th className="px-3 py-2 font-medium">狀態</th>
+                  <th className="px-3 py-2 font-medium">錯誤碼</th>
+                  <th className="px-3 py-2 font-medium">耗時</th>
+                  <th className="px-3 py-2 font-medium">時間</th>
+                  <th className="px-3 py-2 font-medium">診斷</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40">

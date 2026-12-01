@@ -2003,6 +2003,11 @@ def _set_structural_hold_wording(
             "shakeout": "洗盘观察",
             "hold": "持有观察",
         },
+        "zh-tw": {
+            "range": "震盪觀望",
+            "shakeout": "洗盤觀察",
+            "hold": "續抱觀察",
+        },
         "en": {
             "range": "Range-bound watch",
             "shakeout": "Shakeout watch",
@@ -2014,7 +2019,7 @@ def _set_structural_hold_wording(
             "hold": "보유 관찰",
         },
     }
-    advice_default = {"zh": "持有观察", "en": "Hold and watch", "ko": "보유 관찰"}.get(language, "Hold and watch")
+    advice_default = {"zh": "持有观察", "zh-tw": "續抱觀察", "en": "Hold and watch", "ko": "보유 관찰"}.get(language, "Hold and watch")
     advice = advice_map.get(language, advice_map["en"]).get(advice_key, advice_default)
     reason_templates = {
         "zh": {
@@ -2024,6 +2029,14 @@ def _set_structural_hold_wording(
             "sell_with_inflow": "主力资金流入与卖出结论冲突，先按持有观察处理并跟踪支撑失效。",
             "hold_shakeout": "价格回落至支撑附近但资金未确认流出，更适合按洗盘观察处理。",
             "hold_mid_range": "价格处于支撑与压力之间且资金流不明确，维持震荡观望更可操作。",
+        },
+        "zh-tw": {
+            "buy_near_resistance": "股價接近壓力區且法人／主力資金未確認流入，不宜僅因短線反彈追價。",
+            "buy_with_outflow": "資金流出與買進結論衝突，進場點宜等待支撐確認或籌碼回流。",
+            "sell_near_support": "股價貼近支撐且未見資金持續撤出，不宜僅因單日拉回直接殺低賣出。",
+            "sell_with_inflow": "資金流入與賣出結論衝突，先以續抱觀察處理並追蹤支撐是否跌破。",
+            "hold_shakeout": "股價回測支撐附近但籌碼未明顯鬆動，較適合以洗盤觀察看待。",
+            "hold_mid_range": "股價位於支撐與壓力區間中段且資金方向未明，維持震盪觀望較具操作性。",
         },
         "en": {
             "buy_near_resistance": "Price is near resistance without confirmed main-force inflow, so chasing the rebound is not actionable.",
@@ -2050,6 +2063,8 @@ def _set_structural_hold_wording(
     if advice_key == "range":
         if language == "zh" and "震荡" not in str(result.trend_prediction):
             result.trend_prediction = "震荡"
+        elif language == "zh-tw" and "震盪" not in str(result.trend_prediction):
+            result.trend_prediction = "震盪整理"
         elif language == "en":
             result.trend_prediction = "Sideways"
         elif language == "ko":
@@ -2058,6 +2073,9 @@ def _set_structural_hold_wording(
     if language == "zh":
         no_position = "空仓先不追涨杀跌，等待支撑确认、放量突破或资金回流后再行动。"
         has_position = "持仓以关键支撑为风控线，未跌破前以观察和分批控仓为主。"
+    elif language == "zh-tw":
+        no_position = "空手者切忌追高殺低，等待支撐確認、帶量突破或法人籌碼回流後再進場。"
+        has_position = "持股者以關鍵支撐作為停損風控線，未跌破前以續抱觀察與分批控管部位為主。"
     elif language == "ko":
         no_position = "현금 보유 시 추격·투매를 삼가고 지지 확인·대량 돌파·자금 재유입 후 행동하세요."
         has_position = "보유 시 핵심 지지선을 리스크 관리선으로 삼고, 이탈 전까지 관찰과 분할 관리 위주로 대응하세요."
@@ -2371,6 +2389,115 @@ def populate_decision_action_fields(
     result.action = fields["action"]
     result.action_label = fields["action_label"]
     return result
+
+
+def _compact_prompt_pair_for_groq(
+    system_prompt: str,
+    user_prompt: str,
+    *,
+    max_total_chars: int = 10200,
+) -> Tuple[str, str]:
+    """Compact system/user prompt text to fit Groq free-tier ITPM/TPM caps without losing financial data.
+
+    Staged compaction:
+    1. Strip redundant indentation, blank lines, and horizontal rule dividers; drop
+       internal news relevance debug lines and duplicate headline snippets.
+    2. If total length still exceeds ``max_total_chars``, trim the news section at line
+       boundaries while preserving all quantitative indicators and final task rules.
+    3. Last-resort guard: trim middle of user prompt before the final task section so
+       schema and output-language instructions always remain intact.
+    """
+    if len(system_prompt) + len(user_prompt) <= max_total_chars:
+        return system_prompt, user_prompt
+
+    def _strip_layout_noise(text: str) -> str:
+        cleaned_lines: List[str] = []
+        for raw_line in text.splitlines():
+            stripped = raw_line.strip()
+            if not stripped or stripped == "---":
+                continue
+            cleaned_lines.append(stripped)
+        return "\n".join(cleaned_lines)
+
+    comp_sys = _strip_layout_noise(system_prompt)
+
+    user_lines: List[str] = []
+    prev_news_title = ""
+    for raw_line in user_prompt.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped == "---":
+            continue
+        if stripped.startswith(("关联度:", "關聯度:", "关联度：", "關聯度：")):
+            continue
+        if prev_news_title and len(prev_news_title) >= 12 and stripped.startswith(prev_news_title[:20]):
+            continue
+        title_match = re.match(r"^\d+\.\s+(.+?)\s+\[\d{4}-\d{2}-\d{2}", stripped)
+        if title_match:
+            prev_news_title = title_match.group(1).strip()
+        elif stripped.startswith("#"):
+            prev_news_title = ""
+        user_lines.append(stripped)
+    comp_user = "\n".join(user_lines)
+
+    if len(comp_sys) + len(comp_user) <= max_total_chars:
+        return comp_sys, comp_user
+
+    # Stage 2: trim the news section cleanly at line boundaries if still over budget.
+    news_markers = ("## 📰 舆情情报", "## 📰 輿情情報", "## 📰 News")
+    task_markers = ("## ✅ 分析任务", "## ✅ 分析任務", "## ✅ Analysis")
+    news_idx = -1
+    for marker in news_markers:
+        pos = comp_user.find(marker)
+        if pos != -1:
+            news_idx = pos
+            break
+    if news_idx != -1:
+        task_idx = -1
+        for marker in task_markers:
+            pos = comp_user.find(marker, news_idx)
+            if pos != -1:
+                task_idx = pos
+                break
+        if task_idx != -1:
+            before_news = comp_user[:news_idx]
+            news_block = comp_user[news_idx:task_idx]
+            after_news = comp_user[task_idx:]
+            remaining_for_news = max(
+                900,
+                max_total_chars - len(comp_sys) - len(before_news) - len(after_news) - 24,
+            )
+            if len(news_block) > remaining_for_news:
+                kept_lines: List[str] = []
+                used = 0
+                for ln in news_block.splitlines():
+                    if used + len(ln) + 1 > remaining_for_news:
+                        break
+                    kept_lines.append(ln)
+                    used += len(ln) + 1
+                kept_lines.append("```")
+                news_block = "\n".join(kept_lines) + "\n"
+                comp_user = before_news + news_block + after_news
+
+    if len(comp_sys) + len(comp_user) <= max_total_chars:
+        return comp_sys, comp_user
+
+    # Stage 3: last-resort trim before final task instructions.
+    budget_for_user = max(2000, max_total_chars - len(comp_sys) - 32)
+    if len(comp_user) > budget_for_user:
+        task_idx = -1
+        for marker in task_markers:
+            pos = comp_user.find(marker)
+            if pos != -1:
+                task_idx = pos
+                break
+        if task_idx != -1 and (len(comp_user) - task_idx) < budget_for_user - 800:
+            tail = comp_user[task_idx:]
+            head_budget = budget_for_user - len(tail) - 20
+            comp_user = comp_user[:head_budget].rstrip() + "\n...(truncated)\n" + tail
+        else:
+            comp_user = comp_user[:budget_for_user].rstrip() + "\n...(truncated)"
+
+    return comp_sys, comp_user
 
 
 class GeminiAnalyzer:
@@ -3171,6 +3298,16 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
 - All human-readable JSON values must be written in Korean (한국어).
 - Use the common Korean or original listed company name when confident; do not invent one.
 - This includes `stock_name`, `trend_prediction`, `operation_advice`, `confidence_level`, nested dashboard text, checklist items, and all narrative summaries.
+"""
+        if lang == "zh-tw":
+            return base_prompt + """
+
+## 輸出語言與台灣金融用語規範（最高優先級）
+
+- 所有 JSON 鍵名必須維持原樣不變。
+- `decision_type` 必須維持為 `buy|hold|sell`。
+- 所有面向使用者的文字內容（包含 `stock_name`、`trend_prediction`、`operation_advice`、`confidence_level`、決策儀表板欄位、檢查清單與摘要敘述）一律使用**臺灣標準繁體中文**，嚴禁夾雜簡體字。
+- 請優先使用台灣市場慣用語（例如：買進、強烈買進、續抱、觀望、減碼、賣出、新台幣、張（1張=1,000股）、外資／投信／自營商、買超／賣超、支撐／壓力、停損、漲停／跌停、乖離率）。
 """
         return base_prompt + """
 
@@ -4217,9 +4354,20 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
             generation_config.get('max_output_tokens')
             or generation_config.get('max_tokens')
         )
-        default_max_tokens = explicit_max_tokens or 8192
+        configured_max_tokens = getattr(config, 'llm_max_tokens', None)
+        if configured_max_tokens is not None:
+            if explicit_max_tokens is not None:
+                default_max_tokens = max(int(explicit_max_tokens), int(configured_max_tokens))
+            else:
+                default_max_tokens = int(configured_max_tokens)
+        else:
+            default_max_tokens = explicit_max_tokens or 8192
         requested_temperature = generation_config.get('temperature', 0.7)
         requested_timeout = generation_config.get("timeout")
+        if requested_timeout in (None, ""):
+            configured_timeout = getattr(config, "llm_timeout_seconds", None)
+            if configured_timeout is not None:
+                requested_timeout = configured_timeout
 
         models_to_try = [config.litellm_model] + (config.litellm_fallback_models or [])
         models_to_try = [m for m in models_to_try if m]
@@ -4285,11 +4433,43 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
 
                 model_short = model.split("/")[-1] if "/" in model else model
                 extra = get_thinking_extra_body(model_short)
+                ollama_think = getattr(config, "llm_ollama_think", None)
+                ollama_num_ctx = getattr(config, "llm_ollama_num_ctx", None)
+                is_ollama_model = (
+                    usage_provider in {"ollama", "ollama_chat"}
+                    or model.startswith(("ollama/", "ollama_chat/"))
+                )
+                if is_ollama_model and (ollama_think or ollama_num_ctx):
+                    extra = dict(extra or {})
+                    if ollama_think:
+                        extra["reasoning_effort"] = ollama_think
+                    if ollama_num_ctx:
+                        extra["num_ctx"] = int(ollama_num_ctx)
+                model_system_prompt = effective_system_prompt
+                model_user_prompt = prompt
+                is_groq_model = (
+                    usage_provider == "groq"
+                    or model.lower().startswith("groq/")
+                )
+                if is_groq_model:
+                    orig_total_chars = len(model_system_prompt) + len(model_user_prompt)
+                    model_system_prompt, model_user_prompt = _compact_prompt_pair_for_groq(
+                        model_system_prompt,
+                        model_user_prompt,
+                    )
+                    new_total_chars = len(model_system_prompt) + len(model_user_prompt)
+                    if new_total_chars < orig_total_chars:
+                        logger.info(
+                            "[LiteLLM] Compacted prompt for groq route %s: %d -> %d chars",
+                            model,
+                            orig_total_chars,
+                            new_total_chars,
+                        )
                 call_kwargs: Dict[str, Any] = {
                     "model": model,
                     "messages": [
-                        {"role": "system", "content": effective_system_prompt},
-                        {"role": "user", "content": prompt},
+                        {"role": "system", "content": model_system_prompt},
+                        {"role": "user", "content": model_user_prompt},
                     ],
                 }
                 if requested_timeout not in (None, ""):
@@ -4315,6 +4495,18 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
                     merged_extra = merge_thinking_extra_body(call_kwargs, extra)
                     if merged_extra is not None:
                         call_kwargs["extra_body"] = merged_extra
+                if is_ollama_model and (ollama_think or ollama_num_ctx):
+                    ollama_extra_patch: Dict[str, Any] = {}
+                    if ollama_think:
+                        ollama_extra_patch["reasoning_effort"] = ollama_think
+                    if ollama_num_ctx:
+                        ollama_extra_patch["num_ctx"] = int(ollama_num_ctx)
+                    merged_ollama_extra = merge_thinking_extra_body(
+                        call_kwargs,
+                        ollama_extra_patch,
+                    )
+                    if merged_ollama_extra is not None:
+                        call_kwargs["extra_body"] = merged_ollama_extra
                 anthropic_max_tokens = resolve_anthropic_max_tokens_for_route(
                     model,
                     config,
@@ -5841,6 +6033,16 @@ Output the complete Decision Dashboard in JSON format."""
 - This includes `stock_name`, `trend_prediction`, `operation_advice`, `confidence_level`, all nested dashboard text, checklist items, and every summary field.
 - Use the common Korean or original listed company name when you are confident. If not, keep the listed company name rather than inventing one.
 - When data is missing, explain it in Korean instead of Chinese.
+"""
+        elif report_language == "zh-tw":
+            prompt += f"""
+
+### 輸出語言要求（最高優先級）
+- 所有 JSON 鍵名必須保持不變，不可翻譯鍵名。
+- `decision_type` 必須保持為 `buy`、`hold`、`sell`。
+- 所有面向使用者的可讀文字值必須使用**臺灣標準繁體中文**，嚴禁夾雜簡體字。
+- 請優先使用台股習慣用語（如：買進、續抱、觀望、減碼、停損價、目標價、籌碼面／三大法人、集中市場／櫃買市場）。
+- 當資料缺失時，請使用繁體中文直接說明「{no_data_text}，無法判斷」。
 """
         else:
             prompt += f"""

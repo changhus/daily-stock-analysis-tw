@@ -1,41 +1,41 @@
-# Momentum + Low-Volatility Composite Factor Strategy / 动量低波复合因子策略
+# Momentum + Low-Volatility Composite Factor Strategy / 動量低波複合因子策略
 
 name: momentum_quality
-display_name: 动量低波复合因子
-description: 融合20/60日价格动量、年化波动率与最大回撤约束，辅以VWAP/OBV资金流确认的中期量化多因子策略。
+display_name: 動量低波複合因子
+description: 融合20/60日價格動量、年化波動率與最大回撤約束，輔以VWAP/OBV資金流確認的中期量化多因子策略。
 category: quant
 core_rules: [2, 3, 6]
 required_tools:
   - get_daily_history
   - analyze_trend
   - calculate_quant_factors
-aliases: [动量因子, 低波因子, 多因子, 量化动量]
+aliases: [動量因子, 低波因子, 多因子, 量化動量]
 default_priority: 58
 market_regimes: [trending_up]
 
 instructions: |
-  **动量低波复合因子策略（Momentum & Low-Volatility Quality Factor Strategy）**
+  **動量低波複合因子策略（Momentum & Low-Volatility Quality Factor Strategy）**
 
-  核心量化逻辑：A股与港美股中，单纯高动量容易追在情绪高点后剧烈回撤；将**中期正动量（ROC20 / ROC60）**、**风险调整收益（Sharpe60）**、**低回撤低波动约束（HV20 / MaxDD60）**以及**成交量加权均价承接（VWAP20 / OBV / MFI）**组合评分，能够筛选走势稳健机构主导的优质趋势标的。
+  核心量化邏輯：A股與港美股中，單純高動量容易追在情緒高點後劇烈回撤；將**中期正動量（ROC20 / ROC60）**、**風險調整收益（Sharpe60）**、**低迴撤低波動約束（HV20 / MaxDD60）**以及**成交量加權均價承接（VWAP20 / OBV / MFI）**組合評分，能夠篩選走勢穩健機構主導的優質趨勢標的。
 
-  ## 量化因子判据
+  ## 量化因子判據
 
-  优先读取上下文中预计算的 `quant_factors` 字段；仅在具备工具调用能力的 Agent 会话且上下文缺失时调用 `calculate_quant_factors` 与 `analyze_trend`（当有效交易日不足60日导致 `roc_60_pct` / `sharpe_60` / `max_drawdown_60_pct` 为 `N/A` 时如实标注样本受限，不得将短样本视作完整60日风险指标）：
+  優先讀取上下文中預計算的 `quant_factors` 欄位；僅在具備工具呼叫能力的 Agent 會話且上下文缺失時呼叫 `calculate_quant_factors` 與 `analyze_trend`（當有效交易日不足60日導致 `roc_60_pct` / `sharpe_60` / `max_drawdown_60_pct` 為 `N/A` 時如實標註樣本受限，不得將短樣本視作完整60日風險指標）：
 
-  1. **动量因子（Trend & Persistence）**
-     - `roc_20_pct > 0` 且 `roc_60_pct > 0`（中短期动量同向）；关注 `sharpe_60 >= 1.0` 代表收益风险比优异。
-     - 警惕短期过热：`roc_5_pct > 15%` 且 `bias_ma5 > 5%` 时提示等待向 VWAP20/MA10 回撤。
+  1. **動量因子（Trend & Persistence）**
+     - `roc_20_pct > 0` 且 `roc_60_pct > 0`（中短期動量同向）；關注 `sharpe_60 >= 1.0` 代表收益風險比優異。
+     - 警惕短期過熱：`roc_5_pct > 15%` 且 `bias_ma5 > 5%` 時提示等待向 VWAP20/MA10 回撤。
 
-  2. **低波与回撤风控因子（Defensive Quality）**
-     - `max_drawdown_60_pct >= -15.0%` 与 `hv_20_annualized_pct <= 45%` 属于稳健机构波动结构。
-     - 若 `max_drawdown_60_pct < -25%` 或 `hv_20_annualized_pct > 65%`，说明筹码博弈剧烈、噪声过大，降级处理。
+  2. **低波與回撤風控因子（Defensive Quality）**
+     - `max_drawdown_60_pct >= -15.0%` 與 `hv_20_annualized_pct <= 45%` 屬於穩健機構波動結構。
+     - 若 `max_drawdown_60_pct < -25%` 或 `hv_20_annualized_pct > 65%`，說明籌碼博弈劇烈、噪聲過大，降級處理。
 
-  3. **资金承接与综合评分**
-     - `vwap_bias_pct` 位于 `0% ~ +5%` 且 `obv_trend == "rising"`、`mfi_14` 处于 `50 ~ 78` 区间，表明筹码在机构成本线上方健康换手。
-     - 参考 `quant_composite_score`（0-100）辅助校准置信度。
+  3. **資金承接與綜合評分**
+     - `vwap_bias_pct` 位於 `0% ~ +5%` 且 `obv_trend == "rising"`、`mfi_14` 處於 `50 ~ 78` 區間，表明籌碼在機構成本線上方健康換手。
+     - 參考 `quant_composite_score`（0-100）輔助校準置信度。
 
-  评分调整建议：
+  評分調整建議：
   - `roc_20_pct > 0` + `sharpe_60 >= 1.2` + `max_drawdown_60_pct >= -15%` + `obv_trend == "rising"`：`sentiment_score +14`
-  - 稳健站稳 `vwap_20` 上方（`0 <= vwap_bias_pct <= 5%`）且 `mfi_status == "bullish"`：`sentiment_score +8`
-  - 出现高波大回撤（`max_drawdown_60_pct < -25%` 或 `hv_20_annualized_pct > 70%`）：`sentiment_score -10`
-  - 动量转负（`roc_20_pct < -5%`）且跌破 `vwap_20`：`sentiment_score -12`
+  - 穩健站穩 `vwap_20` 上方（`0 <= vwap_bias_pct <= 5%`）且 `mfi_status == "bullish"`：`sentiment_score +8`
+  - 出現高波大回撤（`max_drawdown_60_pct < -25%` 或 `hv_20_annualized_pct > 70%`）：`sentiment_score -10`
+  - 動量轉負（`roc_20_pct < -5%`）且跌破 `vwap_20`：`sentiment_score -12`

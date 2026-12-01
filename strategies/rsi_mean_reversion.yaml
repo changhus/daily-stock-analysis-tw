@@ -1,45 +1,45 @@
-# RSI/KDJ Mean Reversion Strategy / 均值回归策略
+# RSI/KDJ Mean Reversion Strategy / 均值迴歸策略
 
 name: rsi_mean_reversion
-display_name: RSI/KDJ 均值回归
-description: 在震荡市利用ADX过滤强趋势，结合RSI超卖、KDJ低位金叉与布林带下轨偏离捕捉均值回归机会。
+display_name: RSI/KDJ 均值迴歸
+description: 在震盪市利用ADX過濾強趨勢，結合RSI超賣、KDJ低位金叉與布林帶下軌偏離捕捉均值迴歸機會。
 category: quant
 core_rules: [1, 4]
 required_tools:
   - get_daily_history
   - analyze_trend
   - calculate_quant_factors
-aliases: [均值回归, 超卖反弹, KDJ, RSI回归]
+aliases: [均值迴歸, 超賣反彈, KDJ, RSI迴歸]
 default_priority: 56
 market_regimes: [sideways, trending_down]
 
 instructions: |
-  **RSI/KDJ 均值回归策略（Mean Reversion Strategy）**
+  **RSI/KDJ 均值迴歸策略（Mean Reversion Strategy）**
 
-  核心量化逻辑：均值回归策略仅在**非单边下跌趋势**（震荡或弱势尾声）有效。先用 `adx_14` 与 `obv_divergence` 剔除“无底洞式单边空头”，再在超卖区间等待短周期动量（KDJ低位金叉 + RSI/MFI 止跌）拐头做波段修复，目标看至布林中轨 / VWAP20。
+  核心量化邏輯：均值迴歸策略僅在**非單邊下跌趨勢**（震盪或弱勢尾聲）有效。先用 `adx_14` 與 `obv_divergence` 剔除“無底洞式單邊空頭”，再在超賣區間等待短週期動量（KDJ低位金叉 + RSI/MFI 止跌）拐頭做波段修復，目標看至布林中軌 / VWAP20。
 
-  ## 量化因子判据
+  ## 量化因子判據
 
-  优先读取上下文中预计算的 `quant_factors` 字段；仅在具备工具调用能力的 Agent 会话且上下文缺失时调用 `calculate_quant_factors` 与 `analyze_trend`（短周期历史导致部分因子为 `N/A` 时如实标注，不得臆测）：
+  優先讀取上下文中預計算的 `quant_factors` 欄位；僅在具備工具呼叫能力的 Agent 會話且上下文缺失時呼叫 `calculate_quant_factors` 與 `analyze_trend`（短週期歷史導致部分因子為 `N/A` 時如實標註，不得臆測）：
 
-  1. **趋势过滤（Regime Guard — 关键风控）**
-     - 首选 `adx_regime == "range_bound"`（`adx_14 < 20`）或 `adx_direction != "bearish"` 强单边。
-     - 若 `adx_14 >= 28` 且 `adx_direction == "bearish"`（强空头主跌浪），禁用逆势做多，直接判定“观望”。
+  1. **趨勢過濾（Regime Guard — 關鍵風控）**
+     - 首選 `adx_regime == "range_bound"`（`adx_14 < 20`）或 `adx_direction != "bearish"` 強單邊。
+     - 若 `adx_14 >= 28` 且 `adx_direction == "bearish"`（強空頭主跌浪），停用逆勢做多，直接判定“觀望”。
 
-  2. **超卖极值识别**
-     - 动量超卖：`rsi_6 < 30` 或 `mfi_14 <= 25` 或 `kdj_j < 15`。
-     - 空间偏离：`boll_pct_b <= 0.10` 或 `vwap_bias_pct <= -4.0%`。
+  2. **超賣極值識別**
+     - 動量超賣：`rsi_6 < 30` 或 `mfi_14 <= 25` 或 `kdj_j < 15`。
+     - 空間偏離：`boll_pct_b <= 0.10` 或 `vwap_bias_pct <= -4.0%`。
 
-  3. **右侧止跌共振**
-     - `kdj_status == "golden_cross_low"`（低位金叉）为最佳左侧转右侧确认点。
-     - 若伴随 `obv_divergence == "bullish_divergence"`（底背离），可显著提高反弹胜率。
+  3. **右側止跌共振**
+     - `kdj_status == "golden_cross_low"`（低位金叉）為最佳左側轉右側確認點。
+     - 若伴隨 `obv_divergence == "bullish_divergence"`（底背離），可顯著提高反彈勝率。
 
-  4. **止盈与严格止损**
-     - 第一目标位：`boll_mid` 或 `vwap_20`（回归均值即分批兑现，不恋战）。
-     - 严格止损：入场当日将 `atr_stop_loss_long`（`现价 - 2 * ATR(14)`）或前波段低点固定记作初始硬止损；买入后跌破该入场止损、跌破前低，或触发 `atr_trailing_stop_breached == true`（收盘跌破 `atr_trailing_stop_long`）时无条件止损，绝不在均值回归单上深套加仓。
+  4. **停利與嚴格停損**
+     - 第一目標位：`boll_mid` 或 `vwap_20`（迴歸均值即分批兌現，不戀戰）。
+     - 嚴格停損：入場當日將 `atr_stop_loss_long`（`現價 - 2 * ATR(14)`）或前波段低點固定記作初始硬停損；買進後跌破該入場停損、跌破前低，或觸發 `atr_trailing_stop_breached == true`（收盤跌破 `atr_trailing_stop_long`）時無條件停損，絕不在均值迴歸單上深套加碼。
 
-  评分调整建议：
+  評分調整建議：
   - `adx_14 < 25` 且 `boll_pct_b <= 0.1` + `kdj_status == "golden_cross_low"`：`sentiment_score +12`
-  - 出现 `obv_divergence == "bullish_divergence"` 且 `mfi_14 <= 30`：`sentiment_score +8`
-  - `adx_14 >= 28` 且 `adx_direction == "bearish"`（强空头接飞刀风险）：`sentiment_score -16`
-  - 反弹已触及 `boll_mid` 且 `kdj_j > 80`：`sentiment_score -6（兑现区间）`
+  - 出現 `obv_divergence == "bullish_divergence"` 且 `mfi_14 <= 30`：`sentiment_score +8`
+  - `adx_14 >= 28` 且 `adx_direction == "bearish"`（強空頭接飛刀風險）：`sentiment_score -16`
+  - 反彈已觸及 `boll_mid` 且 `kdj_j > 80`：`sentiment_score -6（兌現區間）`

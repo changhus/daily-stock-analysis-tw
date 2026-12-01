@@ -81,7 +81,7 @@ function buildDuplicateErrorState(stockCode: string) {
   const resolver: InlineErrorResolver = (language) => (
     language === 'en'
       ? `Stock ${stockCode} is already being analyzed; please wait for it to finish`
-      : `股票 ${stockCode} 正在分析中，请等待完成`
+      : `股票 ${stockCode} 正在分析中，請等待完成`
   );
   const resolved = resolver(resolveActiveUiLanguage());
   return {
@@ -966,14 +966,14 @@ export const useStockPoolStore = create<StockPoolState>((set, get) => ({
     const language = resolveActiveUiLanguage();
 
     if (!stockCodeInput) {
-      set(buildInlineInputErrorState((lang) => (lang === 'en' ? 'Please enter a stock code' : '请输入股票代码')));
+      set(buildInlineInputErrorState((lang) => (lang === 'en' ? 'Please enter a stock code' : '請輸入股票代號')));
       return;
     }
 
     if (selectionSource !== 'autocomplete' && isObviouslyInvalidStockQuery(stockCodeInput)) {
       set(
         buildInlineInputErrorState((lang) => (
-          lang === 'en' ? 'Please enter a valid stock code or stock name' : '请输入有效的股票代码或股票名称'
+          lang === 'en' ? 'Please enter a valid stock code or stock name' : '請輸入有效的股票代號或股票名稱'
         )),
       );
       return;
@@ -986,7 +986,7 @@ export const useStockPoolStore = create<StockPoolState>((set, get) => ({
         set(
           buildInlineInputErrorState((lang) => (
             validateStockCode(stockCodeInput, lang).message
-            ?? (lang === 'en' ? 'Invalid stock code format' : '股票代码格式不正确')
+            ?? (lang === 'en' ? 'Invalid stock code format' : '股票代號格式不正確')
           )),
         );
         return;
@@ -1070,7 +1070,7 @@ export const useStockPoolStore = create<StockPoolState>((set, get) => ({
     const error = task.error
       ? getParsedApiError(task.error)
       : createLocalizedParsedApiError((language) => getParsedApiError(
-          language === 'en' ? 'Analysis failed' : '分析失败',
+          language === 'en' ? 'Analysis failed' : '分析失敗',
           language,
         ));
     set({ error });

@@ -30,14 +30,14 @@ _ACTION_VALUES = set(get_args(DecisionAction))
 _NON_STOCK_REPORT_TYPES = {"market_review"}
 
 _ACTION_LABELS: Dict[str, Dict[str, str]] = {
-    "buy": {"zh": "买入", "en": "Buy", "ko": "매수"},
-    "add": {"zh": "加仓", "en": "Add", "ko": "추가 매수"},
-    "hold": {"zh": "持有", "en": "Hold", "ko": "보유"},
-    "reduce": {"zh": "减仓", "en": "Reduce", "ko": "비중축소"},
-    "sell": {"zh": "卖出", "en": "Sell", "ko": "매도"},
-    "watch": {"zh": "观望", "en": "Watch", "ko": "관망"},
-    "avoid": {"zh": "回避", "en": "Avoid", "ko": "회피"},
-    "alert": {"zh": "预警", "en": "Alert", "ko": "경고"},
+    "buy": {"zh": "买入", "zh-tw": "買進", "en": "Buy", "ko": "매수"},
+    "add": {"zh": "加仓", "zh-tw": "加碼", "en": "Add", "ko": "추가 매수"},
+    "hold": {"zh": "持有", "zh-tw": "續抱", "en": "Hold", "ko": "보유"},
+    "reduce": {"zh": "减仓", "zh-tw": "減碼", "en": "Reduce", "ko": "비중축소"},
+    "sell": {"zh": "卖出", "zh-tw": "賣出", "en": "Sell", "ko": "매도"},
+    "watch": {"zh": "观望", "zh-tw": "觀望", "en": "Watch", "ko": "관망"},
+    "avoid": {"zh": "回避", "zh-tw": "迴避", "en": "Avoid", "ko": "회피"},
+    "alert": {"zh": "预警", "zh-tw": "警示", "en": "Alert", "ko": "경고"},
 }
 
 _EXPLICIT_ALIASES: Dict[str, DecisionAction] = {
@@ -46,6 +46,15 @@ _EXPLICIT_ALIASES: Dict[str, DecisionAction] = {
     "trim": "reduce",
     "strong sell": "sell",
     "wait": "watch",
+    "強烈買進": "buy",
+    "買進": "buy",
+    "加碼": "add",
+    "續抱": "hold",
+    "減碼": "reduce",
+    "賣出": "sell",
+    "強烈賣出": "sell",
+    "觀望": "watch",
+    "迴避": "avoid",
 }
 
 _ACTION_PHRASES: Dict[DecisionAction, tuple[str, ...]] = {

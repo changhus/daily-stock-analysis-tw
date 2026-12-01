@@ -143,16 +143,16 @@ def _get_market_review_text(language: str) -> dict[str, str]:
             "separator": "> 다음 시장 시황 리뷰",
         }
     return {
-        "root_title": "# 🎯 大盘复盘",
-        "push_title": "🎯 大盘复盘",
-        "cn_title": "# A股大盘复盘",
-        "us_title": "# 美股大盘复盘",
-        "hk_title": "# 港股大盘复盘",
-        "jp_title": "# 日股大盘复盘",
-        "kr_title": "# 韩股大盘复盘",
-        "tw_title": "# 台股大盘复盘",
-        "au_title": "# 澳股 ASX 大盘复盘",
-        "separator": "> 以下为下一市场大盘复盘",
+        "root_title": "# 🎯 大盤復盤",
+        "push_title": "🎯 大盤復盤",
+        "cn_title": "# A股大盤復盤",
+        "us_title": "# 美股大盤復盤",
+        "hk_title": "# 港股大盤復盤",
+        "jp_title": "# 日股大盤復盤",
+        "kr_title": "# 韓股大盤復盤",
+        "tw_title": "# 台股大盤復盤",
+        "au_title": "# 澳股 ASX 大盤復盤",
+        "separator": "> 以下為下一市場大盤復盤",
     }
 
 
@@ -886,9 +886,9 @@ def _persist_market_review_history(
             operation_advice = "리뷰 보기"
             trend_prediction = "시황 리뷰"
         else:
-            stock_name = "大盘复盘"
-            operation_advice = "查看复盘"
-            trend_prediction = "大盘复盘"
+            stock_name = "大盤復盤"
+            operation_advice = "查看復盤"
+            trend_prediction = "大盤復盤"
 
         result = AnalysisResult(
             code=MARKET_REVIEW_HISTORY_CODE,
@@ -995,7 +995,7 @@ def _build_market_review_context_overview(
     label = (
         "Market review" if report_language == "en"
         else "시황 리뷰" if report_language == "ko"
-        else "大盘复盘"
+        else "大盤復盤"
     )
     return {
         "pack_version": "market_review/1.0",
@@ -1037,4 +1037,4 @@ def _summarize_market_review(review_report: str, report_language: str) -> str:
         return "Market review report generated."
     if report_language == "ko":
         return "시황 리뷰 리포트가 생성되었습니다."
-    return "大盘复盘报告已生成。"
+    return "大盤復盤報告已生成。"

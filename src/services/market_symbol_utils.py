@@ -8,8 +8,20 @@ without introducing import cycles.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Optional
+
+# Valid Taiwan TWSE (.TW) / TPEx & Emerging (.TWO) base codes:
+# - 4-6 digit stocks, ETFs, ETNs, TDRs (e.g. 2330, 0050, 00878, 006208, 910322)
+# - Alphanumeric ETFs, REITs, ETNs, preferred stocks (e.g. 00407A, 00631L, 00679B, 01001T, 2881A, 2887Z1)
+TW_BASE_CODE_RE = re.compile(r"^(?:\d{4,6}|\d{4,5}[A-Z]\d?)$")
+
+
+def is_valid_tw_base_code(base: str) -> bool:
+    """Return True for valid Taiwan base security codes (numeric or alphanumeric ETF/preferred)."""
+    normalized = (base or "").strip().upper()
+    return bool(normalized and normalized.isascii() and TW_BASE_CODE_RE.fullmatch(normalized))
 
 
 @dataclass(frozen=True)
@@ -20,15 +32,16 @@ class SuffixMarketSpec:
     suffixes: tuple[str, ...]
     digit_lengths: tuple[int, ...]
     alphanumeric: bool = False
+    base_pattern: Optional[re.Pattern[str]] = None
 
 
 _SUFFIX_MARKET_SPECS: tuple[SuffixMarketSpec, ...] = (
     SuffixMarketSpec("au", ("AX",), (1, 2, 3, 4, 5, 6), alphanumeric=True),
     SuffixMarketSpec("jp", ("T",), (4, 5)),
     SuffixMarketSpec("kr", ("KS", "KQ"), (6,)),
-    # Taiwan support mirrors the same suffix-only pattern; keep it here so the
-    # shared helpers stay complete for all yfinance-only offshore markets.
-    SuffixMarketSpec("tw", ("TW", "TWO"), (4, 5, 6)),
+    # Taiwan support mirrors the same suffix-only pattern; allow alphanumeric
+    # suffixes for active/bond/leveraged ETFs (00407A, 00631L, 00679B) and preferred stocks (2881A, 2887Z1).
+    SuffixMarketSpec("tw", ("TW", "TWO"), (4, 5, 6), base_pattern=TW_BASE_CODE_RE),
 )
 
 _MARKET_TO_SPEC = {spec.market: spec for spec in _SUFFIX_MARKET_SPECS}
@@ -61,7 +74,10 @@ def get_suffix_market(stock_code: str) -> Optional[str]:
     spec = _SUFFIX_TO_SPEC.get(suffix)
     if spec is None:
         return None
-    valid_base = base.isascii() and (base.isalnum() if spec.alphanumeric else base.isdigit())
+    if spec.base_pattern is not None:
+        valid_base = base.isascii() and bool(spec.base_pattern.fullmatch(base))
+    else:
+        valid_base = base.isascii() and (base.isalnum() if spec.alphanumeric else base.isdigit())
     if not (valid_base and len(base) in spec.digit_lengths):
         return None
     return spec.market

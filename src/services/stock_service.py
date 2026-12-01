@@ -108,8 +108,8 @@ class StockService:
         # 验证 period 参数，只支持 daily
         if period != "daily":
             raise ValueError(
-                f"暂不支持 '{period}' 周期，目前仅支持 'daily'。"
-                "weekly/monthly 聚合功能将在后续版本实现。"
+                f"暫不支援 '{period}' 週期，目前僅支援 'daily'。"
+                "weekly/monthly 聚合功能將在後續版本實現。"
             )
         
         try:

@@ -21,11 +21,11 @@ const CHAT_EXPORT_TEXT: Record<UiLanguage, {
 }> = {
   zh: {
     locale: 'zh-CN',
-    title: '# 问股会话',
-    generatedAt: '生成时间',
-    userHeading: '## 用户',
+    title: '# 問股會話',
+    generatedAt: '生成時間',
+    userHeading: '## 用戶',
     assistantHeading: '## AI',
-    filenamePrefix: '问股会话',
+    filenamePrefix: '問股會話',
   },
   en: {
     locale: 'en-US',

@@ -37,8 +37,8 @@ function extractLoginError(err: unknown): ParsedApiError {
       const localized = localizeParsedApiError(parsed, language);
       const isEnglish = language === 'en';
       return createParsedApiError({
-        title: isEnglish ? 'Too many login attempts' : '登录尝试过于频繁',
-        message: isEnglish ? 'Too many attempts. Please try again later.' : '尝试次数过多，请稍后再试。',
+        title: isEnglish ? 'Too many login attempts' : '登入嘗試過於頻繁',
+        message: isEnglish ? 'Too many attempts. Please try again later.' : '嘗試次數過多，請稍後再試。',
         rawMessage: localized.rawMessage,
         status: localized.status,
         category: localized.category,

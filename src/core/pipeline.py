@@ -489,6 +489,11 @@ class StockAnalysisPipeline:
                 searxng_timeout_seconds=getattr(self.config, "searxng_timeout_seconds", None),
                 news_max_age_days=self.config.news_max_age_days,
                 news_strategy_profile=getattr(self.config, "news_strategy_profile", "short"),
+                tw_rss_news_enabled=(
+                    self.config.has_tw_rss_news_enabled()
+                    if hasattr(self.config, "has_tw_rss_news_enabled")
+                    else False
+                ),
             )
         except Exception as exc:
             logger.warning("Search service initialization failed; running without search: %s", exc, exc_info=True)
@@ -721,8 +726,16 @@ class StockAnalysisPipeline:
                     realtime_quote = self.fetcher_manager.get_realtime_quote(code, log_final_failure=False)
                     if realtime_quote:
                         # 股票使用实时行情名称；指数保持注册表中文名为权威显示名。
+                        # 台股（.TW/.TWO）若已有官方中文索引名，避免被 Yahoo 截断英文名覆盖。
                         if realtime_quote.name and not is_index:
-                            stock_name = realtime_quote.name
+                            is_tw_ascii_override = (
+                                code.upper().endswith((".TW", ".TWO"))
+                                and bool(stock_name)
+                                and any("\u4e00" <= ch <= "\u9fff" for ch in stock_name)
+                                and all(ord(ch) < 128 for ch in str(realtime_quote.name))
+                            )
+                            if not is_tw_ascii_override:
+                                stock_name = realtime_quote.name
                         # 兼容不同数据源的字段（有些数据源可能没有 volume_ratio）
                         volume_ratio = getattr(realtime_quote, 'volume_ratio', None)
                         turnover_rate = getattr(realtime_quote, 'turnover_rate', None)

@@ -15,6 +15,7 @@ from data_provider.base import canonical_stock_code
 from data_provider.us_index_mapping import get_us_stock_yf_symbol, is_us_stock_code, normalize_us_hyphen_symbol
 from src.services.market_symbol_utils import (
     get_suffix_market,
+    is_valid_tw_base_code,
     normalize_suffix_market_symbol,
     suffix_base_lookup_allowed,
 )
@@ -151,6 +152,8 @@ def _is_us_index_code(code: str) -> bool:
 
 
 def _valid_exchange_code(exchange: str, base: str, digit_lens: tuple[int, ...]) -> bool:
+    if exchange in {"TW", "TWO"}:
+        return is_valid_tw_base_code(base)
     if not (base.isdigit() and len(base) in digit_lens):
         return False
     if exchange in {"SH", "SS"}:
@@ -491,12 +494,87 @@ def build_daily_code_candidates(code: Optional[str]) -> List[str]:
     return list(identity.code_candidates) if identity is not None else []
 
 
-def resolve_index_stock_code_for_analysis(raw: str) -> str:
-    """Resolve bare JP/KR candidates via stock index and keep suffix forms.
+def _get_configured_default_market() -> str:
+    """Return configured default_market without triggering side-effecting env loads."""
+    try:
+        import os
+        from src.config import Config, normalize_default_market
 
-    For code-like inputs and indexed 4-digit JP bare bases:
-    - Existing index-backed entries (e.g. ``005930`` -> ``005930.KS``) are
-      preferred.
+        instance = getattr(Config, "_instance", None)
+        if instance is not None:
+            return normalize_default_market(getattr(instance, "default_market", "cn"))
+        return normalize_default_market(os.getenv("DEFAULT_MARKET", "cn"))
+    except Exception:
+        return "cn"
+
+
+def resolve_default_market_stock_code(
+    raw: str,
+    *,
+    default_market: Optional[str] = None,
+    allow_unlisted_four_digit_tw_fallback: bool = True,
+) -> Optional[str]:
+    """Resolve bare stock codes/names for the configured default market.
+
+    When ``default_market == 'tw'``, resolves:
+    - Indexed TWSE/TPEx bare 4-6 digit codes (e.g. ``2330`` -> ``2330.TW``,
+      ``6488`` -> ``6488.TWO``, ``00878`` -> ``00878.TW``) and ``TW2330``/``TW.2330``.
+    - Indexed Taiwan stock names/aliases (e.g. ``台積電`` -> ``2330.TW``).
+    - Optional fallback for unlisted 4-digit codes (e.g. newly listed TW stocks)
+      only when no JP/KR stock-index entry claims the code.
+
+    When ``default_market != 'tw'`` (the default ``cn``), always returns ``None``
+    so existing multi-market semantics remain untouched.
+    """
+    market = (default_market or _get_configured_default_market()).strip().lower()
+    if market != "tw":
+        return None
+
+    text = unicodedata.normalize("NFKC", str(raw or "")).strip()
+    if not text:
+        return None
+    upper = text.upper()
+
+    # Preserve explicit suffix/prefix forms for any market.
+    if get_suffix_market(upper) is not None:
+        return upper
+    if "." in upper and not upper.startswith("TW."):
+        return None
+    if re.fullmatch(r"(?:SH|SZ|BJ|HK|CSI)\d+", upper):
+        return None
+
+    from src.data.stock_index_loader import (
+        resolve_index_stock_code,
+        resolve_tw_stock_code,
+        resolve_tw_stock_name,
+    )
+
+    is_tw_prefixed = upper.startswith("TW.") or (upper.startswith("TW") and is_valid_tw_base_code(upper[2:]))
+    candidate = upper[3:].strip() if upper.startswith("TW.") else (upper[2:] if is_tw_prefixed else upper)
+
+    if is_valid_tw_base_code(candidate):
+        indexed_tw = resolve_tw_stock_code(candidate)
+        if indexed_tw:
+            return indexed_tw
+        if is_tw_prefixed:
+            return f"{candidate}.TW"
+        if allow_unlisted_four_digit_tw_fallback and candidate.isdigit() and len(candidate) == 4:
+            # Never hijack indexed JP 4-digit symbols (e.g. 7203 -> 7203.T).
+            if resolve_index_stock_code(candidate) is None:
+                return f"{candidate}.TW"
+        return None
+
+    return resolve_tw_stock_name(text)
+
+
+def resolve_index_stock_code_for_analysis(raw: str) -> str:
+    """Resolve bare JP/KR/TW candidates via stock index and keep suffix forms.
+
+    For code-like inputs and indexed 4-digit JP/TW bare bases:
+    - When ``DEFAULT_MARKET=tw``, indexed TWSE/TPEx bare codes (e.g. ``2330`` ->
+      ``2330.TW``, ``6488`` -> ``6488.TWO``, ``00878`` -> ``00878.TW``) are resolved
+      before falling back to JP/KR/CN rules.
+    - Existing index-backed JP/KR entries (e.g. ``005930`` -> ``005930.KS``) remain supported.
     - Non-matching code-like inputs keep the canonicalized input.
 
     Non-code-like values are still canonicalized only, letting callers keep
@@ -523,12 +601,34 @@ def resolve_index_stock_code_for_analysis(raw: str) -> str:
         if converged is not None:
             return converged
 
+    upper = text.upper()
+    is_bare_digits_or_tw = (
+        is_valid_tw_base_code(upper)
+        or upper.startswith("TW.")
+        or (upper.startswith("TW") and is_valid_tw_base_code(upper[2:]))
+    )
+    if is_bare_digits_or_tw:
+        tw_resolved = resolve_default_market_stock_code(
+            text,
+            allow_unlisted_four_digit_tw_fallback=False,
+        )
+        if tw_resolved:
+            return canonical_stock_code(tw_resolved)
+
     if is_code_like(text) or (text.isdigit() and len(text) == 4):
         from src.data.stock_index_loader import resolve_index_stock_code
 
         resolved = resolve_index_stock_code(text)
         if resolved:
             return canonical_stock_code(resolved)
+
+    if is_bare_digits_or_tw:
+        tw_fallback = resolve_default_market_stock_code(
+            text,
+            allow_unlisted_four_digit_tw_fallback=True,
+        )
+        if tw_fallback:
+            return canonical_stock_code(tw_fallback)
 
     return canonical_stock_code(text)
 

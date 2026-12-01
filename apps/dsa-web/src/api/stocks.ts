@@ -74,7 +74,7 @@ export const stocksApi = {
     throw new Error(
       resolveActiveUiLanguage() === 'en'
         ? 'Please provide a file or paste text'
-        : '请提供文件或粘贴文本',
+        : '請提供檔案或貼上文字',
     );
   },
 

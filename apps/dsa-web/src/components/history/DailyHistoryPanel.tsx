@@ -15,7 +15,7 @@ import {
 } from '../../utils/decisionAction';
 import { truncateStockName } from '../../utils/stockName';
 
-/** 各日期列表上次滚动到的位置（issue #1661 OR-COR-278fd558）。 */
+/** 各日期清單上次捲動到的位置（issue #1661 OR-COR-278fd558）。 */
 interface DailyHistoryScrollMemory {
   current: Record<string, number>;
 }
@@ -24,50 +24,50 @@ interface DailyHistoryPanelProps {
   selectedRecordId?: number | null;
   onSelectRecord: (recordId: number) => void;
   /**
-   * 受控日期（issue #1661 OR-COR-278fd558）：首页历史抽屉在手机上随行点击关闭
-   * 卸载，日期状态必须寄存在不卸载的父级（HomePage），重开抽屉才不回跳今天。
-   * 缺省时退回组件内部状态（独立使用/测试）。
+   * 受控日期（issue #1661 OR-COR-278fd558）：首頁歷史抽屜在手機上隨行點擊關閉
+   * 卸載，日期狀態必須寄存在不卸載的父級（HomePage），重開抽屜才不回跳今天。
+   * 缺省時退回元件內部狀態（獨立使用/測試）。
    */
   dateKey?: string;
   onDateKeyChange?: (dateKey: string) => void;
   /**
-   * 滚动位置存储（issue #1661 OR-COR-278fd558）：与日期同理，抽屉卸载会连带丢掉
-   * 列表的滚动位置，须寄存在不卸载的父级（HomePage），重开抽屉才能回到原位置。
-   * 隐藏的桌面实例与抽屉实例共享同一份。缺省时退回组件内部存储（独立使用/测试）。
+   * 捲動位置存儲（issue #1661 OR-COR-278fd558）：與日期同理，抽屜卸載會連帶丟掉
+   * 清單的捲動位置，須寄存在不卸載的父級（HomePage），重開抽屜才能回到原位置。
+   * 隱藏的桌面實例與抽屜實例共享同一份。缺省時退回元件內部存儲（獨立使用/測試）。
    */
   scrollMemory?: DailyHistoryScrollMemory;
   /**
-   * 最近一份大盘复盘入口（OR-COM-91cc3feb）：旧个股栏把 MARKET 行注入历史区，
-   * 换成按日列表后由 HomePage 传入最新复盘，保住「重开已保存复盘」的入口。
+   * 最近一份大盤復盤入口（OR-COM-91cc3feb）：舊個股欄把 MARKET 行注入歷史區，
+   * 換成按日清單後由 HomePage 傳入最新復盤，保住「重開已儲存復盤」的入口。
    */
   marketReviewEntry?: { id: number; name: string; createdAt?: string } | null;
   className?: string;
 }
 
-/** 单页条数：面板自动翻页取满 total（OR-COR-899887df），仅超长日才发后续请求 */
+/** 單頁條數：面板自動翻頁取滿 total（OR-COR-899887df），僅超長日才發後續請求 */
 const DAILY_PAGE_SIZE = 100;
-/** 防御上限：超过该页数视为异常响应，停止翻页避免死循环 */
+/** 防禦上限：超過該頁數視為異常回應，停止翻頁避免死循環 */
 const DAILY_MAX_PAGES = 50;
 /**
- * 自动翻页重取上限（OR-COR-e9d99614）：后端每次请求重新排序并按偏移量切页，翻页
- * 期间有新报告写入/删除时页边界会移动（后一页重复前一页末尾的行、新报告无入口）。
- * 检测到边界移动即从第 1 页重取；持续写入时收尾于按记录去重后的结果。
+ * 自動翻頁重取上限（OR-COR-e9d99614）：後端每次請求重新排序並按偏移量切頁，翻頁
+ * 期間有新報告寫入/刪除時頁邊界會移動（後一頁重複前一頁末尾的行、新報告無入口）。
+ * 檢測到邊界移動即從第 1 頁重取；持續寫入時收尾於按紀錄去重後的結果。
  */
 const DAILY_MAX_RESYNC_ATTEMPTS = 2;
 
 /**
- * 第 1 页快照令牌（OR-COR-e9d99614 总数恒定的替换竞态）：按序拼接的记录 ID 串。
- * 翻页期间「删一条 + 新增一条」不改变 total，只有首页内容（ID 序列）能证明
- * 各页是否取自同一快照。
+ * 第 1 頁快照權杖（OR-COR-e9d99614 總數恆定的替換競態）：按序拼接的紀錄 ID 串。
+ * 翻頁期間「刪一條 + 新增一條」不改變 total，只有首頁內容（ID 序列）能證明
+ * 各頁是否取自同一快照。
  */
 const dailyFirstPageToken = (items: DailyHistoryItem[]): string =>
   items.map((item) => item.id).join(',');
 
 /**
- * 首页历史区「日期回看」面板（issue #1661，G1a 方案一）。
- * 日期口径 = 北京时间（Asia/Shanghai）的分析生成日期；同股同日多份取最新一份
- * （analysis_count 标注份数，逐份下钻留待下期）；列表按日期 key 重挂载 +
- * 请求序号/AbortController 守卫竞态；只读，无删除/写操作入口。
+ * 首頁歷史區「日期回看」面板（issue #1661，G1a 方案一）。
+ * 日期口徑 = 北京時間（Asia/Shanghai）的分析生成日期；同股同日多份取最新一份
+ * （analysis_count 標註份數，逐份下鑽留待下期）；清單按日期 key 重掛載 +
+ * 請求序號/AbortController 守衛競態；唯讀，無刪除/寫操作入口。
  */
 const DailyHistoryPanel: React.FC<DailyHistoryPanelProps> = ({
   selectedRecordId = null,
@@ -129,7 +129,7 @@ const DailyHistoryPanel: React.FC<DailyHistoryPanelProps> = ({
         </button>
       ) : null}
       <DailyHistoryList
-        // 按日期 key 重挂载：状态初始化即重置，旧日期的迟到响应落在新挂载之外，天然隔离
+        // 按日期 key 重掛載：狀態初始化即重置，舊日期的遲到回應落在新掛載之外，天然隔離
         key={dateKey}
         dateKey={dateKey}
         selectedRecordId={selectedRecordId}
@@ -149,7 +149,7 @@ const DailyHistoryList: React.FC<{
   className?: string;
 }> = ({ dateKey, selectedRecordId = null, onSelectRecord, scrollMemory, className = '' }) => {
   const { t } = useUiLanguage();
-  // 初始态即重置态（配合按日期 key 重挂载）
+  // 初始態即重置態（配合按日期 key 重掛載）
   const [items, setItems] = useState<DailyHistoryItem[]>([]);
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -167,20 +167,20 @@ const DailyHistoryList: React.FC<{
     const controller = new AbortController();
     let active = true;
 
-    // 自动翻页取满当日全集（OR-COR-899887df/adc0d89a）：面板展示 total 只股票，
-    // 就必须提供 total 个报告入口，不能停留在默认第一页
+    // 自動翻頁取滿當日全集（OR-COR-899887df/adc0d89a）：面板展示 total 檔股票，
+    // 就必須提供 total 個報告入口，不能停留在預設第一頁
     const load = async () => {
       try {
-        // 有界重取（OR-COR-e9d99614）：后端按偏移量切页，翻页期间有新报告写入/删除
-        // 会让页边界移动。各页 total 不一致、或按记录去重后不足 total，都说明拼起来
-        // 的不是同一快照——从第 1 页重取，而不是把偏移过的页直接拼上去。
-        // 总数恒定的替换（OR-COR-e9d99614）：翻页期间「删一条 + 新增一条」不改变
-        // total——新报告按时间倒序排到首位，落在已取过的第 1 页区间（不会再被
-        // 请求），第 2 页顺移补上一条旧记录，去重后恰好凑满 total，拼出的却是
-        // 撕裂快照：已删记录仍可点击、新股票无入口。因此多页加载在完成前重取第
-        // 1 页比对快照令牌（首页 ID 序列签名）：内容漂移即从第 1 页重取（有界，
-        // 与 boundaryMoved 同一重试上限）；首页一致即通过——稳态只多一次首页
-        // 请求且仅发生在多页加载，单页响应本身原子一致无需校验，不会无限重取。
+        // 有界重取（OR-COR-e9d99614）：後端按偏移量切頁，翻頁期間有新報告寫入/刪除
+        // 會讓頁邊界移動。各頁 total 不一致、或按紀錄去重後不足 total，都說明拼起來
+        // 的不是同一快照——從第 1 頁重取，而不是把偏移過的頁直接拼上去。
+        // 總數恆定的替換（OR-COR-e9d99614）：翻頁期間「刪一條 + 新增一條」不改變
+        // total——新報告按時間倒序排到首位，落在已取過的第 1 頁區間（不會再被
+        // 請求），第 2 頁順移補上一條舊紀錄，去重後恰好湊滿 total，拼出的卻是
+        // 撕裂快照：已刪紀錄仍可點擊、新股票無入口。因此多頁載入在完成前重取第
+        // 1 頁比對快照權杖（首頁 ID 序列簽名）：內容漂移即從第 1 頁重取（有界，
+        // 與 boundaryMoved 同一重試上限）；首頁一致即通過——穩態只多一次首頁
+        // 請求且僅發生在多頁載入，單頁回應本身原子一致無需驗證，不會無限重取。
         for (let attempt = 0; ; attempt += 1) {
           const collectedById = new Map<number, DailyHistoryItem>();
           let snapshotTotal: number | null = null;
@@ -201,7 +201,7 @@ const DailyHistoryList: React.FC<{
               boundaryMoved = true;
               break;
             }
-            // 按记录去重：页边界移动时后一页会重复前一页末尾的行
+            // 按紀錄去重：頁邊界移動時後一頁會重複前一頁末尾的行
             for (const item of response.items) {
               if (!collectedById.has(item.id)) {
                 collectedById.set(item.id, item);
@@ -229,7 +229,7 @@ const DailyHistoryList: React.FC<{
           }
           if (complete || attempt >= DAILY_MAX_RESYNC_ATTEMPTS) {
             setItems(collected);
-            // 计数标签与实际展示的行数一致（去重后不足 total 时不虚报）
+            // 計數標籤與實際展示的行數一致（去重後不足 total 時不虛報）
             setTotal(collected.length);
             setIsLoading(false);
             return;
@@ -251,8 +251,8 @@ const DailyHistoryList: React.FC<{
     };
   }, [dateKey]);
 
-  // 重开抽屉/换日期重挂载后，回到该日期上次滚动到的位置（OR-COR-278fd558）。手机上
-  // 点行会关闭并卸载抽屉，位置由不卸载的父级存储；绘制前恢复，避免先闪一下顶部。
+  // 重開抽屜/換日期重掛載後，回到該日期上次捲動到的位置（OR-COR-278fd558）。手機上
+  // 點行會關閉並卸載抽屜，位置由不卸載的父級存儲；繪製前恢復，避免先閃一下頂部。
   useLayoutEffect(() => {
     if (didRestoreScrollRef.current || items.length === 0) {
       return;
@@ -268,10 +268,10 @@ const DailyHistoryList: React.FC<{
     }
   }, [items, dateKey, scrollMemory]);
 
-  // 让当前报告所在行可见（OR-COR-278fd558 的滚动定位部分）。行查找限定在本列表容器
-  // 内：手机上隐藏的桌面实例与新挂载的抽屉实例在 DOM 中并存且桌面在前，全局
-  // document.querySelector 会先命中桌面那份，抽屉自己的选中行反而没有滚动。
-  // block: 'nearest'——行已在恢复的位置里可见时不改动滚动位置。
+  // 讓當前報告所在行可見（OR-COR-278fd558 的捲動定位部分）。行查找限定在本清單容器
+  // 內：手機上隱藏的桌面實例與新掛載的抽屜實例在 DOM 中並存且桌面在前，全局
+  // document.querySelector 會先命中桌面那份，抽屜自己的選中行反而沒有捲動。
+  // block: 'nearest'——行已在恢復的位置裡可見時不改動捲動位置。
   useEffect(() => {
     if (didScrollToSelectedRef.current || selectedRecordId == null || items.length === 0) {
       return;
@@ -331,8 +331,8 @@ const DailyHistoryList: React.FC<{
           t('history.sentiment'),
           actionLabels,
         );
-        // OR-COR-6ce8b6d4：后端独立返回操作建议（action / actionLabel / operationAdvice），
-        // 即使 sentimentScore 缺失也不能一并隐藏风险动作；仅在分数与建议均缺失时省略徽标。
+        // OR-COR-6ce8b6d4：後端獨立返回操作建議（action / actionLabel / operationAdvice），
+        // 即使 sentimentScore 缺失也不能一併隱藏風險動作；僅在分數與建議均缺失時省略徽標。
         const explicitDecisionLabel =
           getDecisionActionLabel(
             item.action,
@@ -355,8 +355,8 @@ const DailyHistoryList: React.FC<{
             aria-pressed={isSelected}
             aria-label={t('history.itemAria', { name: stockName, code: item.code })}
             className={`home-subpanel flex min-w-0 w-full cursor-pointer items-center px-3 py-2 text-left transition-colors ${
-              // 选中态用非分层专用类：Tailwind 分层工具类会被 .home-subpanel 的
-              // 同属性非分层规则覆盖（OR-COR-3a68c9f3）
+              // 選中態用非分層專用類：Tailwind 分層工具類會被 .home-subpanel 的
+              // 同屬性非分層規則覆蓋（OR-COR-3a68c9f3）
               isSelected ? 'home-subpanel-selected' : ''
             }`}
             onClick={() => onSelectRecord(item.id)}
@@ -400,7 +400,7 @@ const DailyHistoryList: React.FC<{
               <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-text">
                 <span className="font-mono">{item.code}</span>
                 {/*
-                  次级信息（维护者 spec 1：分析时间、趋势放次级位置）：字段缺失自适应精简。
+                  次級資訊（維護者 spec 1：分析時間、趨勢放次級位置）：欄位缺失自適應精簡。
                 */}
                 {[
                   item.createdAt ? item.createdAt.slice(11, 16) : '',

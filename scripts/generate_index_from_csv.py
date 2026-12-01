@@ -115,6 +115,7 @@ def load_tushare_data(data_dir: Path) -> List[Dict[str, Any]]:
         'US': data_dir / 'stock_list_us.csv',
         'JP': _csv_path('stock_list_jp.csv'),
         'KR': _csv_path('stock_list_kr.csv'),
+        'TW': _csv_path('stock_list_tw.csv'),
     }
 
     for market_name, csv_file in market_files.items():
@@ -320,8 +321,8 @@ def extract_symbol_from_ts_code(ts_code: str, market: str) -> Optional[str]:
     if not ts_code:
         return None
 
-    if market in {'US', 'JP', 'KR'}:
-        # 美股常见 class/share 后缀、日韩 Yahoo 后缀都是代码身份的一部分。
+    if market in {'US', 'JP', 'KR', 'TW'}:
+        # 美股常见 class/share 后缀、日韩台 Yahoo 后缀都是代码身份的一部分。
         return ts_code
 
     if '.' in ts_code:
@@ -415,12 +416,23 @@ def parse_stock_row(row: Dict[str, str], preferred_market: Optional[str] = None)
     if not display_code:
         return None
 
+    asset_type = (row.get('asset_type') or 'stock').strip().lower()
+    if asset_type not in {'stock', 'etf'}:
+        asset_type = 'stock'
+    raw_pop = (row.get('popularity') or '').strip()
+    try:
+        popularity = int(raw_pop) if raw_pop else 100
+    except ValueError:
+        popularity = 100
+
     return {
         'ts_code': ts_code,
         'symbol': display_code,
         'name': name,
         'market': market,
         'aliases': parse_aliases(row),
+        'asset_type': asset_type,
+        'popularity': popularity,
     }
 
 
@@ -448,6 +460,8 @@ def determine_market(ts_code: str) -> str:
             return 'JP'
         elif suffix in ['KS', 'KQ']:
             return 'KR'
+        elif suffix in ['TW', 'TWO']:
+            return 'TW'
         # 有后缀但不是中国市场后缀，检查是否为美股
         # 美股可能有点号后缀（如 BRK.B, GOOG.A, AAPL.U）
         prefix = ts_code.split('.')[0]
@@ -586,9 +600,9 @@ def build_stock_index(stocks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             "pinyinAbbr": pinyin_abbr,
             "aliases": aliases,
             "market": market,
-            "assetType": "stock",
+            "assetType": stock.get("asset_type", "stock"),
             "active": True,
-            "popularity": 100,
+            "popularity": stock.get("popularity", 100),
         })
 
     return index
@@ -970,6 +984,65 @@ def run_index_only(output_path: Path, *, test: bool = False) -> List[List[Any]]:
     return merged
 
 
+def run_merge_tw(output_path: Path, *, test: bool = False) -> List[List[Any]]:
+    """Merge scripts/stock_index_seeds/stock_list_tw.csv into the existing compressed JSON.
+
+    Preserves all non-TW rows in their original order, replaces existing TW rows,
+    validates the full payload, and writes atomically unless ``test`` is True.
+    """
+    tw_csv = Path(__file__).parent / "stock_index_seeds" / "stock_list_tw.csv"
+    if not tw_csv.exists():
+        raise FileNotFoundError(f"Taiwan stock seed CSV not found: {tw_csv}")
+
+    tw_rows: List[Dict[str, Any]] = []
+    with tw_csv.open("r", encoding="utf-8-sig") as fh:
+        for row in csv.DictReader(fh):
+            parsed = parse_stock_row(row, "TW")
+            if parsed:
+                tw_rows.append(parsed)
+
+    tw_entries = build_stock_index(tw_rows)
+    tw_compressed = compress_index(tw_entries)
+    tw_compressed.sort(key=lambda item: str(item[0]))
+
+    existing = _load_existing_payload(output_path)
+    validate_stock_index_payload(existing, min_items=0)
+    non_tw = [item for item in existing if not (len(item) > 6 and item[6] == "TW")]
+    merged = non_tw + tw_compressed
+    validate_stock_index_payload(merged, min_items=100)
+
+    if not test:
+        _atomic_write_json(output_path, merged)
+    return merged
+
+
+def run_tw_only(
+    output_path: Path,
+    *,
+    test: bool = False,
+) -> List[List[Any]]:
+    """Build a Taiwan-only ``stocks.index.json`` exclusively from ``stock_list_tw.csv``."""
+    tw_csv = Path(__file__).parent / "stock_index_seeds" / "stock_list_tw.csv"
+    if not tw_csv.is_file():
+        raise FileNotFoundError(f"Taiwan stock seed CSV not found: {tw_csv}")
+
+    tw_rows: List[Dict[str, Any]] = []
+    with tw_csv.open("r", encoding="utf-8-sig") as fh:
+        for row in csv.DictReader(fh):
+            parsed = parse_stock_row(row, "TW")
+            if parsed:
+                tw_rows.append(parsed)
+
+    tw_entries = build_stock_index(tw_rows)
+    tw_compressed = compress_index(tw_entries)
+    tw_compressed.sort(key=lambda item: str(item[0]))
+    validate_stock_index_payload(tw_compressed, min_items=100)
+
+    if not test:
+        _atomic_write_json(output_path, tw_compressed)
+    return tw_compressed
+
+
 def main():
     """主函数"""
     parser = argparse.ArgumentParser(description='从 CSV 生成股票自动补全索引')
@@ -983,6 +1056,16 @@ def main():
         '--index-only',
         action='store_true',
         help='仅合并指数注册表 seed 到现有压缩 JSON，不重建股票索引'
+    )
+    parser.add_argument(
+        '--merge-tw',
+        action='store_true',
+        help='僅合併台股 seed (stock_list_tw.csv) 到現有壓縮 JSON，保留其他市場條目'
+    )
+    parser.add_argument(
+        '--tw-only',
+        action='store_true',
+        help='僅使用台股 seed (stock_list_tw.csv) 重建純台股索引 JSON，移除 A 股等非台股資料'
     )
     parser.add_argument(
         '--test', '-t',
@@ -1023,6 +1106,23 @@ def main():
         # would-be merged payload returned by ``run_index_only`` rather than
         # reopening the unchanged file.
         print(f"      验证通过：{len(merged)} 条记录")
+        return 0
+
+    if args.tw_only:
+        print("資料來源：tw-only（僅建置台股上市櫃與 ETF 索引）")
+        tw_only = run_tw_only(output_path, test=args.test)
+        print(f"      建置完成，共 {len(tw_only)} 筆純台股紀錄（已移除非台股資料）")
+        if not args.test:
+            print(f"      寫入完成：{output_path} ({output_path.stat().st_size / 1024:.2f} KB)")
+        return 0
+
+    if args.merge_tw:
+        print("数据源：merge-tw（合并台股 seed）")
+        merged = run_merge_tw(output_path, test=args.test)
+        tw_rows = [item for item in merged if len(item) > 6 and item[6] == "TW"]
+        print(f"      合并后共 {len(merged)} 条记录（其中台股 {len(tw_rows)} 条）")
+        if not args.test:
+            print(f"      写入完成：{output_path} ({output_path.stat().st_size / 1024:.2f} KB)")
         return 0
 
     print(f"数据源：{args.source}")

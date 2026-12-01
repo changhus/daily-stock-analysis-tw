@@ -150,9 +150,12 @@ const isExpandableNode = (node: RunFlowNode): boolean => node.metadata?.topology
 
 const EN_EDGE_LABEL_OVERRIDES: Record<string, string> = {
   '降级': 'Fallback',
+  '降級': 'Fallback',
   '重试': 'Retry',
+  '重試': 'Retry',
   '生成': 'Generate',
   '保存': 'Save',
+  '儲存': 'Save',
   '通知': 'Notify',
 };
 
@@ -162,8 +165,8 @@ const getEdgeLabel = (
   language: 'zh' | 'en',
 ): string | null => {
   if (!label) return null;
-  if (label === '调用') return t('runFlow.edgeLabel.invoke');
-  if (label === '详情') return t('runFlow.edgeLabel.details');
+  if (label === '调用' || label === '呼叫') return t('runFlow.edgeLabel.invoke');
+  if (label === '详情' || label === '詳情') return t('runFlow.edgeLabel.details');
   if (language === 'en' && Object.hasOwn(EN_EDGE_LABEL_OVERRIDES, label)) {
     return EN_EDGE_LABEL_OVERRIDES[label];
   }

@@ -140,11 +140,11 @@ export const SettingsPanelErrorBoundary = (props: SettingsPanelErrorBoundaryProp
         unknownRuntimeError: 'Unknown frontend runtime error',
       }
     : {
-        loadFailedSuffix: '加载失败',
-        runtimeErrorMessage: '该设置区域发生前端运行时异常，页面其他设置仍可继续使用。',
-        defaultDiagnosticHint: '请补充 release 版本、运行环境和触发入口，便于定位问题。',
-        errorSummaryPrefix: '错误摘要：',
-        unknownRuntimeError: '未知前端运行时异常',
+        loadFailedSuffix: '載入失敗',
+        runtimeErrorMessage: '該設定區域發生前端運行時異常，頁面其他設定仍可繼續使用。',
+        defaultDiagnosticHint: '請補充 release 版本、運行環境和觸發入口，便於定位問題。',
+        errorSummaryPrefix: '錯誤摘要：',
+        unknownRuntimeError: '未知前端運行時異常',
       };
 
   return <SettingsPanelErrorBoundaryImpl {...props} labels={labels} />;

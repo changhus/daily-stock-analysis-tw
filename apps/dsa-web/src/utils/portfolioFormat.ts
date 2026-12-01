@@ -65,20 +65,20 @@ export function formatPositionMoney(
 
 export function getPositionPriceLabel(row: PortfolioPositionItem, language?: UiLanguage): string {
   const isEnglish = resolveActiveUiLanguage(language) === 'en';
-  if (!hasPositionPrice(row)) return isEnglish ? 'No price' : '缺价';
+  if (!hasPositionPrice(row)) return isEnglish ? 'No price' : '缺價';
   if (row.priceSource === 'realtime_quote') {
     if (isEnglish) {
       return row.priceProvider ? `Live · ${row.priceProvider}` : 'Live';
     }
-    return row.priceProvider ? `实时价 · ${row.priceProvider}` : '实时价';
+    return row.priceProvider ? `即時價 · ${row.priceProvider}` : '即時價';
   }
   if (row.priceSource === 'history_close') {
     if (isEnglish) {
       return row.priceStale && row.priceDate ? `Close · ${row.priceDate}` : 'Close';
     }
-    return row.priceStale && row.priceDate ? `收盘价 · ${row.priceDate}` : '收盘价';
+    return row.priceStale && row.priceDate ? `收盤價 · ${row.priceDate}` : '收盤價';
   }
-  return row.priceSource || (isEnglish ? 'Unknown source' : '未知来源');
+  return row.priceSource || (isEnglish ? 'Unknown source' : '未知來源');
 }
 
 export function formatSideLabel(value: PortfolioSide, language?: UiLanguage): string {
@@ -86,7 +86,7 @@ export function formatSideLabel(value: PortfolioSide, language?: UiLanguage): st
   if (isEnglish) {
     return value === 'buy' ? 'Buy' : 'Sell';
   }
-  return value === 'buy' ? '买入' : '卖出';
+  return value === 'buy' ? '買進' : '賣出';
 }
 
 export function formatCashDirectionLabel(value: PortfolioCashDirection, language?: UiLanguage): string {
@@ -105,7 +105,7 @@ export function formatCorporateActionLabel(
   if (isEnglish) {
     return value === 'cash_dividend' ? 'Cash dividend' : 'Split / consolidation';
   }
-  return value === 'cash_dividend' ? '现金分红' : '拆并股调整';
+  return value === 'cash_dividend' ? '現金配息' : '拆並股調整';
 }
 
 export function formatBrokerLabel(
@@ -117,7 +117,7 @@ export function formatBrokerLabel(
   if (displayName && displayName.trim()) {
     return isEnglish ? `${value} (${displayName.trim()})` : `${value}（${displayName.trim()}）`;
   }
-  if (value === 'huatai') return isEnglish ? 'huatai (Huatai)' : 'huatai（华泰）';
+  if (value === 'huatai') return isEnglish ? 'huatai (Huatai)' : 'huatai（華泰）';
   if (value === 'citic') return isEnglish ? 'citic (CITIC)' : 'citic（中信）';
   if (value === 'cmb') return isEnglish ? 'cmb (CMB)' : 'cmb（招商）';
   return value;
@@ -131,14 +131,14 @@ export function buildFxRefreshFeedback(
   if (data.refreshEnabled === false) {
     return {
       tone: 'neutral',
-      text: isEnglish ? 'Online FX refresh is disabled.' : '汇率在线刷新已被禁用。',
+      text: isEnglish ? 'Online FX refresh is disabled.' : '匯率線上重新整理已被停用。',
     };
   }
 
   if (data.pairCount === 0) {
     return {
       tone: 'neutral',
-      text: isEnglish ? 'No FX pairs to refresh in the current scope.' : '当前范围无可刷新的汇率对。',
+      text: isEnglish ? 'No FX pairs to refresh in the current scope.' : '當前範圍無可重新整理的匯率對。',
     };
   }
 
@@ -147,19 +147,19 @@ export function buildFxRefreshFeedback(
       tone: 'success',
       text: isEnglish
         ? `FX rates refreshed (${data.updatedCount} ${data.updatedCount === 1 ? 'pair' : 'pairs'} updated).`
-        : `汇率已刷新，共更新 ${data.updatedCount} 对。`,
+        : `匯率已重新整理，共更新 ${data.updatedCount} 對。`,
     };
   }
 
   const summary = isEnglish
     ? `Updated ${data.updatedCount}, stale ${data.staleCount}, failed ${data.errorCount}.`
-    : `更新 ${data.updatedCount} 对，仍过期 ${data.staleCount} 对，失败 ${data.errorCount} 对。`;
+    : `更新 ${data.updatedCount} 對，仍過期 ${data.staleCount} 對，失敗 ${data.errorCount} 對。`;
   if (data.staleCount > 0) {
     return {
       tone: 'warning',
       text: isEnglish
         ? `Refresh attempted, but some pairs still use stale/fallback rates. ${summary}`
-        : `已尝试刷新，但仍有部分货币对使用 stale/fallback 汇率。${summary}`,
+        : `已嘗試重新整理，但仍有部分貨幣對使用 stale/fallback 匯率。${summary}`,
     };
   }
 
@@ -167,7 +167,7 @@ export function buildFxRefreshFeedback(
     tone: 'warning',
     text: isEnglish
       ? `Online refresh did not fully succeed. ${summary}`
-      : `在线刷新未完全成功。${summary}`,
+      : `線上重新整理未完全成功。${summary}`,
   };
 }
 

@@ -389,10 +389,10 @@ export const useAgentChatStore = create<AgentChatState & AgentChatActions>((set,
       const protocolError = (message: string) => createLocalizedParsedApiError((language) => {
         const currentIsEnglish = language === 'en';
         return createParsedApiError({
-          title: currentIsEnglish ? 'Request not accepted' : '请求未被接受',
+          title: currentIsEnglish ? 'Request not accepted' : '請求未被接受',
           message: currentIsEnglish
             ? 'The Agent did not acknowledge this message. Keep your input and try again.'
-            : 'Agent 没有确认接收本次问题，请保留当前内容后重试。',
+            : 'Agent 沒有確認接收本次問題，請保留當前內容後重試。',
           rawMessage: message,
           category: 'upstream_network',
         });
@@ -448,7 +448,7 @@ export const useAgentChatStore = create<AgentChatState & AgentChatActions>((set,
           const failureEvent = event as unknown as StreamFailureEvent;
           throw getStreamFailureError(
             failureEvent,
-            { zh: '分析出错', en: 'Analysis error' },
+            { zh: '分析出錯', en: 'Analysis error' },
           );
         }
         if (!acceptedEvent) {
@@ -465,7 +465,7 @@ export const useAgentChatStore = create<AgentChatState & AgentChatActions>((set,
             throw getStreamFailureError(
               doneEvent,
               {
-                zh: '大模型调用出错，请检查 API Key 配置',
+                zh: '大模型呼叫出錯，請檢查 API Key 配置',
                 en: 'LLM call failed; please check your API Key configuration',
               },
             );
@@ -514,10 +514,10 @@ export const useAgentChatStore = create<AgentChatState & AgentChatActions>((set,
         throw createLocalizedParsedApiError((language) => {
           const currentIsEnglish = language === 'en';
           return createParsedApiError({
-            title: currentIsEnglish ? 'Incomplete response' : '回复未完整返回',
+            title: currentIsEnglish ? 'Incomplete response' : '回覆未完整返回',
             message: currentIsEnglish
               ? 'The Agent stream was interrupted before completion. Please try again.'
-              : 'Agent 流式响应在完成前中断，请重试。',
+              : 'Agent 流式回應在完成前中斷，請重試。',
             rawMessage: 'Agent stream ended before a done event was received.',
             category: 'upstream_network',
           });
@@ -534,7 +534,7 @@ export const useAgentChatStore = create<AgentChatState & AgentChatActions>((set,
             {
               id: (Date.now() + 1).toString(),
               role: 'assistant',
-              content: finalContent || (isCurrentlyEnglish() ? '(No content)' : '（无内容）'),
+              content: finalContent || (isCurrentlyEnglish() ? '(No content)' : '（無內容）'),
               skills: payload.skills,
               skill: payload.skills?.[0],
               skillNames,

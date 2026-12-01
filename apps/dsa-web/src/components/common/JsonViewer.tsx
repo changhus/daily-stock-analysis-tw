@@ -49,8 +49,8 @@ function renderHighlightedLine(line: string): React.ReactNode[] {
 }
 
 /**
- * JSON 结构化展示组件
- * 支持语法高亮和折叠
+ * JSON 結構化展示元件
+ * 支援語法高亮和摺疊
  */
 export const JsonViewer: React.FC<JsonViewerProps> = ({
   data,
@@ -140,7 +140,7 @@ export const JsonViewer: React.FC<JsonViewerProps> = ({
 
   return (
     <div className={`relative ${className}`}>
-      {/* 复制按钮 */}
+      {/* 複製按鈕 */}
       <button
         type="button"
         onClick={() => void handleCopy()}
@@ -153,7 +153,7 @@ export const JsonViewer: React.FC<JsonViewerProps> = ({
         {copyLabel}
       </button>
 
-      {/* JSON 内容 */}
+      {/* JSON 內容 */}
       <div
         className="bg-slate-900/80 rounded-lg p-4 overflow-auto custom-scrollbar
           border border-slate-700/50 font-mono text-sm text-gray-300"

@@ -307,193 +307,193 @@ def _reload_env_file_values_preserving_overrides() -> None:
 def parse_arguments(argv: Optional[List[str]] = None) -> argparse.Namespace:
     """解析命令行参数"""
     parser = argparse.ArgumentParser(
-        description='A股自选股智能分析系统',
+        description='A股自選股智能分析系統',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog='''
-示例:
-  python main.py                    # 正常运行
-  python main.py --debug            # 调试模式
-  python main.py --dry-run          # 仅获取数据，不进行 AI 分析
+範例:
+  python main.py                    # 正常運行
+  python main.py --debug            # 調試模式
+  python main.py --dry-run          # 僅獲取資料，不進行 AI 分析
   python main.py --stocks 600519,000001  # 指定分析特定股票
-  python main.py --stocks sh000016,000300.CSI,930955.CSI  # 指定分析已登记指数（sh/sz 前缀或 .CSI alias）
-  python main.py --portfolio futu   # 使用 Futu 真实正股持仓（覆盖 --stocks）
-  python main.py --no-notify        # 不发送推送通知
-  python main.py --check-notify     # 检查通知配置，不发送通知
-  python main.py --single-notify    # 启用单股推送模式（每分析完一只立即推送）
-  python main.py --schedule         # 启用定时任务模式
-  python main.py --market-review    # 仅运行大盘复盘
-  python main.py --etf-rotation     # ETF 轮动：最新信号 + 规则回测报告
+  python main.py --stocks sh000016,000300.CSI,930955.CSI  # 指定分析已登記指數（sh/sz 前綴或 .CSI alias）
+  python main.py --portfolio futu   # 使用 Futu 真實正股持股（覆蓋 --stocks）
+  python main.py --no-notify        # 不發送推播通知
+  python main.py --check-notify     # 檢查通知配置，不發送通知
+  python main.py --single-notify    # 啟用單股推播模式（每分析完一隻立即推播）
+  python main.py --schedule         # 啟用定時任務模式
+  python main.py --market-review    # 僅運行大盤復盤
+  python main.py --etf-rotation     # ETF 輪動：最新信號 + 規則回測報告
         '''
     )
 
     parser.add_argument(
         '--debug',
         action='store_true',
-        help='启用调试模式，输出详细日志'
+        help='啟用調試模式，輸出詳細日誌'
     )
 
     parser.add_argument(
         '--dry-run',
         action='store_true',
-        help='仅获取数据，不进行 AI 分析'
+        help='僅獲取資料，不進行 AI 分析'
     )
 
     parser.add_argument(
         '--stocks',
         type=str,
-        help='指定要分析的股票代码，逗号分隔（覆盖配置文件）；支持已登记指数：sh/sz 前缀（如 sh000016）或 .CSI alias（如 000300.CSI、930955.CSI）'
+        help='指定要分析的股票代號，逗號分隔（覆蓋配置檔案）；支援已登記指數：sh/sz 前綴（如 sh000016）或 .CSI alias（如 000300.CSI、930955.CSI）'
     )
 
     parser.add_argument(
         '--portfolio',
         type=str.lower,
         choices=('futu',),
-        help='使用券商真实持仓作为股票列表；当前支持 futu，并覆盖 --stocks/STOCK_LIST'
+        help='使用券商真實持股作為股票清單；當前支援 futu，並覆蓋 --stocks/STOCK_LIST'
     )
 
     parser.add_argument(
         '--no-notify',
         action='store_true',
-        help='不发送推送通知'
+        help='不發送推播通知'
     )
 
     parser.add_argument(
         '--check-notify',
         action='store_true',
-        help='只读检查通知渠道配置，不发送通知'
+        help='唯讀檢查通知管道配置，不發送通知'
     )
 
     parser.add_argument(
         '--doctor',
         action='store_true',
-        help='运行配置、模型、存储与通知全链路只读脱敏自检'
+        help='運行配置、模型、存儲與通知全鏈路唯讀脫敏自檢'
     )
 
     parser.add_argument(
         '--json',
         action='store_true',
-        help='以 JSON 格式输出诊断结果（配合 --doctor 使用）'
+        help='以 JSON 格式輸出診斷結果（配合 --doctor 使用）'
     )
 
     parser.add_argument(
         '--single-notify',
         action='store_true',
-        help='启用单股推送模式：每分析完一只股票立即推送，而不是汇总推送'
+        help='啟用單股推播模式：每分析完一檔股票立即推播，而不是彙總推播'
     )
 
     parser.add_argument(
         '--workers',
         type=int,
         default=None,
-        help='并发线程数（默认使用配置值）'
+        help='併發執行緒數（預設使用配置值）'
     )
 
     parser.add_argument(
         '--schedule',
         action='store_true',
-        help='启用定时任务模式，每日定时执行'
+        help='啟用定時任務模式，每日定時執行'
     )
 
     parser.add_argument(
         '--no-run-immediately',
         action='store_true',
-        help='定时任务启动时不立即执行一次'
+        help='定時任務啟動時不立即執行一次'
     )
 
     parser.add_argument(
         '--market-review',
         action='store_true',
-        help='仅运行大盘复盘分析'
+        help='僅運行大盤復盤分析'
     )
 
     parser.add_argument(
         '--no-market-review',
         action='store_true',
-        help='跳过大盘复盘分析'
+        help='跳過大盤復盤分析'
     )
 
     parser.add_argument(
         '--force-run',
         action='store_true',
-        help='跳过交易日检查，强制执行全量分析（Issue #373）'
+        help='跳過交易日檢查，強制執行全量分析（Issue #373）'
     )
 
     parser.add_argument(
         '--webui',
         action='store_true',
-        help='启动 Web 管理界面'
+        help='啟動 Web 管理介面'
     )
 
     parser.add_argument(
         '--webui-only',
         action='store_true',
-        help='仅启动 Web 服务，不执行自动分析'
+        help='僅啟動 Web 服務，不執行自動分析'
     )
 
     parser.add_argument(
         '--serve',
         action='store_true',
-        help='启动 FastAPI 后端服务（同时执行分析任务）'
+        help='啟動 FastAPI 後端服務（同時執行分析任務）'
     )
 
     parser.add_argument(
         '--serve-only',
         action='store_true',
-        help='仅启动 FastAPI 后端服务，不自动执行分析'
+        help='僅啟動 FastAPI 後端服務，不自動執行分析'
     )
 
     parser.add_argument(
         '--port',
         type=int,
         default=None,
-        help='FastAPI 服务端口（默认使用 WEBUI_PORT，未配置时为 8000）'
+        help='FastAPI 服務端口（預設使用 WEBUI_PORT，未配置時為 8000）'
     )
 
     parser.add_argument(
         '--host',
         type=str,
         default=None,
-        help='FastAPI 服务监听地址（默认使用 WEBUI_HOST，未配置时为 127.0.0.1）'
+        help='FastAPI 服務監聽地址（預設使用 WEBUI_HOST，未配置時為 127.0.0.1）'
     )
 
     parser.add_argument(
         '--no-context-snapshot',
         action='store_true',
-        help='不保存分析上下文快照'
+        help='不儲存分析上下文快照'
     )
 
     # === Backtest ===
     parser.add_argument(
         '--backtest',
         action='store_true',
-        help='运行回测（对历史分析结果进行评估）'
+        help='運行回測（對歷史分析結果進行評估）'
     )
 
     parser.add_argument(
         '--backtest-code',
         type=str,
         default=None,
-        help='仅回测指定股票代码'
+        help='僅回測指定股票代號'
     )
 
     parser.add_argument(
         '--backtest-days',
         type=int,
         default=None,
-        help='回测评估窗口（交易日数，默认使用配置）'
+        help='回測評估窗口（交易日數，預設使用配置）'
     )
 
     parser.add_argument(
         '--backtest-force',
         action='store_true',
-        help='强制回测（即使已有回测结果也重新计算）'
+        help='強制回測（即使已有回測結果也重新計算）'
     )
 
     # === ETF Rotation ===
     parser.add_argument(
         '--etf-rotation',
         action='store_true',
-        help='运行 ETF 轮动：输出最新调仓信号与规则回测报告（不调用 LLM，配置见 ETF_ROTATION_*）'
+        help='運行 ETF 輪動：輸出最新調倉信號與規則回測報告（不呼叫 LLM，配置見 ETF_ROTATION_*）'
     )
 
     return parser.parse_args(argv)
@@ -504,11 +504,11 @@ def _startup_config_warnings(config: Config, args: argparse.Namespace) -> List[s
     resolved_issues = set()
     if getattr(args, "stocks", None) or getattr(args, "portfolio", None):
         resolved_issues.add(
-            ("STOCK_LIST", "未配置 STOCK_LIST。请设置至少一个股票代码，例如：600519,hk00700,AAPL。")
+            ("STOCK_LIST", "未配置 STOCK_LIST。請設定至少一個股票代號，例如：600519,hk00700,AAPL。")
         )
     if getattr(args, "no_notify", False):
         # 该 field 是“未配置任何通知渠道”这一条告警的归属字段
-        resolved_issues.add(("WECHAT_WEBHOOK_URL", "未配置通知渠道，将不发送推送通知"))
+        resolved_issues.add(("WECHAT_WEBHOOK_URL", "未配置通知管道，將不發送推播通知"))
     return [
         issue.message
         for issue in config.validate_structured()
@@ -688,7 +688,7 @@ def _resolve_portfolio_stock_codes(args: argparse.Namespace) -> Optional[List[st
     if not portfolio:
         return None
     if portfolio != "futu":  # argparse prevents this for CLI callers; keep API callers safe.
-        raise ValueError(f"不支持的 portfolio: {portfolio}")
+        raise ValueError(f"不支援的 portfolio: {portfolio}")
 
     from src.brokers.futu.portfolio import load_futu_stock_codes
 
@@ -899,9 +899,9 @@ def _save_reused_market_review_report(
     title = (
         "# 🎯 Market Review"
         if str(getattr(config, "report_language", "zh")).strip().lower() == "en"
-        else "# 🎯 大盘复盘"
+        else "# 🎯 大盤復盤"
     )
-    if not any(body.startswith(item) for item in ("# 🎯 大盘复盘", "# 🎯 Market Review")):
+    if not any(body.startswith(item) for item in ("# 🎯 大盤復盤", "# 🎯 Market Review")):
         body = f"{title}\n\n{body}"
     try:
         date_str = datetime.now().strftime('%Y%m%d')
@@ -1252,7 +1252,7 @@ def run_full_analysis(
                     and pipeline.notifier.is_available()
                 ):
                     if pipeline.notifier.send(
-                        f"# 📈 大盘复盘\n\n{market_report}",
+                        f"# 📈 大盤復盤\n\n{market_report}",
                         email_send_to_all=True,
                         route_type="report",
                     ):
@@ -1347,13 +1347,13 @@ def run_full_analysis(
         if merge_notification and (results or market_report) and not args.no_notify:
             parts = []
             if market_report:
-                parts.append(f"# 📈 大盘复盘\n\n{market_report}")
+                parts.append(f"# 📈 大盤復盤\n\n{market_report}")
             if results:
                 dashboard_content = pipeline.notifier.generate_aggregate_report(
                     results,
                     getattr(config, 'report_type', 'simple'),
                 )
-                parts.append(f"# 🚀 个股决策仪表盘\n\n{dashboard_content}")
+                parts.append(f"# 🚀 個股決策儀表盤\n\n{dashboard_content}")
             if parts:
                 combined_content = "\n\n---\n\n".join(parts)
                 if pipeline.notifier.is_available():
@@ -1385,14 +1385,14 @@ def run_full_analysis(
                 # 1. 准备标题 "01-01 13:01大盘复盘"
                 tz_cn = timezone(timedelta(hours=8))
                 now = datetime.now(tz_cn)
-                doc_title = f"{now.strftime('%Y-%m-%d %H:%M')} 大盘复盘"
+                doc_title = f"{now.strftime('%Y-%m-%d %H:%M')} 大盤復盤"
 
                 # 2. 准备内容 (拼接个股分析和大盘复盘)
                 full_content = ""
 
                 # 添加大盘复盘内容（如果有）
                 if market_report:
-                    full_content += f"# 📈 大盘复盘\n\n{market_report}\n\n---\n\n"
+                    full_content += f"# 📈 大盤復盤\n\n{market_report}\n\n---\n\n"
 
                 # 添加个股决策仪表盘（使用 NotificationService 生成，按 report_type 分支）
                 if results:
@@ -1400,7 +1400,7 @@ def run_full_analysis(
                         results,
                         getattr(config, 'report_type', 'simple'),
                     )
-                    full_content += f"# 🚀 个股决策仪表盘\n\n{dashboard_content}"
+                    full_content += f"# 🚀 個股決策儀表盤\n\n{dashboard_content}"
 
                 # 3. 创建文档
                 doc_url = feishu_doc.create_daily_doc(doc_title, full_content)
@@ -1409,7 +1409,7 @@ def run_full_analysis(
                     # 可选：将文档链接也推送到群里
                     if not args.no_notify:
                         pipeline.notifier.send(
-                            f"[{now.strftime('%Y-%m-%d %H:%M')}] 复盘文档创建成功: {doc_url}",
+                            f"[{now.strftime('%Y-%m-%d %H:%M')}] 復盤文件建立成功: {doc_url}",
                             route_type="report",
                         )
 
@@ -1622,9 +1622,9 @@ def start_api_server(host: str, port: int, config: Config) -> None:
         logger.info(f"FastAPI server started: http://{host}:{port}")
         return
     if not thread.is_alive():
-        raise RuntimeError(f"FastAPI 服务器启动后立即退出: {host}:{port}")
+        raise RuntimeError(f"FastAPI 伺服器啟動後立即退出: {host}:{port}")
 
-    raise RuntimeError(f"FastAPI 服务在 {timeout_seconds:.1f}s 内未完成启动: {host}:{port}")
+    raise RuntimeError(f"FastAPI 服務在 {timeout_seconds:.1f}s 內未完成啟動: {host}:{port}")
 
 
 def _is_truthy_env(var_name: str, default: str = "true") -> bool:
@@ -1805,7 +1805,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     # 解析命令行参数（兼容零参测试 mock `main.parse_arguments`）
     args = parse_arguments() if argv is None else parse_arguments(argv)
     if getattr(args, "json", False) and not getattr(args, "doctor", False):
-        print("ERROR: --json 必须与 --doctor 配合使用", file=sys.stderr)
+        print("ERROR: --json 必須與 --doctor 配合使用", file=sys.stderr)
         return 2
     doctor_mode = bool(getattr(args, "doctor", False))
     doctor_json_mode = bool(doctor_mode and getattr(args, "json", False))
@@ -1867,7 +1867,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     )
                 )
             else:
-                print(f"DSA Doctor Diagnostic Status: ERROR\n加载配置失败: {redacted_err}")
+                print(f"DSA Doctor Diagnostic Status: ERROR\n載入配置失敗: {redacted_err}")
             return 1
         logger.exception("Failed to load config: %s", exc)
         return 1
@@ -1897,7 +1897,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     )
                 )
             else:
-                print(f"DSA Doctor Diagnostic Status: ERROR\n诊断执行失败: {redacted_err}")
+                print(f"DSA Doctor Diagnostic Status: ERROR\n診斷執行失敗: {redacted_err}")
             return 1
 
         if doctor_json_mode:

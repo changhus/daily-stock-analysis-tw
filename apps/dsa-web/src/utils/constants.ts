@@ -13,8 +13,8 @@ const UNKNOWN_REVISION = 'unknown';
 const UNKNOWN_BUILD_TIME = '未提供';
 const UNKNOWN_BUILD_TIME_EN = 'Not provided';
 
-// 默认保持同源 API，避免生产/静态部署时把请求错误打到用户本机 localhost。
-// 仅在显式提供 VITE_API_URL 时才覆盖默认行为。
+// 預設保持同源 API，避免生產/靜態部署時把請求錯誤打到用戶本機 localhost。
+// 僅在顯式提供 VITE_API_URL 時才覆蓋預設行為。
 export const API_BASE_URL = configuredApiBaseUrl || '';
 
 export type WebBuildInfo = {

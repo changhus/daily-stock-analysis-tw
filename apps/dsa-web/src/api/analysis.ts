@@ -123,7 +123,7 @@ export const analysisApi = {
         message || (
           resolveActiveUiLanguage() === 'en'
             ? 'Market review is already running; please try again later'
-            : '大盘复盘正在执行中，请稍后再试'
+            : '大盤復盤正在執行中，請稍後再試'
         ),
       );
     }

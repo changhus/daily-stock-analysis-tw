@@ -44,7 +44,7 @@ export class SystemConfigValidationError extends Error {
     this.name = 'SystemConfigValidationError';
     this.issues = issues;
     this.parsedError = parsedError ?? createLocalizedParsedApiError((language) => createParsedApiError({
-      title: language === 'en' ? 'Configuration validation failed' : '配置校验失败',
+      title: language === 'en' ? 'Configuration validation failed' : '配置驗證失敗',
       message,
       rawMessage: message,
       status: 400,
@@ -62,7 +62,7 @@ export class SystemConfigConflictError extends Error {
     this.name = 'SystemConfigConflictError';
     this.currentConfigVersion = currentConfigVersion;
     this.parsedError = parsedError ?? createLocalizedParsedApiError((language) => createParsedApiError({
-      title: language === 'en' ? 'Configuration version conflict' : '配置版本冲突',
+      title: language === 'en' ? 'Configuration version conflict' : '配置版本衝突',
       message,
       rawMessage: message,
       status: 409,
@@ -127,11 +127,11 @@ function toSnakeNotificationTestPayload(payload: TestNotificationChannelRequest)
       value: item.value,
     })),
     mask_token: payload.maskToken ?? '******',
-    title: payload.title ?? (isEnglish ? 'DSA Notification Test' : 'DSA 通知测试'),
+    title: payload.title ?? (isEnglish ? 'DSA Notification Test' : 'DSA 通知測試'),
     content: payload.content ?? (
       isEnglish
         ? 'This is a test notification message from DSA Web Settings.'
-        : '这是一条来自 DSA Web 设置页的通知测试消息。'
+        : '這是一條來自 DSA Web 設定頁的通知測試訊息。'
     ),
     timeout_seconds: payload.timeoutSeconds ?? 20,
   };
@@ -330,7 +330,7 @@ export const systemConfigApi = {
         if (status === 400) {
           const validationError = toCamelCase<SystemConfigValidationErrorResponse>(payloadData ?? {});
           throw new SystemConfigValidationError(
-            parsed.message || validationError.message || (isEnglish ? 'Configuration validation failed' : '配置校验失败'),
+            parsed.message || validationError.message || (isEnglish ? 'Configuration validation failed' : '配置驗證失敗'),
             validationError.issues || [],
             parsed,
           );
@@ -339,7 +339,7 @@ export const systemConfigApi = {
         if (status === 409) {
           const conflict = toCamelCase<SystemConfigConflictResponse>(payloadData ?? {});
           throw new SystemConfigConflictError(
-            parsed.message || conflict.message || (isEnglish ? 'Configuration version conflict' : '配置版本冲突'),
+            parsed.message || conflict.message || (isEnglish ? 'Configuration version conflict' : '配置版本衝突'),
             conflict.currentConfigVersion,
             parsed,
           );
@@ -351,7 +351,7 @@ export const systemConfigApi = {
   },
 
   /**
-   * 获取自选队列股票代码列表
+   * 獲取自選佇列股票代號清單
    */
   getWatchlist: async (): Promise<string[]> => {
     const response = await apiClient.get<Record<string, unknown>>('/api/v1/stocks/watchlist');
@@ -360,7 +360,7 @@ export const systemConfigApi = {
   },
 
   /**
-   * 添加股票到自选队列
+   * 添加股票到自選佇列
    */
   addToWatchlist: async (stockCode: string): Promise<string[]> => {
     const response = await apiClient.post<Record<string, unknown>>('/api/v1/stocks/watchlist/add', {
@@ -371,7 +371,7 @@ export const systemConfigApi = {
   },
 
   /**
-   * 从自选队列移除股票
+   * 從自選佇列移除股票
    */
   removeFromWatchlist: async (stockCode: string): Promise<string[]> => {
     const response = await apiClient.post<Record<string, unknown>>('/api/v1/stocks/watchlist/remove', {

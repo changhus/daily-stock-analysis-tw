@@ -2261,6 +2261,155 @@ class SearXNGSearchProvider(BaseSearchProvider):
         )
 
 
+class TwNewsRssSearchProvider(BaseSearchProvider):
+    """Zero-API-key Google News Taiwan (zh-TW) RSS search provider.
+
+    Designed for Taiwan-focused deployments when no paid search API key is set.
+    Strict fail-open with bounded HTTP timeout.
+    """
+
+    RSS_SEARCH_URL = "https://news.google.com/rss/search"
+    _HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+    def __init__(self, *, enabled: bool = False, timeout_seconds: int = 10):
+        super().__init__(["tw-rss"] if enabled else [], "TwNewsRss")
+        self._enabled = bool(enabled)
+        self._timeout = max(3, int(timeout_seconds))
+
+    @property
+    def is_available(self) -> bool:
+        return self._enabled
+
+    @classmethod
+    def _clean_html(cls, raw_text: Optional[str]) -> str:
+        import html
+
+        text = html.unescape(str(raw_text or ""))
+        text = cls._HTML_TAG_RE.sub(" ", text)
+        return re.sub(r"\s+", " ", text).strip()
+
+    @staticmethod
+    def _parse_pub_date(raw_pub: Optional[str]) -> Optional[str]:
+        if not raw_pub:
+            return None
+        try:
+            dt = parsedate_to_datetime(raw_pub.strip())
+            if dt.tzinfo is not None:
+                dt = dt.astimezone(timezone(timedelta(hours=8)))
+            return dt.strftime("%Y-%m-%d")
+        except Exception:
+            return None
+
+    @classmethod
+    def _normalize_rss_query(cls, raw_query: str) -> str:
+        """Convert verbose A-share multi-keyword queries into concise Taiwan RSS queries."""
+        q = str(raw_query or "").strip()
+        if not q:
+            return ""
+        # Strip .TW / .TWO suffixes because Taiwan media use bare codes (e.g. 2330, 00407A, 00679B)
+        q = re.sub(r"\b(\d{4,6}|\d{4,5}[A-Z]\d?)\.(?:TW|TWO)\b", r"\1", q, flags=re.IGNORECASE)
+
+        dimension_rules = (
+            (("上交所", "深交所", "cninfo", "公司公告", "重要公告"), "重大訊息 OR 公告"),
+            (("研报", "目标价", "评级", "深度分析"), "目標價 OR 法人"),
+            (("减持", "处罚", "违规", "诉讼", "利空", "风险"), "利空 OR 風險"),
+            (("业绩预告", "财报", "营收", "净利润", "同比增长"), "營收 OR 財報"),
+            (("最新", "新闻", "重大", "事件", "股价"), "新聞"),
+        )
+        matched_suffix = None
+        strip_tokens = set()
+        for tokens, tw_suffix in dimension_rules:
+            if any(tok in q for tok in tokens):
+                matched_suffix = tw_suffix
+                strip_tokens.update(tokens)
+                break
+
+        if matched_suffix is not None:
+            parts = [tok for tok in q.split() if tok not in strip_tokens]
+            subject = " ".join(parts).strip()
+            if subject:
+                return f"{subject} ({matched_suffix})" if " OR " in matched_suffix else f"{subject} {matched_suffix}"
+        return re.sub(r"\s+", " ", q).strip()
+
+    def _do_search(self, query: str, api_key: str, max_results: int, days: int = 7) -> SearchResponse:
+        import xml.etree.ElementTree as ET
+
+        del api_key
+        cleaned_query = self._normalize_rss_query(query)
+        if not cleaned_query:
+            return SearchResponse(query=query, results=[], provider=self.name, success=False, error_message="Empty query")
+
+        effective_days = max(1, min(int(days or 7), 30))
+        rss_query = f"{cleaned_query} when:{effective_days}d"
+        try:
+            resp = requests.get(
+                self.RSS_SEARCH_URL,
+                params={
+                    "q": rss_query,
+                    "hl": "zh-TW",
+                    "gl": "TW",
+                    "ceid": "TW:zh-Hant",
+                },
+                headers={
+                    "User-Agent": (
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+                    ),
+                    "Accept": "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+                },
+                timeout=self._timeout,
+            )
+            resp.raise_for_status()
+            root = ET.fromstring(resp.text)
+        except Exception as exc:
+            logger.warning("[TwNewsRss] RSS search failed for query=%r: %s", cleaned_query, exc)
+            return SearchResponse(
+                query=query,
+                results=[],
+                provider=self.name,
+                success=False,
+                error_message=str(exc),
+            )
+
+        results: List[SearchResult] = []
+        for item in root.findall(".//item"):
+            if len(results) >= max_results:
+                break
+            title = self._clean_html(item.findtext("title"))
+            url = (item.findtext("link") or "").strip()
+            if not title or not url:
+                continue
+            source = self._clean_html(item.findtext("source")) or "Google News TW"
+            # Strip trailing " - Source" suffix duplicated by Google News titles.
+            if source and title.endswith(f" - {source}"):
+                title = title[: -(len(source) + 3)].strip()
+            snippet = self._clean_html(item.findtext("description")) or ""
+            # Google News RSS descriptions typically repeat the title verbatim plus source name.
+            if not snippet or snippet == title or snippet.startswith(title):
+                remainder = snippet[len(title):].strip(" -|·–—:")
+                if not remainder or remainder == source:
+                    snippet = f"來源：{source}" if source else title
+                else:
+                    snippet = remainder
+            published_date = self._parse_pub_date(item.findtext("pubDate"))
+            results.append(
+                SearchResult(
+                    title=title,
+                    snippet=snippet[:300],
+                    url=url,
+                    source=source,
+                    published_date=published_date,
+                )
+            )
+
+        return SearchResponse(
+            query=query,
+            results=results,
+            provider=self.name,
+            success=True,
+        )
+
+
 class SearchService:
     """
     搜索服务
@@ -2438,6 +2587,7 @@ class SearchService:
         searxng_timeout_seconds: Optional[int] = None,
         news_max_age_days: int = 3,
         news_strategy_profile: str = "short",
+        tw_rss_news_enabled: bool = False,
     ):
         """
         初始化搜索服务
@@ -2453,6 +2603,7 @@ class SearchService:
             searxng_public_instances_enabled: 未配置自建实例时，是否自动使用公共 SearXNG 实例
             news_max_age_days: 新闻最大时效（天）
             news_strategy_profile: 新闻窗口策略档位（ultra_short/short/medium/long）
+            tw_rss_news_enabled: 是否启用台股免费 Google News TW RSS 新闻降级源
         """
         self._constructor_kwargs: Dict[str, Any] = {
             "bocha_keys": list(bocha_keys or []),
@@ -2466,6 +2617,7 @@ class SearchService:
             "searxng_timeout_seconds": searxng_timeout_seconds,
             "news_max_age_days": int(news_max_age_days),
             "news_strategy_profile": news_strategy_profile,
+            "tw_rss_news_enabled": bool(tw_rss_news_enabled),
         }
         self._providers: List[BaseSearchProvider] = []
         self.news_max_age_days = max(1, news_max_age_days)
@@ -2528,6 +2680,12 @@ class SearchService:
                 logger.info("Configured SearXNG search with %s self-hosted instance(s)", len(searxng_base_urls))
             else:
                 logger.info("Enabled SearXNG public instance auto-discovery mode")
+
+        # 8. Taiwan free Google News RSS fallback (zero API key)
+        if tw_rss_news_enabled:
+            tw_rss_provider = TwNewsRssSearchProvider(enabled=True)
+            self._providers.append(tw_rss_provider)
+            logger.info("Enabled free Taiwan Google News RSS fallback provider")
 
         if not self._providers:
             logger.warning("No search capability configured; news search will be unavailable")
@@ -5187,6 +5345,11 @@ def get_search_service() -> SearchService:
                     searxng_timeout_seconds=getattr(config, "searxng_timeout_seconds", None),
                     news_max_age_days=config.news_max_age_days,
                     news_strategy_profile=getattr(config, "news_strategy_profile", "short"),
+                    tw_rss_news_enabled=(
+                        config.has_tw_rss_news_enabled()
+                        if hasattr(config, "has_tw_rss_news_enabled")
+                        else False
+                    ),
                 )
     
     return _search_service

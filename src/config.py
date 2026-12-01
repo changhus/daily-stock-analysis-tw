@@ -123,8 +123,8 @@ _FALSEY_ENV_VALUES = {"0", "false", "no", "off"}
 PROMPT_CACHE_DIAGNOSTICS_LEVELS = {"off", "basic", "debug"}
 SUPPORTED_AGENT_BACKENDS = {"auto", "litellm"}
 AGENT_BACKEND_REMOVED_MESSAGE = (
-    "Codex App Server 问股后端已移除。请在 Agent 设置中主动改为默认执行方式，并配置所需模型来源。"
-    "独立 Codex CLI 普通报告不受本项移除影响。"
+    "Codex App Server 問股後端已移除。請在 Agent 設定中主動改為預設執行方式，並配置所需模型來源。"
+    "獨立 Codex CLI 普通報告不受本項移除影響。"
 )
 TICKFLOW_KLINE_ADJUST_VALUES = {"none", "forward", "backward", "forward_additive", "backward_additive"}
 # 沪深300 / 中证500 / 创业板 / 红利低波 / 纳指 / 黄金；防守资产为货币 ETF
@@ -346,6 +346,100 @@ def normalize_news_strategy_profile(value: Optional[str]) -> str:
     """Normalize news strategy profile to known values."""
     candidate = (value or "short").strip().lower()
     return candidate if candidate in NEWS_STRATEGY_WINDOWS else "short"
+
+
+_VALID_DEFAULT_MARKETS = frozenset({"cn", "hk", "us", "jp", "kr", "tw", "au"})
+_OLLAMA_THINK_LEVEL_MAP: Dict[str, str] = {
+    "false": "none",
+    "off": "none",
+    "0": "none",
+    "none": "none",
+    "low": "low",
+    "medium": "medium",
+    "med": "medium",
+    "high": "high",
+    "true": "medium",
+    "on": "medium",
+    "1": "medium",
+}
+
+
+def parse_optional_positive_float(
+    value: Optional[str],
+    *,
+    field_name: str,
+    minimum: float = 1.0,
+    maximum: Optional[float] = None,
+) -> Optional[float]:
+    """Parse an optional positive float env value; blank/None stays None."""
+    if value is None or not str(value).strip():
+        return None
+    try:
+        parsed = float(str(value).strip())
+    except (TypeError, ValueError):
+        logger.warning("%s=%r is not a valid number; ignoring override", field_name, value)
+        return None
+    if parsed < minimum:
+        logger.warning("%s=%r is below minimum %s; clamping to %s", field_name, parsed, minimum, minimum)
+        parsed = minimum
+    if maximum is not None and parsed > maximum:
+        logger.warning("%s=%r is above maximum %s; clamping to %s", field_name, parsed, maximum, maximum)
+        parsed = maximum
+    return parsed
+
+
+def parse_optional_positive_int(
+    value: Optional[str],
+    *,
+    field_name: str,
+    minimum: int = 1,
+    maximum: Optional[int] = None,
+) -> Optional[int]:
+    """Parse an optional positive integer env value; blank/None stays None."""
+    if value is None or not str(value).strip():
+        return None
+    try:
+        parsed = int(str(value).strip())
+    except (TypeError, ValueError):
+        logger.warning("%s=%r is not a valid integer; ignoring override", field_name, value)
+        return None
+    if parsed < minimum:
+        logger.warning("%s=%r is below minimum %s; clamping to %s", field_name, parsed, minimum, minimum)
+        parsed = minimum
+    if maximum is not None and parsed > maximum:
+        logger.warning("%s=%r is above maximum %s; clamping to %s", field_name, parsed, maximum, maximum)
+        parsed = maximum
+    return parsed
+
+
+def normalize_ollama_think_level(value: Optional[str]) -> Optional[str]:
+    """Normalize LLM_OLLAMA_THINK into an Ollama OpenAI-compat reasoning_effort value."""
+    if value is None or not str(value).strip():
+        return None
+    normalized = str(value).strip().lower()
+    mapped = _OLLAMA_THINK_LEVEL_MAP.get(normalized)
+    if mapped is None:
+        logger.warning(
+            "Invalid LLM_OLLAMA_THINK=%r; ignoring override (valid: none/false/low/medium/high)",
+            value,
+        )
+        return None
+    return mapped
+
+
+def normalize_default_market(value: Optional[str]) -> str:
+    """Normalize DEFAULT_MARKET into a supported market code, falling back to 'cn'."""
+    if value is None or not str(value).strip():
+        return "cn"
+    normalized = str(value).strip().lower()
+    if normalized in _VALID_DEFAULT_MARKETS:
+        return normalized
+    logger.warning(
+        "Invalid DEFAULT_MARKET=%r; falling back to 'cn' (valid: %s)",
+        value,
+        ", ".join(sorted(_VALID_DEFAULT_MARKETS)),
+    )
+    return "cn"
 
 
 def resolve_news_window_days(news_max_age_days: int, news_strategy_profile: Optional[str]) -> int:
@@ -1310,6 +1404,13 @@ class Config:
 
     # Unified temperature for all LLM calls (LLM_TEMPERATURE); legacy per-provider temps are fallback only
     llm_temperature: float = 0.7
+    # Optional unified request timeout (seconds) and max output tokens for local/slow models (e.g. Ollama)
+    llm_timeout_seconds: Optional[float] = None
+    llm_max_tokens: Optional[int] = None
+    # Optional Ollama OpenAI-compatible reasoning_effort level (none/low/medium/high)
+    llm_ollama_think: Optional[str] = None
+    # Optional Ollama context length (num_ctx); when set, routes Ollama via native /api/chat
+    llm_ollama_num_ctx: Optional[int] = None
 
     # Provider prompt-cache controls. These do not control provider implicit cache.
     llm_prompt_cache_telemetry_enabled: bool = True
@@ -1382,6 +1483,8 @@ class Config:
     searxng_base_urls: List[str] = field(default_factory=list)  # SearXNG instance URLs (self-hosted, no quota)
     searxng_public_instances_enabled: bool = False  # Opt in to public discovery when base URLs are absent
     searxng_timeout_seconds: int = 10  # 自建 SearXNG 单次搜索超时（秒）
+    # Free Taiwan Google News RSS fallback: None=auto when DEFAULT_MARKET=tw and no search keys, True/False=explicit
+    tw_rss_news_enabled: Optional[bool] = None
 
     # === Social Sentiment (US stocks only, api.adanos.org) ===
     social_sentiment_api_key: Optional[str] = None
@@ -1627,6 +1730,8 @@ class Config:
     cross_asset_context_timeout_seconds: int = 8
     # 收盘数据 stale 判定天数（指数/利率按交易日+1 自然日判定）
     cross_asset_context_stale_days: int = 2
+    # Default primary market for bare-code resolution and UI defaults (cn by default; tw for Taiwan-focused mode)
+    default_market: str = "cn"
     # 大盘复盘市场区域：cn(A股)、hk(港股)、us(美股)、jp(日股)、kr(韩股)、tw(台股)、au(澳股)、both(全部七个市场)
     market_review_region: str = "cn"
     market_review_color_scheme: str = "green_up"
@@ -1870,11 +1975,19 @@ class Config:
             default='',
             prefer_env_file=True,
         )
+        default_market_early = normalize_default_market(os.getenv('DEFAULT_MARKET'))
         stock_list = [
             (c or "").strip().upper()
             for c in split_stock_list(stock_list_str)
             if (c or "").strip()
         ]
+        if default_market_early == "tw" and stock_list:
+            from src.services.stock_code_utils import resolve_default_market_stock_code
+
+            stock_list = [
+                resolve_default_market_stock_code(c, default_market="tw") or c
+                for c in stock_list
+            ]
         
         # === LiteLLM multi-key parsing ===
         # GEMINI_API_KEYS (comma-separated) > GEMINI_API_KEY (single)
@@ -2212,6 +2325,39 @@ class Config:
             prefer_env_file=True,
         )
 
+        default_market = normalize_default_market(os.getenv('DEFAULT_MARKET'))
+        llm_timeout_raw = os.getenv('LLM_TIMEOUT_SECONDS')
+        if llm_timeout_raw is None or not llm_timeout_raw.strip():
+            llm_timeout_raw = os.getenv('LLM_TIMEOUT_SEC')
+        llm_timeout_seconds = parse_optional_positive_float(
+            llm_timeout_raw,
+            field_name='LLM_TIMEOUT_SECONDS',
+            minimum=5.0,
+            maximum=3600.0,
+        )
+        llm_max_tokens = parse_optional_positive_int(
+            os.getenv('LLM_MAX_TOKENS'),
+            field_name='LLM_MAX_TOKENS',
+            minimum=128,
+            maximum=262144,
+        )
+        llm_ollama_think = normalize_ollama_think_level(os.getenv('LLM_OLLAMA_THINK'))
+        llm_ollama_num_ctx = parse_optional_positive_int(
+            os.getenv('LLM_OLLAMA_NUM_CTX'),
+            field_name="LLM_OLLAMA_NUM_CTX",
+            minimum=2048,
+            maximum=262144,
+        )
+        tw_rss_news_raw = os.getenv('TW_RSS_NEWS_ENABLED')
+        tw_rss_news_enabled = (
+            parse_env_bool(tw_rss_news_raw, default=False)
+            if tw_rss_news_raw is not None and tw_rss_news_raw.strip()
+            else None
+        )
+        market_review_region_raw = os.getenv('MARKET_REVIEW_REGION')
+        if market_review_region_raw is None or not market_review_region_raw.strip():
+            market_review_region_raw = default_market
+
         report_language_raw = cls._resolve_report_language_env_value(
             preexisting_report_language
         )
@@ -2259,6 +2405,10 @@ class Config:
             litellm_model=litellm_model,
             litellm_fallback_models=litellm_fallback_models,
             llm_temperature=resolve_unified_llm_temperature(litellm_model),
+            llm_timeout_seconds=llm_timeout_seconds,
+            llm_max_tokens=llm_max_tokens,
+            llm_ollama_think=llm_ollama_think,
+            llm_ollama_num_ctx=llm_ollama_num_ctx,
             litellm_config_path=litellm_config_path,
             llm_models_source=llm_models_source,
             llm_channels=llm_channels,
@@ -2322,6 +2472,7 @@ class Config:
             searxng_timeout_seconds=parse_env_int(
                 os.getenv('SEARXNG_TIMEOUT_SECONDS'), 10, field_name='SEARXNG_TIMEOUT_SECONDS', minimum=1
             ),
+            tw_rss_news_enabled=tw_rss_news_enabled,
             social_sentiment_api_key=os.getenv('SOCIAL_SENTIMENT_API_KEY') or None,
             social_sentiment_api_url=os.getenv('SOCIAL_SENTIMENT_API_URL', 'https://api.adanos.org').rstrip('/'),
             news_max_age_days=parse_env_int(os.getenv('NEWS_MAX_AGE_DAYS'), 3, field_name='NEWS_MAX_AGE_DAYS', minimum=1),
@@ -2676,8 +2827,9 @@ class Config:
                 minimum=1,
                 maximum=30,
             ),
+            default_market=default_market,
             market_review_region=cls._parse_market_review_region(
-                os.getenv('MARKET_REVIEW_REGION', 'cn')
+                market_review_region_raw
             ),
             market_review_color_scheme=cls._parse_market_review_color_scheme(
                 os.getenv('MARKET_REVIEW_COLOR_SCHEME', 'green_up')
@@ -3189,6 +3341,36 @@ class Config:
                         litellm_params['api_key'] = api_key
                     if ch['base_url']:
                         litellm_params['api_base'] = ch['base_url']
+                    channel_timeout_raw = os.getenv("LLM_TIMEOUT_SECONDS")
+                    if channel_timeout_raw is None or not channel_timeout_raw.strip():
+                        channel_timeout_raw = os.getenv("LLM_TIMEOUT_SEC")
+                    channel_timeout = parse_optional_positive_float(
+                        channel_timeout_raw,
+                        field_name="LLM_TIMEOUT_SECONDS",
+                        minimum=5.0,
+                        maximum=3600.0,
+                    )
+                    if channel_timeout is not None and "timeout" not in litellm_params:
+                        litellm_params["timeout"] = channel_timeout
+                    ollama_think = normalize_ollama_think_level(os.getenv("LLM_OLLAMA_THINK"))
+                    ollama_num_ctx = parse_optional_positive_int(
+                        os.getenv("LLM_OLLAMA_NUM_CTX"),
+                        field_name="LLM_OLLAMA_NUM_CTX",
+                        minimum=2048,
+                        maximum=262144,
+                    )
+                    ch_protocol = str(ch.get("protocol") or "").strip().lower()
+                    is_ollama_target = (
+                        ch_protocol in {"ollama", "ollama_chat"}
+                        or wire_model.startswith(("ollama/", "ollama_chat/"))
+                    )
+                    if is_ollama_target and (ollama_think is not None or ollama_num_ctx is not None):
+                        extra_body = dict(litellm_params.get("extra_body") or {})
+                        if ollama_think is not None:
+                            extra_body.setdefault("reasoning_effort", ollama_think)
+                        if ollama_num_ctx is not None:
+                            extra_body.setdefault("num_ctx", ollama_num_ctx)
+                        litellm_params["extra_body"] = extra_body
                     # Auto-inject aihubmix sponsored header
                     headers = dict(ch.get('extra_headers') or {})
                     if ch['base_url'] and 'aihubmix.com' in ch['base_url']:
@@ -3621,8 +3803,23 @@ class Config:
         """Whether SearXNG fallback is enabled via self-hosted or public mode."""
         return bool(self.searxng_base_urls) or bool(self.searxng_public_instances_enabled)
 
+    def has_tw_rss_news_enabled(self) -> bool:
+        """Whether free Taiwan Google News RSS fallback search is active."""
+        if self.tw_rss_news_enabled is not None:
+            return bool(self.tw_rss_news_enabled)
+        has_other_search = bool(
+            self.anspire_api_keys
+            or self.bocha_api_keys
+            or self.minimax_api_keys
+            or self.tavily_api_keys
+            or self.brave_api_keys
+            or self.serpapi_keys
+            or self.has_searxng_enabled()
+        )
+        return self.default_market == "tw" and not has_other_search
+
     def has_search_capability_enabled(self) -> bool:
-        """Whether any search provider is configured or SearXNG fallback is enabled."""
+        """Whether any search provider is configured or SearXNG/TW RSS fallback is enabled."""
         return bool(
             self.anspire_api_keys
             or self.bocha_api_keys
@@ -3631,6 +3828,7 @@ class Config:
             or self.brave_api_keys
             or self.serpapi_keys
             or self.has_searxng_enabled()
+            or self.has_tw_rss_news_enabled()
         )
 
     def is_agent_available(self) -> bool:
@@ -3693,11 +3891,19 @@ class Config:
         if not stock_list_str:
             stock_list_str = os.getenv('STOCK_LIST', '')
 
+        default_market_early = normalize_default_market(os.getenv('DEFAULT_MARKET'))
         stock_list = [
             (c or "").strip().upper()
             for c in split_stock_list(stock_list_str)
             if (c or "").strip()
         ]
+        if default_market_early == "tw" and stock_list:
+            from src.services.stock_code_utils import resolve_default_market_stock_code
+
+            stock_list = [
+                resolve_default_market_stock_code(c, default_market="tw") or c
+                for c in stock_list
+            ]
 
         self.stock_list = stock_list
     
@@ -3720,7 +3926,7 @@ class Config:
         if not self.stock_list:
             issues.append(ConfigIssue(
                 severity="error",
-                message="未配置 STOCK_LIST。请设置至少一个股票代码，例如：600519,hk00700,AAPL。",
+                message="未配置 STOCK_LIST。請設定至少一個股票代號，例如：600519,hk00700,AAPL。",
                 field="STOCK_LIST",
             ))
         elif self.stock_email_groups:
@@ -3747,10 +3953,10 @@ class Config:
                 issues.append(ConfigIssue(
                     severity="warning",
                     message=(
-                        "检测到 STOCK_GROUP_N 中存在未包含在 STOCK_LIST 内的股票："
+                        "檢測到 STOCK_GROUP_N 中存在未包含在 STOCK_LIST 內的股票："
                         f"{', '.join(missing_group_stocks[:6])}。"
-                        "STOCK_GROUP_N 仅用于邮件路由，不会扩大分析范围；"
-                        "请先将这些股票加入 STOCK_LIST。"
+                        "STOCK_GROUP_N 僅用於郵件路由，不會擴大分析範圍；"
+                        "請先將這些股票加入 STOCK_LIST。"
                     ),
                     field="STOCK_GROUP_N",
                 ))
@@ -3759,7 +3965,7 @@ class Config:
         if not self.tushare_token:
             issues.append(ConfigIssue(
                 severity="info",
-                message="未配置 Tushare Token，将使用其他数据源",
+                message="未配置 Tushare Token，將使用其他資料來源",
                 field="TUSHARE_TOKEN",
             ))
 
@@ -3774,9 +3980,9 @@ class Config:
             issues.append(ConfigIssue(
                 severity="error",
                 message=(
-                    "GENERATION_BACKEND 当前支持 "
+                    "GENERATION_BACKEND 當前支援 "
                     f"{'、'.join(sorted(SUPPORTED_GENERATION_BACKENDS))}。"
-                    f"已配置的值为：{generation_backend}。"
+                    f"已配置的值為：{generation_backend}。"
                 ),
                 field="GENERATION_BACKEND",
             ))
@@ -3786,8 +3992,8 @@ class Config:
             issues.append(ConfigIssue(
                 severity="error",
                 message=(
-                    "GENERATION_FALLBACK_BACKEND 当前支持 litellm、与 primary 相同的 no-op 值，或空字符串。"
-                    f"已配置的值为：{generation_fallback_backend}。"
+                    "GENERATION_FALLBACK_BACKEND 當前支援 litellm、與 primary 相同的 no-op 值，或空字串。"
+                    f"已配置的值為：{generation_fallback_backend}。"
                 ),
                 field="GENERATION_FALLBACK_BACKEND",
             ))
@@ -3797,10 +4003,10 @@ class Config:
             issues.append(ConfigIssue(
                 severity="error",
                 message=(
-                    f"AGENT_GENERATION_BACKEND 当前支持 {agent_ui_backends}；"
-                    f"local CLI backend（{local_toolless_backends}）仅作为显式 unsupported diagnostic 保留，"
-                    "不支持 Agent 工具调用。"
-                    f"已配置的值为：{agent_generation_backend}。"
+                    f"AGENT_GENERATION_BACKEND 當前支援 {agent_ui_backends}；"
+                    f"local CLI backend（{local_toolless_backends}）僅作為顯式 unsupported diagnostic 保留，"
+                    "不支援 Agent 工具呼叫。"
+                    f"已配置的值為：{agent_generation_backend}。"
                 ),
                 field="AGENT_GENERATION_BACKEND",
             ))
@@ -3814,7 +4020,7 @@ class Config:
         elif agent_backend not in SUPPORTED_AGENT_BACKENDS:
             issues.append(ConfigIssue(
                 severity="error",
-                message=f"AGENT_BACKEND 当前支持 auto、litellm。已配置的值为：{agent_backend}。",
+                message=f"AGENT_BACKEND 當前支援 auto、litellm。已配置的值為：{agent_backend}。",
                 field="AGENT_BACKEND",
                 code="capability_unsupported",
             ))
@@ -3832,7 +4038,7 @@ class Config:
                 severity="error",
                 message=(
                     f"{local_model_prefix} 是 GENERATION_BACKEND，不是 LiteLLM provider。"
-                    f"请不要使用 LITELLM_MODEL={local_model_prefix}/...。"
+                    f"請不要使用 LITELLM_MODEL={local_model_prefix}/...。"
                 ),
                 field="LITELLM_MODEL",
             ))
@@ -3849,9 +4055,9 @@ class Config:
                 issues.append(ConfigIssue(
                     severity="error",
                     message=(
-                        "OPENCODE_CLI_MODEL 是可选的 OpenCode 模型覆盖值。"
-                        "配置时会作为单个 --model 参数传给 OpenCode，不能包含空白或 shell 元字符；"
-                        "不配置时 DSA 将使用 OpenCode 自身默认模型。"
+                        "OPENCODE_CLI_MODEL 是可選的 OpenCode 模型覆蓋值。"
+                        "配置時會作為單個 --model 參數傳給 OpenCode，不能包含空白或 shell 元字符；"
+                        "不配置時 DSA 將使用 OpenCode 自身預設模型。"
                     ),
                     field="OPENCODE_CLI_MODEL",
                 ))
@@ -3901,7 +4107,7 @@ class Config:
                     severity="error",
                     message=(
                         "已配置 LITELLM_CONFIG，但未解析出可用模型。"
-                        "请检查 YAML 中的 model_list、litellm_params 和环境变量引用。"
+                        "請檢查 YAML 中的 model_list、litellm_params 和環境變量引用。"
                     ),
                     field="LITELLM_CONFIG",
                 ))
@@ -3909,8 +4115,8 @@ class Config:
                 issues.append(ConfigIssue(
                     severity="error",
                     message=(
-                        "已配置 LLM_CHANNELS，但未解析出可用模型渠道。"
-                        "请检查对应 LLM_<CHANNEL>_API_KEY(S)、"
+                        "已配置 LLM_CHANNELS，但未解析出可用模型管道。"
+                        "請檢查對應 LLM_<CHANNEL>_API_KEY(S)、"
                         "LLM_<CHANNEL>_MODELS、LLM_<CHANNEL>_PROTOCOL 或 Base URL。"
                     ),
                     field="LLM_CHANNELS",
@@ -3919,10 +4125,10 @@ class Config:
                 issues.append(ConfigIssue(
                     severity="error",
                     message=(
-                        "未配置任何可用的 AI 模型接入。请至少配置 MODELFLARE_KEY、AIHUBMIX_KEY、"
+                        "未配置任何可用的 AI 模型接入。請至少配置 MODELFLARE_KEY、AIHUBMIX_KEY、"
                         "GEMINI_API_KEY、ANTHROPIC_API_KEY、"
-                        "OPENAI_API_KEY、DEEPSEEK_API_KEY 或 ANSPIRE_API_KEYS 中的一个，或配置 "
-                        "LITELLM_CONFIG / LLM_CHANNELS 可用模型渠道。"
+                        "OPENAI_API_KEY、DEEPSEEK_API_KEY 或 ANSPIRE_API_KEYS 中的一個，或配置 "
+                        "LITELLM_CONFIG / LLM_CHANNELS 可用模型管道。"
                     ),
                     field="LITELLM_CONFIG",
                 ))
@@ -3930,8 +4136,8 @@ class Config:
             issues.append(ConfigIssue(
                 severity="info",
                 message=(
-                    "尚未明确指定主模型，系统将自动从可用 API Key 推断。"
-                    "建议尽早配置主模型（格式如 gemini/gemini-3.6-flash）"
+                    "尚未明確指定主模型，系統將自動從可用 API Key 推斷。"
+                    "建議儘早配置主模型（格式如 gemini/gemini-3.6-flash）"
                 ),
                 field="LITELLM_MODEL",
             ))
@@ -3972,7 +4178,7 @@ class Config:
                         severity="error",
                         message=(
                             "Hermes/non-Hermes mixed generation routes are not supported in Phase 3. "
-                            "请选择纯 Hermes 或纯非 Hermes 主模型。"
+                            "請選擇純 Hermes 或純非 Hermes 主模型。"
                         ),
                         field="LITELLM_MODEL",
                         code="mixed_hermes_route_unsupported",
@@ -3985,8 +4191,8 @@ class Config:
                 issues.append(ConfigIssue(
                     severity="error",
                     message=(
-                        "已配置的主模型未出现在当前渠道或高级模型路由配置中。"
-                        f" 当前可用模型：{', '.join(available_router_models[:6])}"
+                        "已配置的主模型未出現在當前管道或高級模型路由配置中。"
+                        f" 當前可用模型：{', '.join(available_router_models[:6])}"
                     ),
                     field="LITELLM_MODEL",
                 ))
@@ -3997,8 +4203,8 @@ class Config:
                     issues.append(ConfigIssue(
                         severity="error",
                         message=(
-                            "Hermes-only route 不能作为 Agent 主模型。"
-                            "请选择包含非 Hermes deployment 的 Agent-safe route。"
+                            "Hermes-only route 不能作為 Agent 主模型。"
+                            "請選擇包含非 Hermes deployment 的 Agent-safe route。"
                         ),
                         field="AGENT_LITELLM_MODEL",
                         code="explicit_agent_model_no_safe_deployment",
@@ -4013,8 +4219,8 @@ class Config:
                 issues.append(ConfigIssue(
                     severity="error",
                     message=(
-                        "已配置的 Agent 主模型未出现在当前渠道或高级模型路由配置中。"
-                        f" 当前可用模型：{', '.join(available_router_models[:6])}"
+                        "已配置的 Agent 主模型未出現在當前管道或高級模型路由配置中。"
+                        f" 當前可用模型：{', '.join(available_router_models[:6])}"
                     ),
                     field="AGENT_LITELLM_MODEL",
                 ))
@@ -4043,7 +4249,7 @@ class Config:
                 issues.append(ConfigIssue(
                     severity="warning",
                     message=(
-                        "备选模型中包含未在当前渠道或高级模型路由配置中声明的模型："
+                        "備選模型中包含未在當前管道或高級模型路由配置中聲明的模型："
                         f"{', '.join(invalid_fallbacks[:3])}"
                     ),
                     field="LITELLM_FALLBACK_MODELS",
@@ -4057,8 +4263,8 @@ class Config:
                 issues.append(ConfigIssue(
                     severity="warning",
                     message=(
-                        "VISION_MODEL 未出现在当前渠道声明中。"
-                        f" 当前可用模型：{', '.join(available_router_models[:6])}"
+                        "VISION_MODEL 未出現在當前管道聲明中。"
+                        f" 當前可用模型：{', '.join(available_router_models[:6])}"
                     ),
                     field="VISION_MODEL",
                 ))
@@ -4066,7 +4272,7 @@ class Config:
                 issues.append(ConfigIssue(
                     severity="error",
                     message=(
-                        "Hermes Phase 3 未验证 Vision 能力，VISION_MODEL 不能选择包含 Hermes deployment 的 route。"
+                        "Hermes Phase 3 未驗證 Vision 能力，VISION_MODEL 不能選擇包含 Hermes deployment 的 route。"
                     ),
                     field="VISION_MODEL",
                     code="hermes_vision_unsupported",
@@ -4079,8 +4285,8 @@ class Config:
             issues.append(ConfigIssue(
                 severity="error",
                 message=(
-                    "已配置 Agent 主模型，但未找到可用的运行时来源"
-                    "（启用渠道或匹配的 API Key）。"
+                    "已配置 Agent 主模型，但未找到可用的運行時來源"
+                    "（啟用管道或匹配的 API Key）。"
                 ),
                 field="AGENT_LITELLM_MODEL",
             ))
@@ -4089,7 +4295,7 @@ class Config:
         if not self.has_search_capability_enabled():
             issues.append(ConfigIssue(
                 severity="info",
-                message="未配置搜索引擎能力 (Bocha/MiniMax/Tavily/Brave/SerpAPI/SearXNG)，新闻搜索功能将不可用",
+                message="未配置搜尋引擎能力 (Bocha/MiniMax/Tavily/Brave/SerpAPI/SearXNG)，新聞搜尋功能將不可用",
                 field="BOCHA_API_KEYS",
             ))
 
@@ -4125,7 +4331,7 @@ class Config:
         if not has_notification:
             issues.append(ConfigIssue(
                 severity="warning",
-                message="未配置通知渠道，将不发送推送通知",
+                message="未配置通知管道，將不發送推播通知",
                 field="WECHAT_WEBHOOK_URL",
             ))
 
@@ -4134,7 +4340,7 @@ class Config:
         if has_telegram_token != has_telegram_chat_id:
             issues.append(ConfigIssue(
                 severity="error",
-                message="Telegram 通知配置不完整：TELEGRAM_BOT_TOKEN 和 TELEGRAM_CHAT_ID 必须同时配置。",
+                message="Telegram 通知配置不完整：TELEGRAM_BOT_TOKEN 和 TELEGRAM_CHAT_ID 必須同時配置。",
                 field="TELEGRAM_CHAT_ID" if has_telegram_token else "TELEGRAM_BOT_TOKEN",
             ))
 
@@ -4143,7 +4349,7 @@ class Config:
         if has_email_sender != has_email_password:
             issues.append(ConfigIssue(
                 severity="error",
-                message="邮件通知配置不完整：EMAIL_SENDER 和 EMAIL_PASSWORD 必须同时配置。",
+                message="郵件通知配置不完整：EMAIL_SENDER 和 EMAIL_PASSWORD 必須同時配置。",
                 field="EMAIL_PASSWORD" if has_email_sender else "EMAIL_SENDER",
             ))
 
@@ -4156,7 +4362,7 @@ class Config:
                 return
             issues.append(ConfigIssue(
                 severity="warning",
-                message=f"{field} 看起来不是有效 URL，请确认是否以 http:// 或 https:// 开头。",
+                message=f"{field} 看起來不是有效 URL，請確認是否以 http:// 或 https:// 開頭。",
                 field=field,
             ))
 
@@ -4176,14 +4382,14 @@ class Config:
         if self.ntfy_url and not _has_ntfy_topic_endpoint(self.ntfy_url):
             issues.append(ConfigIssue(
                 severity="error",
-                message="NTFY_URL 必须包含 topic path，例如 https://ntfy.sh/my-topic",
+                message="NTFY_URL 必須包含 topic path，例如 https://ntfy.sh/my-topic",
                 field="NTFY_URL",
             ))
 
         if self.gotify_url and not _has_gotify_base_url(self.gotify_url):
             issues.append(ConfigIssue(
                 severity="error",
-                message="GOTIFY_URL 必须是 Gotify server base URL，不包含 /message，例如 https://gotify.example",
+                message="GOTIFY_URL 必須是 Gotify server base URL，不包含 /message，例如 https://gotify.example",
                 field="GOTIFY_URL",
             ))
 
@@ -4194,7 +4400,7 @@ class Config:
         ):
             issues.append(ConfigIssue(
                 severity="warning",
-                message="已配置 GOTIFY_URL，但缺少 GOTIFY_TOKEN，Gotify 渠道不会启用",
+                message="已配置 GOTIFY_URL，但缺少 GOTIFY_TOKEN，Gotify 管道不會啟用",
                 field="GOTIFY_TOKEN",
             ))
 
@@ -4204,7 +4410,7 @@ class Config:
             except ValueError as exc:
                 issues.append(ConfigIssue(
                     severity="error",
-                    message=f"通知静默时段配置无效：{exc}",
+                    message=f"通知靜默時段配置無效：{exc}",
                     field="NOTIFICATION_QUIET_HOURS",
                 ))
 
@@ -4214,7 +4420,7 @@ class Config:
             except ValueError as exc:
                 issues.append(ConfigIssue(
                     severity="error",
-                    message=f"通知时区配置无效：{exc}",
+                    message=f"通知時區配置無效：{exc}",
                     field="NOTIFICATION_TIMEZONE",
                 ))
 
@@ -4222,7 +4428,7 @@ class Config:
             issues.append(ConfigIssue(
                 severity="error",
                 message=(
-                    "通知最低级别配置无效，允许值："
+                    "通知最低級別配置無效，允許值："
                     f"{', '.join(NOTIFICATION_SEVERITIES)}"
                 ),
                 field="NOTIFICATION_MIN_SEVERITY",
@@ -4232,8 +4438,8 @@ class Config:
             issues.append(ConfigIssue(
                 severity="warning",
                 message=(
-                    "NOTIFICATION_DAILY_DIGEST_ENABLED 当前为预留配置；"
-                    "P4 不会发送每日摘要或持久化摘要内容。"
+                    "NOTIFICATION_DAILY_DIGEST_ENABLED 當前為預留配置；"
+                    "P4 不會發送每日摘要或持久化摘要內容。"
                 ),
                 field="NOTIFICATION_DAILY_DIGEST_ENABLED",
             ))
@@ -4258,15 +4464,15 @@ class Config:
         ):
             suggestions = []
             if has_feishu_app_credentials_complete:
-                suggestions.append("配置 FEISHU_CHAT_ID 开启 App Bot 主动推送")
-                suggestions.append("开启 FEISHU_STREAM_ENABLED 使用应用机器人事件订阅")
+                suggestions.append("配置 FEISHU_CHAT_ID 開啟 App Bot 主動推播")
+                suggestions.append("開啟 FEISHU_STREAM_ENABLED 使用應用機器人事件訂閱")
             else:
-                suggestions.append("补齐 FEISHU_APP_ID / FEISHU_APP_SECRET 后配置 FEISHU_CHAT_ID 开启 App Bot 主动推送")
-            suggestions.append("配置 FEISHU_WEBHOOK_URL 使用自定义机器人 Webhook 推送")
+                suggestions.append("補齊 FEISHU_APP_ID / FEISHU_APP_SECRET 後配置 FEISHU_CHAT_ID 開啟 App Bot 主動推播")
+            suggestions.append("配置 FEISHU_WEBHOOK_URL 使用自定義機器人 Webhook 推播")
             issues.append(ConfigIssue(
                 severity="warning",
-                message="仅配置 FEISHU_APP_ID / FEISHU_APP_SECRET 不会开启飞书静态通知。"
-                        + " 请选择以下方式之一："
+                message="僅配置 FEISHU_APP_ID / FEISHU_APP_SECRET 不會開啟飛書靜態通知。"
+                        + " 請選擇以下方式之一："
                         + "；".join(suggestions) + "。",
                 field="FEISHU_CHAT_ID",
             ))
@@ -4276,8 +4482,8 @@ class Config:
             issues.append(ConfigIssue(
                 severity="info",
                 message=(
-                    "OPENAI_VISION_MODEL 已废弃，请改用 VISION_MODEL。"
-                    "当前值已自动迁移，建议更新配置文件以消除此提示。"
+                    "OPENAI_VISION_MODEL 已廢棄，請改用 VISION_MODEL。"
+                    "當前值已自動遷移，建議更新配置檔案以消除此提示。"
                 ),
                 field="OPENAI_VISION_MODEL",
             ))
@@ -4323,8 +4529,10 @@ class Config:
                 # Union: fallback providers + primary model's own provider
                 _all_providers = {_primary_prefix} | set(_priority_providers)
 
+                # Local keyless Ollama vision models (e.g. ollama/qwen3.8:27b) do not need cloud Vision API keys.
+                _is_keyless_vision = _primary_prefix in {"ollama", "ollama_chat"}
                 # Align with get_api_keys_for_model: keys must be non-empty and len >= 8
-                _has_any_key = any(
+                _has_any_key = _is_keyless_vision or any(
                     any(k and len(k) >= 8 for k in (_VISION_KEY_MAP.get(p) or []))
                     for p in _all_providers
                     if p in _VISION_KEY_MAP
@@ -4335,8 +4543,8 @@ class Config:
                         severity="warning",
                         message=(
                             "VISION_MODEL 已配置，但未找到可用的 Vision API Key "
-                            f"（已检查：{', '.join(_checked)}）。"
-                            "图片股票代码提取功能将不可用，请配置对应的 API Key。"
+                            f"（已檢查：{', '.join(_checked)}）。"
+                            "圖片股票代號提取功能將不可用，請配置對應的 API Key。"
                         ),
                         field="VISION_MODEL",
                     ))
@@ -4419,15 +4627,15 @@ def extra_litellm_params(model: str, config: Config) -> Dict[str, Any]:
 if __name__ == "__main__":
     # 测试配置加载
     config = get_config()
-    print("=== 配置加载测试 ===")
-    print(f"自选股列表: {config.stock_list}")
-    print(f"数据库路径: {config.database_path}")
-    print(f"最大并发数: {config.max_workers}")
-    print(f"调试模式: {config.debug}")
+    print("=== 配置載入測試 ===")
+    print(f"自選股清單: {config.stock_list}")
+    print(f"資料庫路徑: {config.database_path}")
+    print(f"最大併發數: {config.max_workers}")
+    print(f"調試模式: {config.debug}")
     
     # 验证配置
     warnings = config.validate()
     if warnings:
-        print("\n配置验证结果:")
+        print("\n配置驗證結果:")
         for w in warnings:
             print(f"  - {w}")

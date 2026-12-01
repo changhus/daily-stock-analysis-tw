@@ -37,8 +37,7 @@ export const HistoryListItem: React.FC<HistoryListItemProps> = ({
     actionLabels,
   );
   const phaseLabel = getMarketPhaseSummaryLabel(item.marketPhaseSummary, language)
-    ?.replace('市场阶段: ', '')
-    .replace('市场阶段：', '')
+    ?.replace(/^(?:市场阶段|市場階段)[:：]\s*/, '')
     .replace('Market phase: ', '');
 
   return (

@@ -13,27 +13,27 @@ from src.schemas.decision_action import DecisionAction
 
 
 class BacktestRunRequest(BaseModel):
-    code: Optional[str] = Field(None, description="仅回测指定股票")
-    force: bool = Field(False, description="强制重新计算")
-    eval_window_days: Optional[int] = Field(None, ge=1, le=120, description="评估窗口（交易日数）")
-    min_age_days: Optional[int] = Field(None, ge=0, le=365, description="分析记录最小天龄（0=不限）")
+    code: Optional[str] = Field(None, description="僅回測指定股票")
+    force: bool = Field(False, description="強制重新計算")
+    eval_window_days: Optional[int] = Field(None, ge=1, le=120, description="評估窗口（交易日數）")
+    min_age_days: Optional[int] = Field(None, ge=0, le=365, description="分析紀錄最小天齡（0=不限）")
     analysis_date_from: Optional[date] = Field(None, description="分析日期起始（含）")
-    analysis_date_to: Optional[date] = Field(None, description="分析日期结束（含）")
-    limit: int = Field(200, ge=1, le=2000, description="最多处理的分析记录数")
+    analysis_date_to: Optional[date] = Field(None, description="分析日期結束（含）")
+    limit: int = Field(200, ge=1, le=2000, description="最多處理的分析紀錄數")
 
 
 class BacktestRunResponse(BaseModel):
-    processed: int = Field(..., description="候选记录数")
-    saved: int = Field(..., description="写入回测结果数")
-    completed: int = Field(..., description="完成回测数")
-    insufficient: int = Field(..., description="数据不足数")
-    errors: int = Field(..., description="错误数")
+    processed: int = Field(..., description="候選紀錄數")
+    saved: int = Field(..., description="寫入回測結果數")
+    completed: int = Field(..., description="完成回測數")
+    insufficient: int = Field(..., description="資料不足數")
+    errors: int = Field(..., description="錯誤數")
     applied_eval_window_days: Optional[int] = Field(
         ...,
-        description="实际生效的评估窗口（交易日数）",
+        description="實際生效的評估窗口（交易日數）",
     )
-    message: Optional[str] = Field(None, description="空结果或降级时的诊断说明")
-    diagnostics: Dict[str, Any] = Field(default_factory=dict, description="回测筛选与诊断信息")
+    message: Optional[str] = Field(None, description="空結果或降級時的診斷說明")
+    diagnostics: Dict[str, Any] = Field(default_factory=dict, description="回測篩選與診斷資訊")
 
 
 class BacktestResultItem(BaseModel):

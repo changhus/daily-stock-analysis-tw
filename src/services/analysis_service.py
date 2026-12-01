@@ -163,12 +163,12 @@ class AnalysisService:
             
             if result is None:
                 logger.warning(f"Stock analysis for {stock_code} returned empty result")
-                self.last_error = self.last_error or f"分析股票 {stock_code} 返回空结果"
+                self.last_error = self.last_error or f"分析股票 {stock_code} 返回空結果"
                 return None
 
             if not getattr(result, "success", True):
                 err_msg = getattr(result, "error_message", None)
-                self.last_error = err_msg or f"分析股票 {stock_code} 失败"
+                self.last_error = err_msg or f"分析股票 {stock_code} 失敗"
                 logger.warning(
                     "Stock analysis for %s did not complete successfully: %s",
                     stock_code,

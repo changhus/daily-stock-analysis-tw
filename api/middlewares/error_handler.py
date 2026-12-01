@@ -63,7 +63,7 @@ class ErrorHandlerMiddleware(BaseHTTPMiddleware):
                 status_code=500,
                 content={
                     "error": "internal_error",
-                    "message": "服务器内部错误，请稍后重试",
+                    "message": "伺服器內部錯誤，請稍後重試",
                     "detail": str(e) if logger.isEnabledFor(logging.DEBUG) else None
                 }
             )
@@ -155,7 +155,7 @@ def add_error_handlers(app) -> None:
             status_code=422,
             content={
                 "error": "validation_error",
-                "message": "请求参数验证失败",
+                "message": "請求參數驗證失敗",
                 # Validation errors echo input values. Sensitive fields are redacted above,
                 # and overflowing JSON numbers must not turn a rejected request into a 500.
                 "detail": jsonable_encoder(
@@ -177,7 +177,7 @@ def add_error_handlers(app) -> None:
             status_code=500,
             content={
                 "error": "internal_error",
-                "message": "服务器内部错误",
+                "message": "伺服器內部錯誤",
                 "detail": None
             }
         )

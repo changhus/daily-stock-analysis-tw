@@ -63,7 +63,7 @@ DSA_SCREENING_HOTSPOT_PREFETCH_DETAIL_COUNT = 8
 DSA_SCREENING_HOTSPOT_CALL_TIMEOUT_SECONDS = 8
 DSA_SCREENING_HOTSPOT_SEARCH_TIMEOUT_SECONDS = 12
 DSA_SCREENING_HOTSPOT_UNAVAILABLE_CODE = "eastmoney_hotspot_unavailable"
-DSA_SCREENING_HOTSPOT_UNAVAILABLE_MESSAGE = "热点源连接中断，暂无可用缓存。"
+DSA_SCREENING_HOTSPOT_UNAVAILABLE_MESSAGE = "熱點源連線中斷，暫無可用快取。"
 DSA_SCREENING_HOTSPOT_CONNECTIVITY_ERROR_MARKERS = (
     "remote disconnected",
     "remote end closed connection",
@@ -352,7 +352,7 @@ def _build_hotspot_event_routes_from_search(topic: str) -> _HotspotSearchAugment
         response = service.search_topic_news_bounded(
             topic_text,
             max_results=3,
-            focus_keywords=[f'"{topic_text}"', "A股", "最新消息", "催化"],
+            focus_keywords=[f'"{topic_text}"', "A股", "最新訊息", "催化"],
             # Bounded search owns a killable subprocess and therefore always
             # needs a concrete hard deadline. Disabling the caller-side
             # screening guard falls back to this safety ceiling.
@@ -389,7 +389,7 @@ def _build_hotspot_event_routes_from_search(topic: str) -> _HotspotSearchAugment
             continue
         date = _extract_date_text(published) or _extract_date_text(description) or today
         routes.append({
-            "title": _truncate_text(title, 48) or "消息催化",
+            "title": _truncate_text(title, 48) or "訊息催化",
             "description": description,
             "source": source,
             "date": date,
@@ -452,9 +452,9 @@ def _summarize_hotspot_news_event_locally(*, topic: str, text: str) -> str:
     catalyst = _extract_hotspot_catalyst_phrase(cleaned)
     impacts = _extract_hotspot_impact_phrases(cleaned)
     if catalyst and impacts:
-        summary = f"{catalyst}，带动{impacts}发酵。"
+        summary = f"{catalyst}，帶動{impacts}發酵。"
     elif catalyst:
-        summary = f"{catalyst}，市场关注{topic}相关产业链机会。"
+        summary = f"{catalyst}，市場關注{topic}相關產業鏈機會。"
     else:
         summary = _first_meaningful_hotspot_sentence(cleaned)
     summary = _truncate_text(summary, DSA_SCREENING_HOTSPOT_EVENT_SUMMARY_MAX_CHARS).rstrip(".。…")
@@ -491,10 +491,10 @@ def _extract_hotspot_catalyst_phrase(text: str) -> str:
 def _extract_hotspot_impact_phrases(text: str) -> str:
     impacts: List[str] = []
     keyword_groups = (
-        ("小金属", ("小金属", "钼", "钨", "锑", "锗", "铟")),
-        ("有色金属", ("有色", "铜", "铝", "锌", "铅")),
-        ("相关个股", ("涨停", "异动", "走强", "大涨", "拉升")),
-        ("产业链", ("产业链", "上游", "下游", "材料", "资源")),
+        ("小金屬", ("小金屬", "鉬", "鎢", "銻", "鍺", "銦")),
+        ("有色金屬", ("有色", "銅", "鋁", "鋅", "鉛")),
+        ("相關個股", ("漲停", "異動", "走強", "大漲", "拉昇")),
+        ("產業鏈", ("產業鏈", "上游", "下游", "材料", "資源")),
     )
     for label, keywords in keyword_groups:
         if any(keyword in text for keyword in keywords) and label not in impacts:
@@ -941,7 +941,7 @@ class ScreeningService:
                 status_code=404,
                 detail={
                     "error": "screening_run_not_found",
-                    "message": f"选股运行 {run_id} 不存在。",
+                    "message": f"選股運行 {run_id} 不存在。",
                 },
             )
         return {"enabled": True, **run}
@@ -958,7 +958,7 @@ class ScreeningService:
                 status_code=503,
                 detail={
                     "error": "screening_history_unavailable",
-                    "message": "DSA 数据库未注入，无法读取选股运行历史。",
+                    "message": "DSA 資料庫未注入，無法讀取選股運行歷史。",
                 },
             )
         return self.db_manager
@@ -1121,7 +1121,7 @@ class ScreeningService:
         if not topic_text:
             raise HTTPException(
                 status_code=400,
-                detail={"error": "screening_hotspot_topic_required", "message": "热点题材名称不能为空。"},
+                detail={"error": "screening_hotspot_topic_required", "message": "熱點題材名稱不能為空。"},
             )
         provider_name, provider_arg = _resolve_hotspot_provider(provider)
         if not isinstance(provider_arg, DsaEastMoneyHotspotProvider):
@@ -1240,14 +1240,14 @@ class ScreeningService:
         except (TypeError, KeyError) as exc:
             raise HTTPException(
                 status_code=422,
-                detail={"error": "screening_invalid_input", "message": f"Screening 参数非法：{exc}"},
+                detail={"error": "screening_invalid_input", "message": f"Screening 參數非法：{exc}"},
             ) from exc
         except HTTPException:
             raise
         except Exception as exc:
             raise HTTPException(
                 status_code=424,
-                detail={"error": "screening_screen_failed", "message": f"Screening 选股运行失败：{exc}"},
+                detail={"error": "screening_screen_failed", "message": f"Screening 選股運行失敗：{exc}"},
             ) from exc
 
         raw_data = _to_plain(raw)
@@ -1267,7 +1267,7 @@ class ScreeningService:
         _emit_screening_progress(
             progress_callback,
             92,
-            "正在补充入选股票的新闻与事件",
+            "正在補充入選股票的新聞與事件",
         )
         selected, dsa_enrichment = _enrich_candidates_with_dsa(selected, candidate_context_cache=candidate_context_cache)
         selected = [
@@ -1422,8 +1422,8 @@ def _hotspot_timeline_to_route(timeline: List[Any]) -> List[Dict[str, Any]]:
     if route:
         return route
     return [{
-        "title": "等待发酵",
-        "description": "暂未获取到明确催化事件，可继续观察涨跌幅、成交额和核心个股联动。",
+        "title": "等待發酵",
+        "description": "暫未獲取到明確催化事件，可繼續觀察漲跌幅、成交額和核心個股聯動。",
         "source": "fallback",
     }]
 
@@ -1489,9 +1489,9 @@ def _build_screening_hotspot_summary_text(summary: Dict[str, Any], *, topic: str
     leaders = summary.get("leaders") if isinstance(summary.get("leaders"), list) else []
     parts = [display_topic]
     if heat is not None:
-        parts.append(f"热度 {heat:.1f}")
+        parts.append(f"熱度 {heat:.1f}")
     if stage:
-        parts.append(f"阶段 {stage}")
+        parts.append(f"階段 {stage}")
     if leaders:
         parts.append("核心股 " + "、".join(_env_text(item) for item in leaders[:3] if _env_text(item)))
     return "，".join(part for part in parts if part) + "。"
@@ -1511,7 +1511,7 @@ def _ensure_screening_available_for_use() -> None:
         return
     normalized_diagnostics = _include_screening_diagnostic_suffix(diagnostics)
     raise _screening_unavailable_exception(
-        "选股功能初始化失败，请检查策略文件、依赖和服务端日志。",
+        "選股功能初始化失敗，請檢查策略檔案、依賴和服務端日誌。",
         diagnostics=normalized_diagnostics,
     )
 
@@ -1525,7 +1525,7 @@ def _include_screening_diagnostic_suffix(
     normalized.setdefault("resolution", "builtin_engine")
     normalized.setdefault(
         "message",
-        "请检查后端日志、策略资源和基础数据依赖。",
+        "請檢查後端日誌、策略資源和基礎資料依賴。",
     )
     return normalized
 
@@ -1572,7 +1572,7 @@ def _call_screening_status() -> Dict[str, Any]:
     except Exception as exc:
         diagnostics = _log_unexpected_screening_exception("strategy_load", exc)
         raise _screening_unavailable_exception(
-            f"选股功能状态检查失败：{exc}",
+            f"選股功能狀態檢查失敗：{exc}",
             diagnostics=diagnostics,
         ) from exc
     return {
@@ -1619,7 +1619,7 @@ def _list_strategies() -> List[Dict[str, Any]]:
     if not isinstance(raw, list):
         raise HTTPException(
             status_code=424,
-            detail={"error": "screening_invalid_result", "message": "选股策略列表结构非法。"},
+            detail={"error": "screening_invalid_result", "message": "選股策略清單結構非法。"},
         )
 
     normalized: List[Dict[str, Any]] = []
@@ -2069,72 +2069,72 @@ class DsaEastMoneyHotspotProvider:
         "fields": "f2,f3,f4,f12,f13,f14,f104,f105,f128,f136,f140,f141,f207",
     }
     _BROAD_BOARD_KEYWORDS = (
-        "融资融券",
+        "融資融券",
         "深股通",
-        "沪股通",
-        "创业板",
+        "滬股通",
+        "創業板",
         "昨日",
-        "机构重仓",
-        "富时罗素",
+        "機構重倉",
+        "富時羅素",
         "MSCI",
-        "标普",
-        "上证",
-        "深证",
-        "中证",
+        "標普",
+        "上證",
+        "深證",
+        "中證",
         "HS300",
-        "证金",
+        "證金",
         "QFII",
         "基金",
-        "转融券",
-        "预增",
-        "预盈",
-        "亏损",
-        "低价",
-        "小盘股",
-        "中盘股",
+        "轉融券",
+        "預增",
+        "預盈",
+        "虧損",
+        "低價",
+        "小盤股",
+        "中盤股",
         "百元股",
-        "破发",
-        "破增发",
-        "趋势股",
-        "广东板块",
-        "江苏板块",
-        "浙江板块",
-        "上海板块",
-        "深圳特区",
-        "央国企",
-        "国企改革",
-        "专精特新",
+        "破發",
+        "破增發",
+        "趨勢股",
+        "廣東族群",
+        "江蘇族群",
+        "浙江族群",
+        "上海族群",
+        "深圳特區",
+        "央國企",
+        "國企改革",
+        "專精特新",
         "其他",
         "Ⅱ",
         "Ⅲ",
     )
     _CHANGE_EVENT_LABELS = {
-        4: "快速拉升",
+        4: "快速拉昇",
         8: "快速回落",
-        16: "大幅上涨",
+        16: "大幅上漲",
         32: "大幅下跌",
-        64: "有大笔买入",
-        128: "有大笔卖出",
-        8193: "火箭发射",
-        8194: "高台跳水",
-        8201: "大笔买入",
-        8202: "大笔卖出",
-        8203: "封涨停板",
-        8204: "打开涨停板",
-        8207: "有打开跌停板",
+        64: "有大筆買進",
+        128: "有大筆賣出",
+        8193: "火箭發射",
+        8194: "高臺跳水",
+        8201: "大筆買進",
+        8202: "大筆賣出",
+        8203: "封漲停板",
+        8204: "打開漲停板",
+        8207: "有打開跌停板",
         8208: "封跌停板",
         8209: "向上缺口",
         8210: "向下缺口",
         8211: "60日新高",
         8212: "60日新低",
-        8213: "60日大幅上涨",
+        8213: "60日大幅上漲",
         8214: "60日大幅下跌",
-        8215: "竞价上涨",
-        8216: "竞价下跌",
-        8217: "高开",
-        8218: "低开",
-        8219: "放量",
-        8220: "缩量",
+        8215: "競價上漲",
+        8216: "競價下跌",
+        8217: "高開",
+        8218: "低開",
+        8219: "帶量",
+        8220: "量縮",
         8221: "向上突破",
         8222: "向下破位",
     }
@@ -2155,7 +2155,7 @@ class DsaEastMoneyHotspotProvider:
         "贵金属": "贵金属",
     }
     _THS_TOPIC_ALIASES = {
-        "文字媒体": ("文化传媒概念", "文化传媒"),
+        "文字媒体": ("文化传媒概念", "文化傳媒"),
     }
 
     def __init__(self) -> None:
@@ -2291,7 +2291,7 @@ class DsaEastMoneyHotspotProvider:
             return []
         rows: List[Dict[str, Any]] = []
         for index, row in df.head(max(1, min(top, 50))).iterrows():
-            name = _env_text(row.get("name") or row.get("板块名称") or row.get("行业名称") or row.get("名称"))
+            name = _env_text(row.get("name") or row.get("板块名称") or row.get("行業名稱") or row.get("名称"))
             if not name:
                 continue
             change_pct = _safe_float(row.get("change_pct") or row.get("涨跌幅"))
@@ -2440,7 +2440,7 @@ class DsaEastMoneyHotspotProvider:
         info = self._fetch_ths_info(topic)
         if info:
             route.append({
-                "title": "同花顺板块概况",
+                "title": "同花順族群概況",
                 "description": "；".join(f"{key} {value}" for key, value in list(info.items())[:4]),
                 "source": "ths_info",
             })
@@ -2451,7 +2451,7 @@ class DsaEastMoneyHotspotProvider:
                 stocks.append({
                     "code": stock_code,
                     "name": stock_name,
-                    "role": "异动核心",
+                    "role": "異動核心",
                     "change_pct": None,
                     "hot_stock_score": 60.0,
                 })
@@ -2641,12 +2641,12 @@ class DsaEastMoneyHotspotProvider:
     def _derive_hotspot_stage(self, *, change_pct: Optional[float], event_count: int) -> str:
         positive_change = max(change_pct or 0.0, 0.0)
         if event_count >= 180 and positive_change >= 3.0:
-            return "加速发酵"
+            return "加速發酵"
         if event_count >= 90:
-            return "持续发酵"
+            return "持續發酵"
         if positive_change >= 5.0:
-            return "快速拉升"
-        return "初次异动"
+            return "快速拉昇"
+        return "初次異動"
 
     def _hotspot_group(self, topic: str) -> str:
         topic_text = _env_text(topic)
@@ -2671,7 +2671,7 @@ class DsaEastMoneyHotspotProvider:
         df = pd.DataFrame(frame)
         if df.empty:
             return False
-        for column in ("name", "板块名称", "行业名称", "名称"):
+        for column in ("name", "族群名稱", "行業名稱", "名稱"):
             if column not in df.columns:
                 continue
             values = df[column].map(_env_text)
@@ -2681,16 +2681,16 @@ class DsaEastMoneyHotspotProvider:
 
     def _build_hotspot_summary(self, topic: str, summary: Dict[str, Any]) -> str:
         if not summary:
-            return f"{topic} 当前暂无可用的板块异动摘要。"
+            return f"{topic} 當前暫無可用的族群異動摘要。"
         change_pct = _safe_float(summary.get("涨跌幅"))
         event_count = int(_safe_float(summary.get("板块异动总次数")) or 0)
         leader = _env_text(summary.get("板块异动最频繁个股及所属类型-股票名称"))
         action = _env_text(summary.get("板块异动最频繁个股及所属类型-买卖方向"))
-        parts = [f"{topic} 当前涨跌幅 {change_pct:.2f}%" if change_pct is not None else f"{topic} 当前有异动记录"]
+        parts = [f"{topic} 當前漲跌幅 {change_pct:.2f}%" if change_pct is not None else f"{topic} 當前有異動紀錄"]
         if event_count:
-            parts.append(f"盘中异动 {event_count} 次")
+            parts.append(f"盤中異動 {event_count} 次")
         if leader:
-            parts.append(f"高频异动个股为 {leader}{f'（{action}）' if action else ''}")
+            parts.append(f"高頻異動個股為 {leader}{f'（{action}）' if action else ''}")
         return "，".join(parts) + "。"
 
     def _build_hotspot_route(self, topic: str, summary: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -2718,7 +2718,7 @@ class DsaEastMoneyHotspotProvider:
             event_date = self._extract_route_date(ths_event) or today
             put_daily_item(
                 date=event_date,
-                title="题材驱动",
+                title="題材驅動",
                 description=ths_event,
                 source="ths_summary",
             )
@@ -2727,10 +2727,10 @@ class DsaEastMoneyHotspotProvider:
             event_text = "；".join(f"{item['label']}出现 {item['count']} 次" for item in change_events)
             description = self._build_hotspot_summary(topic, summary)
             if event_text:
-                description = f"{description} 当日结构：{event_text}。"
+                description = f"{description} 當日結構：{event_text}。"
             put_daily_item(
                 date=today,
-                title="当日发酵",
+                title="當日發酵",
                 description=description,
                 source="eastmoney_board_change",
             )
@@ -2740,8 +2740,8 @@ class DsaEastMoneyHotspotProvider:
         ]
         if not route:
             route.append({
-                "title": "等待发酵",
-                "description": "暂未获取到明确催化事件，可继续观察涨跌幅、成交额和核心个股联动。",
+                "title": "等待發酵",
+                "description": "暫未獲取到明確催化事件，可繼續觀察漲跌幅、成交額和核心個股聯動。",
                 "source": "fallback",
                 "date": today,
                 "published_at": today,
@@ -2773,7 +2773,7 @@ class DsaEastMoneyHotspotProvider:
                 continue
             events.append({
                 "type": event_type,
-                "label": self._CHANGE_EVENT_LABELS.get(event_type, f"异动类型 {event_type}"),
+                "label": self._CHANGE_EVENT_LABELS.get(event_type, f"異動類型 {event_type}"),
                 "count": count,
             })
         return sorted(events, key=lambda item: item["count"], reverse=True)
@@ -2950,7 +2950,7 @@ class DsaEastMoneyHotspotProvider:
                 "code": code,
                 "name": name,
                 "change_pct": _safe_float(row.get("涨跌幅")),
-                "role": f"{group}活跃股",
+                "role": f"{group}活躍股",
                 "hot_stock_score": 35.0,
                 "source": "eastmoney_board_change.related_group",
             })
@@ -2985,8 +2985,8 @@ class DsaEastMoneyHotspotProvider:
             if df.empty:
                 continue
             for _, row in df.iterrows():
-                code = _env_text(row.get("code") or row.get("代码") or row.get("证券代码"))
-                name = _env_text(row.get("name") or row.get("名称") or row.get("股票名称"))
+                code = _env_text(row.get("code") or row.get("代码") or row.get("證券代號"))
+                name = _env_text(row.get("name") or row.get("名称") or row.get("股票名稱"))
                 if not code and not name:
                     continue
                 key = code or name
@@ -3007,15 +3007,15 @@ class DsaEastMoneyHotspotProvider:
             return []
         records = []
         for _, row in df.iterrows():
-            code = _env_text(row.get("code") or row.get("代码") or row.get("证券代码"))
-            name = _env_text(row.get("name") or row.get("名称") or row.get("股票名称"))
+            code = _env_text(row.get("code") or row.get("代码") or row.get("證券代號"))
+            name = _env_text(row.get("name") or row.get("名称") or row.get("股票名稱"))
             if not code and not name:
                 continue
             records.append({
                 "code": code,
                 "name": name,
-                "change_pct": _safe_float(row.get("change_pct") or row.get("涨跌幅") or row.get("涨幅")),
-                "amount": _safe_float(row.get("amount") or row.get("成交额") or row.get("成交金额")),
+                "change_pct": _safe_float(row.get("change_pct") or row.get("涨跌幅") or row.get("漲幅")),
+                "amount": _safe_float(row.get("amount") or row.get("成交额") or row.get("成交金額")),
                 "turnover_rate": _safe_float(row.get("turnover_rate") or row.get("换手率")),
                 "volume_ratio": _safe_float(row.get("volume_ratio") or row.get("量比")),
                 "role": _env_text(row.get("role")) or "概念股",
@@ -3527,12 +3527,12 @@ def _normalize_dsa_daily_history(raw_df: Any) -> Any:
 
     aliases = {
         "date": ("date", "trade_date", "datetime", "日期"),
-        "open": ("open", "开盘"),
+        "open": ("open", "開盤"),
         "high": ("high", "最高"),
         "low": ("low", "最低"),
-        "close": ("close", "收盘", "price"),
+        "close": ("close", "收盤", "price"),
         "volume": ("volume", "vol", "成交量"),
-        "amount": ("amount", "成交额"),
+        "amount": ("amount", "成交額"),
     }
     normalized = pd.DataFrame(index=df.index)
     normalized.attrs.update(df.attrs)
@@ -3929,23 +3929,23 @@ def _build_dsa_analysis_summary(
     price = _first_non_empty(quote.get("price"), candidate.get("price"))
     change_pct = _first_non_empty(quote.get("change_pct"), candidate.get("change_pct"))
     if price is not None:
-        text = f"DSA行情：现价 {price}"
+        text = f"DSA行情：現價 {price}"
         if change_pct is not None:
-            text += f"，涨跌幅 {change_pct}%"
+            text += f"，漲跌幅 {change_pct}%"
         parts.append(text)
 
     coverage = fundamentals.get("coverage") if isinstance(fundamentals, dict) else {}
     if isinstance(coverage, dict) and coverage:
         available_blocks = [key for key, value in coverage.items() if str(value).lower() in {"available", "partial"}]
         if available_blocks:
-            parts.append(f"DSA基本面覆盖：{', '.join(available_blocks[:4])}")
+            parts.append(f"DSA基本面覆蓋：{', '.join(available_blocks[:4])}")
 
     news_results = news.get("results") if isinstance(news, dict) else []
     if isinstance(news_results, list) and news_results:
         titles = [str(item.get("title") or "").strip() for item in news_results if isinstance(item, dict)]
         titles = [title for title in titles if title]
         if titles:
-            parts.append(f"DSA新闻：{'；'.join(titles[:2])}")
+            parts.append(f"DSA新聞：{'；'.join(titles[:2])}")
 
     event_results = events.get("results") if isinstance(events, dict) else []
     if isinstance(event_results, list) and event_results:
@@ -3979,8 +3979,8 @@ def _ensure_supported_market(market: str) -> None:
             detail={
                 "error": "screening_invalid_market",
                 "message": (
-                    f"市场 {market} 不在选股功能支持范围内"
-                    f"（支持市场：{', '.join(map(str, normalized)) or '未知'}）。"
+                    f"市場 {market} 不在選股功能支援範圍內"
+                    f"（支援市場：{', '.join(map(str, normalized)) or '未知'}）。"
                 ),
             },
         )
@@ -4179,7 +4179,7 @@ def _attach_candidate_explanations(
         and math.isfinite(float(llm_score))
     ):
         add_selection(
-            "llm_ranking", "模型已参与排序（未提供入选理由）", "llm", "inferred",
+            "llm_ranking", "模型已參與排序（未提供入選理由）", "llm", "inferred",
         )
 
     factors = candidate.get("factor_scores")
@@ -4225,7 +4225,7 @@ def _attach_candidate_explanations(
             analyzer_name = str(analyzer).strip() or "unknown"
             add_selection(
                 "post_analysis_score_delta",
-                f"{analyzer_name} 后分析已完成，评分调整 {delta:+g}（未提供摘要）",
+                f"{analyzer_name} 後分析已完成，評分調整 {delta:+g}（未提供摘要）",
                 f"post_analyzer:{analyzer_name}",
                 _post_analysis_summary_quality(candidate, analyzer_name),
                 value=float(delta),
@@ -4235,7 +4235,7 @@ def _attach_candidate_explanations(
         why_selected.append(
             _explanation_item(
                 "selection_outcome",
-                "已进入当前选股候选结果",
+                "已進入當前選股候選結果",
                 source="screening",
                 quality="observed",
             )
@@ -4255,7 +4255,7 @@ def _attach_candidate_explanations(
             why_now.append(
                 _explanation_item(
                     "news",
-                    f"消息：{_timing_evidence_text(news)}",
+                    f"訊息：{_timing_evidence_text(news)}",
                     source=str(news.get("source")).strip(),
                     quality="observed",
                 )
@@ -4290,7 +4290,7 @@ def _attach_candidate_explanations(
             why_now.append(
                 _explanation_item(
                     "quote_change_pct",
-                    f"涨跌幅：{change_pct:+.2f}%",
+                    f"漲跌幅：{change_pct:+.2f}%",
                     source="realtime_quote",
                     quality="observed",
                     value=change_pct,
@@ -4302,7 +4302,7 @@ def _attach_candidate_explanations(
             why_now.append(
                 _explanation_item(
                     "quote_amount",
-                    f"成交额：{amount:.2f}",
+                    f"成交額：{amount:.2f}",
                     source="realtime_quote",
                     quality="observed",
                     value=amount,
@@ -4316,7 +4316,7 @@ def _attach_candidate_explanations(
             why_now.append(
                 _explanation_item(
                     "llm_catalyst",
-                    f"模型催化判断：{'、'.join(catalyst_text)}",
+                    f"模型催化判斷：{'、'.join(catalyst_text)}",
                     source="llm",
                     quality="inferred",
                 )
@@ -4326,7 +4326,7 @@ def _attach_candidate_explanations(
         why_now.append(
             _explanation_item(
                 "awaiting_evidence",
-                "暂无带来源的价格、消息或事件证据",
+                "暫無帶來源的價格、訊息或事件證據",
                 source="screening",
                 quality="unknown",
             )

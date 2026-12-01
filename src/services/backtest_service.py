@@ -437,7 +437,7 @@ class BacktestService:
 
         identity = resolve_daily_stock_identity(str(code).strip())
         if identity is None:
-            raise ValueError(f"非法股票代码格式: {code}")
+            raise ValueError(f"非法股票代號格式: {code}")
         return identity.normalized_code
 
     @staticmethod
@@ -530,19 +530,19 @@ class BacktestService:
         if processed == 0:
             if has_matching_analysis:
                 diagnostics["empty_reason"] = "no_new_results"
-                message = "历史分析记录已存在，当前筛选条件下没有新的回测任务可执行。"
+                message = "歷史分析紀錄已存在，當前篩選條件下沒有新的回測任務可執行。"
             else:
                 diagnostics["empty_reason"] = "no_matching_analysis"
-                message = "未找到符合条件的历史分析记录，请检查股票代码、分析日期范围、最小天龄或是否已生成历史分析。"
+                message = "未找到符合條件的歷史分析紀錄，請檢查股票代號、分析日期範圍、最小天齡或是否已生成歷史分析。"
         elif completed == 0 and insufficient > 0 and errors == 0:
             diagnostics["empty_reason"] = "insufficient_daily_data"
-            message = "已找到历史分析记录，但可用日线行情不足，无法完成回测。"
+            message = "已找到歷史分析紀錄，但可用日線行情不足，無法完成回測。"
         elif completed == 0 and errors > 0:
             diagnostics["empty_reason"] = "evaluation_error"
-            message = "已找到历史分析记录，但回测计算失败，请查看后端日志或放宽筛选条件。"
+            message = "已找到歷史分析紀錄，但回測計算失敗，請查看後端日誌或放寬篩選條件。"
         elif saved == 0 and completed == 0:
             diagnostics["empty_reason"] = "no_new_results"
-            message = "没有写入新的回测结果；如需覆盖已有结果，请启用强制重跑。"
+            message = "沒有寫入新的回測結果；如需覆蓋已有結果，請啟用強制重跑。"
 
         if message:
             diagnostics["message"] = message

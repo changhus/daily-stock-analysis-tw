@@ -386,7 +386,7 @@ const appendDerivedEdge = (
 
     if (!previousEvent?.nodeId) {
       return nodeById.has('task_queue')
-        ? appendEdge(edges, 'task_queue', nodeId, 'control', node.status, '调用')
+        ? appendEdge(edges, 'task_queue', nodeId, 'control', node.status, '呼叫')
         : edges;
     }
 
@@ -399,10 +399,10 @@ const appendDerivedEdge = (
       currentRun,
     );
     const label = transitionKind === 'fallback'
-      ? '降级'
+      ? '降級'
       : transitionKind === 'retry'
-        ? '重试'
-        : '调用';
+        ? '重試'
+        : '呼叫';
     const message = metadataString(displayEvent.metadata, 'fallbackFrom', 'fallback_from', 'fallbackTo', 'fallback_to');
     return appendEdge(edges, previousNode.id, nodeId, transitionKind, node.status, label, message);
   }
@@ -418,7 +418,7 @@ const appendDerivedEdge = (
     const anchor = latestEventNodeId(events, nodeById, ['llm_run', 'llm_run_started'], displayEvent)
       || (nodeById.has('analysis_pipeline') ? 'analysis_pipeline' : 'task_queue');
     return nodeById.has(anchor)
-      ? appendEdge(edges, anchor, nodeId, 'data', node.status, '保存')
+      ? appendEdge(edges, anchor, nodeId, 'data', node.status, '儲存')
       : edges;
   }
 

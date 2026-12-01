@@ -135,10 +135,10 @@ export const getRecentStartDate = (days: number): string =>
 const REPORT_TYPE_LABELS: Record<UiLanguage, Record<string, string>> = {
   zh: {
     simple: '普通',
-    detailed: '标准',
+    detailed: '標準',
     full: '完整',
-    brief: '简版',
-    market_review: '大盘',
+    brief: '簡版',
+    market_review: '大盤',
   },
   en: {
     simple: 'Simple',

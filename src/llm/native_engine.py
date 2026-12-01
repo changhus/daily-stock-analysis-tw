@@ -1429,7 +1429,11 @@ def _open_stream_attempt(
     # chunks until non-whitespace preamble bytes identify JSON/HTML vs SSE (handling
     # whitespace-first JSON and split `<ht`+`ml>` tags without delaying real SSE streams).
     byte_iter: Iterator[bytes] = resp.iter_bytes()
-    if not _is_sse_content_type(content_type):
+    is_ndjson_ollama = (
+        entry.provider in {"ollama", "ollama_chat"}
+        and str(content_type or "").split(";", 1)[0].strip().lower() == "application/x-ndjson"
+    )
+    if not _is_sse_content_type(content_type) and not is_ndjson_ollama:
         buffered_chunks: List[bytes] = []
         raw_lead = bytearray()
         try:

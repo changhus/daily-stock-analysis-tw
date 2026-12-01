@@ -1243,15 +1243,15 @@ class HistoryService:
             Sentiment label
         """
         if score >= 80:
-            return "极度乐观"
+            return "極度樂觀"
         elif score >= 60:
-            return "乐观"
+            return "樂觀"
         elif score >= 40:
             return "中性"
         elif score >= 20:
-            return "悲观"
+            return "悲觀"
         else:
-            return "极度悲观"
+            return "極度悲觀"
 
     def get_markdown_report(self, record_id: str) -> Optional[str]:
         """
@@ -1427,13 +1427,13 @@ class HistoryService:
             return zh
 
         analysis_date_label = _label("Analysis Date", "分析日期", "분석일")
-        report_time_label = _label("Report Time", "报告生成时间", "생성 시각")
+        report_time_label = _label("Report Time", "報告生成時間", "생성 시각")
         reason_label = _label("Rationale", "操作理由", "판단 근거")
-        risk_warning_label = _label("Risk Warning", "风险提示", "리스크 경고")
-        technical_heading = _label("Technicals", "技术面", "기술적 분석")
-        ma_label = _label("Moving Averages", "均线", "이동평균")
+        risk_warning_label = _label("Risk Warning", "風險提示", "리스크 경고")
+        technical_heading = _label("Technicals", "技術面", "기술적 분석")
+        ma_label = _label("Moving Averages", "均線", "이동평균")
         volume_analysis_label = _label("Volume", "量能", "거래량")
-        news_heading = _label("News Flow", "消息面", "뉴스 흐름")
+        news_heading = _label("News Flow", "訊息面", "뉴스 흐름")
 
         # Escape markdown special characters in stock name
         name_escaped = self._escape_md(
@@ -1661,7 +1661,7 @@ class HistoryService:
             ])
             weight_items = signal_attribution_weight_items(signal_attr)
             if weight_items:
-                report_lines.append(f"**{labels.get('attribution_weights_label', '归因权重')}**:")
+                report_lines.append(f"**{labels.get('attribution_weights_label', '歸因權重')}**:")
                 weight_labels = {
                     "technical_indicators": ("📈", labels.get('technical_indicators_label', '技术指标')),
                     "news_sentiment": ("📰", labels.get('news_sentiment_label', '新闻舆情')),
@@ -1691,11 +1691,11 @@ class HistoryService:
                 f"### 🧩 {labels.get('strategy_synthesis_heading', '多策略综合')}",
                 "",
                 (
-                    f"- {labels.get('strategy_final_signal_label', '综合信号')}: "
+                    f"- {labels.get('strategy_final_signal_label', '綜合信號')}: "
                     f"{localize_strategy_signal(strategy_synthesis.get('final_signal', 'N/A'), report_language)} | "
-                    f"{labels.get('strategy_consensus_level_label', '共识度')}: "
+                    f"{labels.get('strategy_consensus_level_label', '共識度')}: "
                     f"{localize_consensus_level(strategy_synthesis.get('consensus_level', 'N/A'), report_language)} | "
-                    f"{labels.get('strategy_conflict_label', '冲突')}: "
+                    f"{labels.get('strategy_conflict_label', '衝突')}: "
                     f"{localize_conflict_severity(strategy_synthesis.get('conflict_severity', 'none'), report_language)} "
                     f"({strategy_synthesis.get('conflict_count', 0)}) | "
                     f"{labels.get('strategy_confidence_label', '置信度')}: {confidence_text}"
@@ -1703,9 +1703,9 @@ class HistoryService:
             ])
             summary = localize_strategy_synthesis_summary(strategy_synthesis, report_language)
             if summary:
-                report_lines.append(f"- {labels.get('strategy_summary_label', '综合说明')}: {summary}")
+                report_lines.append(f"- {labels.get('strategy_summary_label', '綜合說明')}: {summary}")
             report_lines.append(
-                f"- {labels.get('strategy_supporting_skills_label', '支持策略')}: "
+                f"- {labels.get('strategy_supporting_skills_label', '支援策略')}: "
                 f"{self._format_strategy_skill_items(strategy_synthesis.get('supporting_skills'), report_language)}"
             )
             report_lines.append(
@@ -1716,7 +1716,7 @@ class HistoryService:
             if invalid_count:
                 invalid_label_template = labels.get(
                     "strategy_invalid_opinions_label",
-                    "另有 {count} 个策略解析失败",
+                    "另有 {count} 個策略解析失敗",
                 )
                 try:
                     invalid_text = invalid_label_template.format(count=invalid_count)

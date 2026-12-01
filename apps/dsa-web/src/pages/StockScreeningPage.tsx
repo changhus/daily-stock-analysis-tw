@@ -206,10 +206,10 @@ const formatAmount = (language: UiLanguage, value: unknown) => {
     return amount.toFixed(2);
   }
   if (Math.abs(amount) >= 100_000_000) {
-    return `${(amount / 100_000_000).toFixed(2)} 亿`;
+    return `${(amount / 100_000_000).toFixed(2)} 億`;
   }
   if (Math.abs(amount) >= 10_000) {
-    return `${(amount / 10_000).toFixed(2)} 万`;
+    return `${(amount / 10_000).toFixed(2)} 萬`;
   }
   return amount.toFixed(2);
 };

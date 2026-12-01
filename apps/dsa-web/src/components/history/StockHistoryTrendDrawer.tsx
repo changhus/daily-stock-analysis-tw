@@ -291,30 +291,30 @@ export const StockHistoryTrendDrawer: React.FC<StockHistoryTrendDrawerProps> = (
               </div>
             </div>
 
-            <div className="mt-4 overflow-hidden rounded-xl border border-border/60 bg-card/30">
-              <table className="w-full table-fixed text-left text-sm">
+            <div className="mt-4 overflow-x-auto rounded-xl border border-border/60 bg-card/30">
+              <table className="w-full min-w-[820px] table-fixed text-left text-sm">
                 <colgroup>
-                  <col className="w-[15%]" />
-                  <col className="w-[11%]" />
+                  <col className="w-[16%]" />
+                  <col className="w-[10%]" />
                   <col className="w-[7%]" />
                   <col className="w-[9%]" />
                   <col className="w-[9%]" />
-                  <col className="w-[7%]" />
-                  <col className="w-[9%]" />
-                  <col className="w-[22%]" />
                   <col className="w-[11%]" />
+                  <col className="w-[10%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[10%]" />
                 </colgroup>
                 <thead className="border-b border-border/60 bg-background/35 text-xs text-secondary-text">
                   <tr>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">{t('stockTrend.time')}</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">{t('stockTrend.result')}</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">{t('stockTrend.score')}</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">{t('stockTrend.stockPrice')}</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">{t('stockTrend.changePct')}</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">{t('stockTrend.volumeRatio')}</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">{t('stockTrend.turnoverRate')}</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">{t('stockTrend.model')}</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">{t('stockTrend.table.action')}</th>
+                    <th className="whitespace-nowrap px-3 py-3 font-medium">{t('stockTrend.time')}</th>
+                    <th className="whitespace-nowrap px-3 py-3 font-medium">{t('stockTrend.result')}</th>
+                    <th className="whitespace-nowrap px-3 py-3 font-medium">{t('stockTrend.score')}</th>
+                    <th className="whitespace-nowrap px-3 py-3 font-medium">{t('stockTrend.stockPrice')}</th>
+                    <th className="whitespace-nowrap px-3 py-3 font-medium">{t('stockTrend.changePct')}</th>
+                    <th className="whitespace-nowrap px-3 py-3 font-medium">{t('stockTrend.volumeRatio')}</th>
+                    <th className="whitespace-nowrap px-3 py-3 font-medium">{t('stockTrend.turnoverRate')}</th>
+                    <th className="whitespace-nowrap px-3 py-3 font-medium">{t('stockTrend.model')}</th>
+                    <th className="whitespace-nowrap px-3 py-3 font-medium">{t('stockTrend.table.action')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/55">

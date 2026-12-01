@@ -28,28 +28,28 @@ const TEXT: Record<UiLanguage, {
   statusLabels: Record<string, string>;
 }> = {
   zh: {
-    title: '触发历史',
-    subtitle: '评估记录',
-    loading: '正在加载触发历史',
-    emptyTitle: '暂无触发历史',
-    emptyDescription: '后台评估会记录 triggered、skipped、degraded 和 failed 状态；正常未触发不会写入历史。',
-    qualityPrefix: '质量：',
+    title: '觸發歷史',
+    subtitle: '評估紀錄',
+    loading: '正在載入觸發歷史',
+    emptyTitle: '暫無觸發歷史',
+    emptyDescription: '背景評估會紀錄 triggered、skipped、degraded 與 failed 狀態；正常未觸發不會寫入歷史。',
+    qualityPrefix: '品質：',
     limitationSeparator: '；',
     headers: {
-      status: '状态',
-      phaseQuality: '阶段 / 质量',
-      target: '目标',
-      observed: '观察值',
-      threshold: '阈值',
-      dataSource: '数据源',
-      dataTime: '数据时间',
+      status: '狀態',
+      phaseQuality: '階段 / 品質',
+      target: '目標',
+      observed: '觀察值',
+      threshold: '閾值',
+      dataSource: '資料來源',
+      dataTime: '資料時間',
       reason: '原因',
     },
     statusLabels: {
-      triggered: '已触发',
-      skipped: '已跳过',
-      degraded: '降级',
-      failed: '失败',
+      triggered: '已觸發',
+      skipped: '已略過',
+      degraded: '降級',
+      failed: '失敗',
     },
   },
   en: {
@@ -103,7 +103,7 @@ function renderPhaseQuality(trigger: AlertTriggerItem, language: UiLanguage): Re
     <div className="space-y-1">
       {phase ? (
         <Badge variant="default">
-          {phase.replace(/^市场阶段[:：]\s*/, '').replace(/^Market phase:\s*/i, '')}
+          {phase.replace(/^(?:市场阶段|市場階段)[:：]\s*/, '').replace(/^Market phase:\s*/i, '')}
         </Badge>
       ) : null}
       {quality ? <div className="text-xs text-secondary-text">{text.qualityPrefix}{quality}</div> : null}

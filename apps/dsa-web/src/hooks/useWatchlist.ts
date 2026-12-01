@@ -87,16 +87,16 @@ export function useWatchlist(getCodeKey: (code: string) => string = toAssetAware
     if (!actionNotice) return null;
     const isEn = activeLanguage === 'en';
     if (actionNotice.kind === 'failed') {
-      return isEn ? 'Action failed' : '操作失败';
+      return isEn ? 'Action failed' : '操作失敗';
     }
     if (actionNotice.kind === 'added') {
       return isEn
         ? `Added ${actionNotice.stockCode} to watchlist`
-        : `已加入自选 ${actionNotice.stockCode}`;
+        : `已加入自選 ${actionNotice.stockCode}`;
     }
     return isEn
       ? `Removed ${actionNotice.stockCode} from watchlist`
-      : `已从自选移除 ${actionNotice.stockCode}`;
+      : `已從自選移除 ${actionNotice.stockCode}`;
   }, [actionNotice, activeLanguage]);
 
   const isInWatchlist = useCallback(

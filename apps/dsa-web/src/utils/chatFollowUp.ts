@@ -115,7 +115,7 @@ export function buildFollowUpPrompt(
   const displayName = stockName ? `${stockName}(${stockCode})` : stockCode;
   return resolveActiveUiLanguage(language) === 'en'
     ? `Please analyze ${displayName} in depth`
-    : `请深入分析 ${displayName}`;
+    : `請深入分析 ${displayName}`;
 }
 
 function reportIdentityKey(code: string, index: ReadonlyArray<RegisteredIndexIdentity>, type?: 'stock' | 'index'): string | null {

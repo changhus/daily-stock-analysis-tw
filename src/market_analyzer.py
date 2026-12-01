@@ -52,11 +52,11 @@ _ENGLISH_SECTION_PATTERNS = {
 }
 
 _CHINESE_SECTION_PATTERNS = {
-    "market_summary": r"###\s*一、(?:盘面总览|市场总结)",
-    "index_commentary": r"###\s*二、(?:指数结构|指数点评|主要指数)",
-    "sector_highlights": r"###\s*三、(?:板块主线|热点解读|板块表现)",
-    "funds_sentiment": r"###\s*四、(?:资金与情绪|资金动向)",
-    "news_catalysts": r"###\s*五、(?:消息催化|后市展望)",
+    "market_summary": r"###\s*一、(?:盘面总览|盤面總覽|市场总结|市場總結)",
+    "index_commentary": r"###\s*二、(?:指数结构|指數結構|指数点评|指數點評|主要指数|主要指數)",
+    "sector_highlights": r"###\s*三、(?:板块主线|板塊主線|族群主線|热点解读|熱點解讀|板块表现|板塊表現)",
+    "funds_sentiment": r"###\s*四、(?:资金与情绪|資金與情緒|资金动向|資金動向|籌碼與情緒)",
+    "news_catalysts": r"###\s*五、(?:消息催化|后市展望|後市展望)",
 }
 
 # ---------------------------------------------------------------------------
@@ -222,6 +222,8 @@ class MarketOverview:
     bottom_sectors: List[Dict] = field(default_factory=list)  # 跌幅前5板块
     top_concepts: List[Dict] = field(default_factory=list)    # 涨幅前5概念
     bottom_concepts: List[Dict] = field(default_factory=list) # 跌幅前5概念
+    # Optional TWSE official market stats (turnover, breadth, 3-major institutional totals)
+    tw_market_stats: Optional[Dict[str, Any]] = None
 
 
 @dataclass
@@ -404,10 +406,15 @@ class MarketAnalyzer:
         )
 
     def _get_review_language(self) -> str:
-        # Structural/template language. Korean reuses the English scaffolding;
-        # the Korean output directive is applied in the prompt builder.
+        # Structural/template language. Korean reuses the English scaffolding,
+        # Traditional Chinese (zh-tw) reuses the Chinese scaffolding, and the
+        # output-language directive is applied in the prompt builder.
         language = self._get_output_language()
-        return "en" if language == "ko" else language
+        if language == "ko":
+            return "en"
+        if language == "zh-tw":
+            return "zh"
+        return language
 
     def _get_template_review_language(self) -> str:
         return self._get_review_language()
@@ -479,6 +486,8 @@ class MarketAnalyzer:
         if self.region == "au":
             return f"## {date} 澳股 ASX 大盘复盘"
         if self.region == "tw":
+            if self._get_output_language() == "zh-tw":
+                return f"## {date} 台股大盤復盤"
             return f"## {date} 台股大盘复盘"
         return f"## {date} 大盘复盘"
 
@@ -722,6 +731,11 @@ Focus on index trend, liquidity, and sector rotation to shape the next-session t
         # 2. 获取涨跌统计（A 股有，美股无等效数据）
         if self.profile.has_market_stats:
             self._get_market_statistics(overview)
+        elif (
+            self.region == "tw"
+            and getattr(getattr(self, "config", None), "default_market", "cn") == "tw"
+        ):
+            self._get_tw_market_statistics(overview)
 
         # 3. 获取板块涨跌榜（A 股有，美股暂无）
         if self.profile.has_sector_rankings:
@@ -775,6 +789,121 @@ Focus on index trend, liquidity, and sector rotation to shape the next-session t
             logger.error("[Market] %s action=get_main_indices status=failed error=%s", self._log_context(), e)
 
         return indices
+
+    def _get_tw_market_statistics(self, overview: MarketOverview) -> None:
+        """Fetch optional TWSE daily turnover, breadth, and 3-major institutional totals (fail-open)."""
+        try:
+            from data_provider.tw_market_stats_fetcher import TwMarketStatsFetcher
+
+            fetcher = getattr(self, "_tw_market_stats_fetcher", None)
+            if fetcher is None:
+                fetcher = TwMarketStatsFetcher()
+                self._tw_market_stats_fetcher = fetcher
+            stats = fetcher.get_market_stats()
+            if stats:
+                overview.tw_market_stats = stats
+                logger.info(
+                    "[Market] %s action=get_tw_market_stats status=ok turnover_100m=%s inst_total_100m=%s",
+                    self._log_context(),
+                    stats.get("turnover_twd_100m"),
+                    stats.get("total_inst_net_twd_100m"),
+                )
+        except Exception as exc:  # noqa: BLE001 - fail-open
+            logger.info("[Market] %s action=get_tw_market_stats status=failed err=%s", self._log_context(), exc)
+
+    def _format_tw_market_stats_markdown(self, overview: MarketOverview, *, for_prompt: bool = False) -> str:
+        """Format optional TWSE market stats (turnover, breadth, 3-major institutional totals)."""
+        stats = getattr(overview, "tw_market_stats", None)
+        if not isinstance(stats, dict) or not stats:
+            return ""
+
+        out_lang = self._get_output_language()
+        is_en = self._get_review_language() == "en"
+        is_tw = out_lang == "zh-tw"
+
+        rows: List[str] = []
+        turnover = stats.get("turnover_twd_100m")
+        up = stats.get("up_count")
+        down = stats.get("down_count")
+        flat = stats.get("flat_count")
+        limit_up = stats.get("limit_up_count")
+        limit_down = stats.get("limit_down_count")
+        foreign = stats.get("foreign_net_twd_100m")
+        trust = stats.get("trust_net_twd_100m")
+        dealer = stats.get("dealer_net_twd_100m")
+        total_inst = stats.get("total_inst_net_twd_100m")
+
+        if is_en:
+            if turnover is not None:
+                rows.append(f"- **TWSE Turnover**: TWD {turnover:,.2f} (100M)")
+            if up is not None and down is not None:
+                rows.append(
+                    f"- **TWSE Listed Breadth**: Advancers {up} (Limit-up {limit_up or 0}) / "
+                    f"Decliners {down} (Limit-down {limit_down or 0}) / Flat {flat or 0}"
+                )
+            if total_inst is not None:
+                rows.append(
+                    f"- **TWSE 3-Major Institutional Flows (TWD 100M)**: Total {total_inst:+.2f} "
+                    f"(Foreign {foreign:+.2f}, Inv. Trust {trust:+.2f}, Dealer {dealer:+.2f})"
+                    if all(v is not None for v in (foreign, trust, dealer))
+                    else f"- **TWSE 3-Major Institutional Flows (TWD 100M)**: Total {total_inst:+.2f}"
+                )
+            if not rows:
+                return ""
+            header = "## Taiwan Official Market Stats (TWSE)" if for_prompt else ""
+            return (header + "\n" if header else "") + "\n".join(rows)
+
+        if is_tw:
+            if for_prompt:
+                if turnover is not None:
+                    rows.append(f"- 集中市場（上市）成交金額：新台幣 {turnover:,.2f} 億元")
+                if up is not None and down is not None:
+                    rows.append(
+                        f"- 上市漲跌家數：上漲 {up} 家（漲停 {limit_up or 0}）｜"
+                        f"下跌 {down} 家（跌停 {limit_down or 0}）｜平盤 {flat or 0} 家"
+                    )
+                if total_inst is not None:
+                    detail = (
+                        f"（外資 {foreign:+.2f} 億、投信 {trust:+.2f} 億、自營商 {dealer:+.2f} 億）"
+                        if all(v is not None for v in (foreign, trust, dealer))
+                        else ""
+                    )
+                    rows.append(f"- 三大法人買賣超合計：新台幣 {total_inst:+.2f} 億元{detail}")
+                return ("## 台股集中市場官方統計（TWSE）\n" + "\n".join(rows)) if rows else ""
+
+            table = ["| 指標（TWSE 上市） | 數值 | 備註 |", "|------|------|------|"]
+            if turnover is not None:
+                table.append(f"| 集中市場成交金額 | 新台幣 {turnover:,.2f} 億元 | 官方盤後統計 |")
+            if up is not None and down is not None:
+                table.append(
+                    f"| 上漲 / 下跌 / 平盤 | {up} / {down} / {flat or 0} 家 | 漲停 {limit_up or 0} 家、跌停 {limit_down or 0} 家 |"
+                )
+            if total_inst is not None:
+                detail = (
+                    f"外資 {foreign:+.2f} / 投信 {trust:+.2f} / 自營商 {dealer:+.2f} 億"
+                    if all(v is not None for v in (foreign, trust, dealer))
+                    else "TWSE BFI82U"
+                )
+                table.append(f"| 三大法人買賣超 | {total_inst:+.2f} 億元 | {detail} |")
+            return "\n".join(table) if len(table) > 2 else ""
+
+        if turnover is not None:
+            rows.append(f"- 台股上市成交额：新台币 {turnover:,.2f} 亿元")
+        if up is not None and down is not None:
+            rows.append(
+                f"- 台股上市涨跌家数：上涨 {up} 家（涨停 {limit_up or 0}）| 下跌 {down} 家（跌停 {limit_down or 0}）| 平盘 {flat or 0} 家"
+            )
+        if total_inst is not None:
+            detail = (
+                f"（外资 {foreign:+.2f} 亿、投信 {trust:+.2f} 亿、自营商 {dealer:+.2f} 亿）"
+                if all(v is not None for v in (foreign, trust, dealer))
+                else ""
+            )
+            rows.append(f"- 三大法人买卖超合计：新台币 {total_inst:+.2f} 亿元{detail}")
+        if not rows:
+            return ""
+        header = "## 台股官方市场统计（TWSE）\n" if for_prompt else ""
+        return header + "\n".join(rows)
 
     def _get_market_statistics(self, overview: MarketOverview):
         """获取市场涨跌统计"""
@@ -1120,14 +1249,24 @@ Focus on index trend, liquidity, and sector rotation to shape the next-session t
             return []
         available = {index.code for index in overview.indices}
         missing = [code for code in ("TWII", "TWOII") if code not in available]
-        suffix = {"zh": "行情缺失", "en": "data unavailable", "ko": "데이터 없음"}[self._get_output_language()]
+        suffix = {
+            "zh": "行情缺失",
+            "zh-tw": "行情缺失",
+            "en": "data unavailable",
+            "ko": "데이터 없음",
+        }.get(self._get_output_language(), "行情缺失")
         return [f"- {code}: {suffix}" for code in missing]
 
     def _with_tw_index_coverage(self, report: str, overview: MarketOverview) -> str:
         lines = self._tw_index_coverage_lines(overview)
         if not lines:
             return report
-        title = {"zh": "数据边界", "en": "Data Limits", "ko": "데이터 한계"}[self._get_output_language()]
+        title = {
+            "zh": "数据边界",
+            "zh-tw": "資料邊界",
+            "en": "Data Limits",
+            "ko": "데이터 한계",
+        }.get(self._get_output_language(), "数据边界")
         return f"{report.rstrip()}\n\n### {title}\n" + "\n".join(lines) + "\n"
 
     def _get_analyzer_generation_backend_config_error(self) -> Optional[GenerationError]:
@@ -1869,6 +2008,8 @@ Focus on index trend, liquidity, and sector rotation to shape the next-session t
 
     def _build_stats_block(self, overview: MarketOverview) -> str:
         """Build market statistics block."""
+        if self.region == "tw" and getattr(overview, "tw_market_stats", None):
+            return self._format_tw_market_stats_markdown(overview, for_prompt=False)
         has_stats = overview.up_count or overview.down_count or overview.total_amount
         has_market_signal = bool(self._supports_market_light() and (overview.indices or has_stats))
         if not has_stats and not has_market_signal:
@@ -2400,6 +2541,8 @@ Concept lagging: {bottom_concepts_text if bottom_concepts_text else "N/A"}"""
 - 上涨: {overview.up_count} 家 | 下跌: {overview.down_count} 家 | 平盘: {overview.flat_count} 家
 - 涨停: {overview.limit_up_count} 家 | 跌停: {overview.limit_down_count} 家
 - 两市成交额: {overview.total_amount:.0f} 亿元"""
+            elif self.region == "tw" and getattr(overview, "tw_market_stats", None):
+                stats_block = self._format_tw_market_stats_markdown(overview, for_prompt=True)
 
             if self.profile.has_sector_rankings:
                 sector_block = f"""## 板块表现
@@ -2409,7 +2552,7 @@ Concept lagging: {bottom_concepts_text if bottom_concepts_text else "N/A"}"""
 概念领跌: {bottom_concepts_text if bottom_concepts_text else "暂无数据"}"""
 
             data_limit_lines = self._tw_index_coverage_lines(overview)
-            if not self.profile.has_market_stats:
+            if not self.profile.has_market_stats and not (self.region == "tw" and getattr(overview, "tw_market_stats", None)):
                 data_limit_lines.append("- 该市场暂无涨跌家数、涨跌停、成交额汇总、参与度或资金流信号。")
             if not self.profile.has_sector_rankings:
                 data_limit_lines.append("- 该市场暂无行业板块/概念题材涨跌榜。")
@@ -2523,7 +2666,15 @@ Concept lagging: {bottom_concepts_text if bottom_concepts_text else "N/A"}"""
 Output the report content directly, no extra commentary.
 """
 
-        # A 股场景使用中文提示语
+        zh_tw_directive = ""
+        if self._get_output_language() == "zh-tw":
+            zh_report_title = f"{overview.date} 台股大盤復盤" if self.region == "tw" else zh_report_title
+            zh_tw_directive = (
+                "\n- 【最高優先級語言規範】全文（包含標題、內文、觀察點與 JSON 附錄的文字值）一律使用**臺灣標準繁體中文**與台灣金融慣用語"
+                "（例如：加權指數、櫃買指數、新台幣、億元、外資／投信／自營商、買超／賣超、上漲／下跌、漲停／跌停、權值股），嚴禁出現簡體字。"
+            )
+
+        # A 股 / 台灣場景使用中文提示語
         return f"""你是一位专业的{self._get_market_scope_name('zh')}分析师，请根据以下数据生成一份结构化的{self._get_market_scope_name('zh')}大盘复盘报告。
 
 【重要】输出要求：
@@ -2531,7 +2682,7 @@ Output the report content directly, no extra commentary.
 - 正文禁止输出 JSON、禁止输出代码块；唯一例外是报告末尾按要求输出的【结构化数据附录】JSON 代码块
 - emoji 仅在标题处少量使用（每个标题最多1个）
 - {workflow_hint}
-- 不要重复列出已由系统注入的表格数据；正文负责解释表格背后的含义
+- 不要重复列出已由系统注入的表格数据；正文负责解释表格背后的含义{zh_tw_directive}
 {data_boundary_requirement}
 
 ---

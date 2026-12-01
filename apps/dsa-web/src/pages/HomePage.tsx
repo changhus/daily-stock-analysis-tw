@@ -291,10 +291,10 @@ const HomePage: React.FC = () => {
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [samplePreviewOpen, setSamplePreviewOpen] = useState(false);
-  // issue #1661（OR-COR-278fd558）：手机上点行会关闭并卸载历史抽屉，日期必须
-  // 寄存在本组件（不随抽屉卸载），重开抽屉才能回到所选日期。
+  // issue #1661（OR-COR-278fd558）：手機上點行會關閉並卸載歷史抽屜，日期必須
+  // 寄存在本元件（不隨抽屜卸載），重開抽屜才能回到所選日期。
   const [dailyHistoryDate, setDailyHistoryDate] = useState(() => getTodayInShanghai());
-  // 同理：各日期的滚动位置也寄存在这里，重开抽屉才能回到原位置（而非顶部）。
+  // 同理：各日期的捲動位置也寄存在這裡，重開抽屜才能回到原位置（而非頂部）。
   const dailyHistoryScrollMemory = useRef<Record<string, number>>({});
   const [isSubmittingMarketReview, setIsSubmittingMarketReview] = useState(false);
   const [marketReviewNotice, setMarketReviewNotice] = useState<MarketReviewNotice>(null);
@@ -837,8 +837,8 @@ const HomePage: React.FC = () => {
     setWatchlistHistoryRetryVersion((version) => version + 1);
   }, [refreshStockBar, refreshWatchlist]);
 
-  // issue #1661（维护者 spec 2）：按日回看为只读视图，「删除该股票全部历史」
-  // 的批量删除入口不再挂在历史区列表上（后端 deleteByCode API 保持向后兼容）。
+  // issue #1661（維護者 spec 2）：按日回看為唯讀視圖，「刪除該股票全部歷史」
+  // 的批量刪除入口不再掛在歷史區清單上（後端 deleteByCode API 保持向後相容）。
 
   const handleSubmitAnalysis = useCallback(
     (
@@ -1394,8 +1394,8 @@ const HomePage: React.FC = () => {
     watchlistState.watchlistCodes,
   ]);
 
-  // issue #1661（OR-COM-91cc3feb）：旧个股栏把最近一份大盘复盘注入历史区
-  // （MARKET 行），按日列表替换后由日期回看面板固定入口承接，入口不丢。
+  // issue #1661（OR-COM-91cc3feb）：舊個股欄把最近一份大盤復盤注入歷史區
+  // （MARKET 行），按日清單替換後由日期回看面板固定入口承接，入口不丟。
   const marketReviewEntry = useMemo(() => {
     const latestMarketReview = marketReviewHistoryItems[0];
     if (!latestMarketReview) {
@@ -1408,10 +1408,10 @@ const HomePage: React.FC = () => {
     };
   }, [marketReviewHistoryItems, t]);
 
-  // 合并保留（main #2578 × issue #1661）：#2578 的「快捷试用」以旧历史区为空为显示
-  // 条件（原判据 mergedStockBarItems.length === 0）。本分支已用按日回看替换该栏、
-  // mergedStockBarItems 不复存在，这里用同一判据的等价表达：非大盘个股栏为空，
-  // 且没有可进入的大盘复盘。显示条件本身不变。
+  // 合併保留（main #2578 × issue #1661）：#2578 的「快捷試用」以舊歷史區為空為顯示
+  // 條件（原判據 mergedStockBarItems.length === 0）。本分支已用按日回看替換該欄、
+  // mergedStockBarItems 不復存在，這裡用同一判據的等價表達：非大盤個股欄為空，
+  // 且沒有可進入的大盤復盤。顯示條件本身不變。
   const hasLegacyHistoryEntries = useMemo(
     () => marketReviewEntry !== null || stockBarItems.some((item) => item.stockCode !== 'MARKET'),
     [marketReviewEntry, stockBarItems],
@@ -1895,10 +1895,10 @@ const HomePage: React.FC = () => {
                           {t('home.quickTryLabel')}
                         </span>
                         {[
-                          { code: '600519', label: t('home.quickTryMoutai') },
-                          { code: 'hk00700', label: t('home.quickTryTencent') },
-                          { code: 'AAPL', label: t('home.quickTryApple') },
-                          { code: '2330.TW', label: t('home.quickTryTsmc') },
+                          { code: '2330.TW', label: '台積電' },
+                          { code: '2317.TW', label: '鴻海' },
+                          { code: '2454.TW', label: '聯發科' },
+                          { code: '0050.TW', label: '元大臺灣50' },
                         ].map((chip) => (
                           <button
                             key={chip.code}

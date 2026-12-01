@@ -187,15 +187,15 @@ function extractConfigValidationIssues(data: unknown, language: UiLanguage): str
     const key = pickString(issue.key);
     let message = pickString(issue.message);
     if (issue.code === 'missing_api_key') {
-      message = isEnglish ? 'Please enter an API Key for this channel.' : '请填写此渠道的 API Key。';
+      message = isEnglish ? 'Please enter an API Key for this channel.' : '請填寫此管道的 API Key。';
     }
     if (issue.code === 'missing_models') {
-      message = isEnglish ? 'Please enter available models for your account.' : '请填写账号可用的模型。';
+      message = isEnglish ? 'Please enter available models for your account.' : '請填寫帳號可用的模型。';
     }
     if (issue.code === 'unknown_model') {
       message = isEnglish
         ? 'Please choose a model from an enabled channel or clear the invalid selection.'
-        : '请选择当前启用渠道中的模型，或清空无效的模型选项。';
+        : '請選擇當前啟用管道中的模型，或清空無效的模型選項。';
     }
     return message ? [key, message].filter(Boolean).join(separator) : null;
   }).filter((message): message is string => Boolean(message));
@@ -358,7 +358,7 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
   const code = getErrorCode(error);
   const defaultFallbackMessage = isEnglish
     ? 'Request did not complete. Please try again later.'
-    : '请求未成功完成，请稍后重试。';
+    : '請求未成功完成，請稍後重試。';
   const rawMessage = pickString(payloadText, response?.statusText, errorMessage, causeMessage, code)
     ?? defaultFallbackMessage;
   const matchText = buildMatchText([rawMessage, errorMessage, causeMessage, code, errorCode, response?.statusText]);
@@ -366,10 +366,10 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
   if (errorCode === 'validation_failed') {
     const issues = extractConfigValidationIssues(response?.data, activeLanguage);
     const message = issues
-      ? (isEnglish ? `Please fix the following configuration issues and try again:\n${issues}` : `请修正以下配置后重试：\n${issues}`)
-      : (isEnglish ? 'Please check your channel API Key, models, and runtime parameters, then try again.' : '请检查渠道的 API Key、模型和运行参数后重试。');
+      ? (isEnglish ? `Please fix the following configuration issues and try again:\n${issues}` : `請修正以下配置後重試：\n${issues}`)
+      : (isEnglish ? 'Please check your channel API Key, models, and runtime parameters, then try again.' : '請檢查管道的 API Key、模型和運行參數後重試。');
     return createParsedApiError({
-      title: isEnglish ? 'Configuration Needs Attention' : '配置需要调整',
+      title: isEnglish ? 'Configuration Needs Attention' : '配置需要調整',
       message,
       rawMessage: message,
       status,
@@ -380,7 +380,7 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
 
   if (errorCode === 'backend_removed') {
     return createParsedApiError({
-      title: isEnglish ? 'Ask AI Backend Removed' : '问股后端已移除',
+      title: isEnglish ? 'Ask AI Backend Removed' : '問股後端已移除',
       message: rawMessage,
       rawMessage,
       status,
@@ -391,10 +391,10 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
 
   if (errorCode === 'session_state_conflict' || code === 'session_state_conflict') {
     return createParsedApiError({
-      title: isEnglish ? 'Session Updated' : '会话已更新',
+      title: isEnglish ? 'Session Updated' : '會話已更新',
       message: isEnglish
         ? 'Please refresh the session and try again. Your current message was not accepted; keep your question and selections.'
-        : '请刷新会话后重试。当前输入尚未被接受，请保留问题与选择。',
+        : '請重新整理會話後重試。當前輸入尚未被接受，請保留問題與選擇。',
       rawMessage,
       status,
       code: 'session_state_conflict',
@@ -404,10 +404,10 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
 
   if (includesAny(matchText, ['agent mode is not enabled', 'agent_mode'])) {
     return createParsedApiError({
-      title: isEnglish ? 'Agent Mode Disabled' : 'Agent 模式未开启',
+      title: isEnglish ? 'Agent Mode Disabled' : 'Agent 模式未開啟',
       message: isEnglish
         ? 'This feature requires Agent mode. Please enable it and try again.'
-        : '当前功能依赖 Agent 模式，请先开启后再重试。',
+        : '當前功能依賴 Agent 模式，請先開啟後再重試。',
       rawMessage,
       status,
       category: 'agent_disabled',
@@ -415,13 +415,13 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
   }
 
   const hasStockCodeField = includesAny(matchText, ['stock_code', 'stock_codes']);
-  const hasMissingParamText = includesAny(matchText, ['必须提供 stock_code 或 stock_codes', 'missing', 'required']);
+  const hasMissingParamText = includesAny(matchText, ['必須提供 stock_code 或 stock_codes', 'missing', 'required']);
   if (hasStockCodeField && hasMissingParamText) {
     return createParsedApiError({
-      title: isEnglish ? 'Missing Required Parameters' : '请求缺少必要参数',
+      title: isEnglish ? 'Missing Required Parameters' : '請求缺少必要參數',
       message: isEnglish
         ? 'Please enter a stock code or required inputs and try again.'
-        : '请先补充股票代码或必要输入后再试。',
+        : '請先補充股票代號或必要輸入後再試。',
       rawMessage,
       status,
       category: 'missing_params',
@@ -430,10 +430,10 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
 
   if (errorCode === 'portfolio_oversell' || includesAny(matchText, ['oversell detected'])) {
     return createParsedApiError({
-      title: isEnglish ? 'Sell Quantity Exceeds Holdings' : '卖出数量超过可用持仓',
+      title: isEnglish ? 'Sell Quantity Exceeds Holdings' : '賣出數量超過可用持股',
       message: isEnglish
         ? 'Sell quantity exceeds available holdings. Please delete or correct the corresponding sell entry and try again.'
-        : '卖出数量超过当前可用持仓，请删除或修正对应卖出流水后重试。',
+        : '賣出數量超過當前可用持股，請刪除或修正對應賣出流水後重試。',
       rawMessage,
       status,
       category: 'portfolio_oversell',
@@ -442,22 +442,22 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
 
   if (errorCode === 'portfolio_busy' || includesAny(matchText, ['portfolio ledger is busy'])) {
     return createParsedApiError({
-      title: isEnglish ? 'Portfolio Ledger Busy' : '持仓账本正忙',
+      title: isEnglish ? 'Portfolio Ledger Busy' : '持股賬本正忙',
       message: isEnglish
         ? 'Another portfolio update is currently in progress. Please try again shortly.'
-        : '持仓账本正在处理另一笔变更，请稍后重试。',
+        : '持股賬本正在處理另一筆變更，請稍後重試。',
       rawMessage,
       status,
       category: 'portfolio_busy',
     });
   }
 
-  if (errorCode === 'screening_unavailable' || includesAny(matchText, ['内建选股引擎初始化失败', '选股功能初始化失败'])) {
+  if (errorCode === 'screening_unavailable' || includesAny(matchText, ['內建選股引擎初始化失敗', '選股功能初始化失敗'])) {
     return createParsedApiError({
-      title: isEnglish ? 'Stock Screening Unavailable' : '选股功能未就绪',
+      title: isEnglish ? 'Stock Screening Unavailable' : '選股功能未就緒',
       message: isEnglish
         ? 'Stock screening is not ready. Please check strategy configuration, data dependencies, and server logs.'
-        : '选股功能暂不可用，请检查策略配置、数据依赖和服务日志。',
+        : '選股功能暫不可用，請檢查策略配置、資料依賴和服務日誌。',
       rawMessage,
       status,
       category: 'http_error',
@@ -467,10 +467,10 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
 
   if (errorCode === 'screening_screen_task_not_found') {
     return createParsedApiError({
-      title: isEnglish ? 'Screening Task Not Recoverable' : '选股任务不可恢复',
+      title: isEnglish ? 'Screening Task Not Recoverable' : '選股任務不可恢復',
       message: isEnglish
         ? 'The server could not find this screening task (it may have restarted or expired). Please run a new screen.'
-        : '服务端没有找到这次选股任务，可能后端已重启或任务记录已清理，请重新运行选股。',
+        : '服務端沒有找到這次選股任務，可能後端已重啟或任務紀錄已清理，請重新運行選股。',
       rawMessage,
       status,
       category: 'http_error',
@@ -480,10 +480,10 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
 
   if (errorCode === 'screening_screen_failed') {
     return createParsedApiError({
-      title: isEnglish ? 'Stock Screening Failed' : '选股失败',
+      title: isEnglish ? 'Stock Screening Failed' : '選股失敗',
       message: isEnglish
         ? 'Failed to reach quote, snapshot, or model services during screening. Please retry or check network/proxy settings.'
-        : '选股访问行情、快照或模型服务失败，请稍后重试，或检查网络与代理设置。',
+        : '選股訪問行情、快照或模型服務失敗，請稍後重試，或檢查網路與代理設定。',
       rawMessage,
       status,
       category: 'upstream_network',
@@ -501,10 +501,10 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
   ]);
   if (noConfiguredLlm) {
     return createParsedApiError({
-      title: isEnglish ? 'No Usable LLM Configured' : '系统没有配置可用的 LLM 模型',
+      title: isEnglish ? 'No Usable LLM Configured' : '系統沒有配置可用的 LLM 模型',
       message: isEnglish
         ? 'Please configure a primary model, enabled channel, or API Key in Settings before retrying.'
-        : '请先在系统设置中配置主模型、可用渠道或相关 API Key 后再重试。',
+        : '請先在系統設定中配置主模型、可用管道或相關 API Key 後再重試。',
       rawMessage,
       status,
       category: 'llm_not_configured',
@@ -519,10 +519,10 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
     'reasoning',
   ])) {
     return createParsedApiError({
-      title: isEnglish ? 'Model Does Not Support Tool Calling' : '当前模型不兼容工具调用',
+      title: isEnglish ? 'Model Does Not Support Tool Calling' : '當前模型不相容工具呼叫',
       message: isEnglish
         ? 'This model is not suitable for Agent / tool-calling workflows. Please switch to a tool-capable model and retry.'
-        : '当前模型不适合 Agent / 工具调用场景，请更换支持工具调用的模型后重试。',
+        : '當前模型不適合 Agent / 工具呼叫場景，請更換支援工具呼叫的模型後重試。',
       rawMessage,
       status,
       category: 'model_tool_incompatible',
@@ -537,10 +537,10 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
     'invalid function call',
   ])) {
     return createParsedApiError({
-      title: isEnglish ? 'Incomplete Upstream Tool Call' : '上游模型返回的数据结构不完整',
+      title: isEnglish ? 'Incomplete Upstream Tool Call' : '上游模型返回的資料結構不完整',
       message: isEnglish
         ? 'The upstream model returned an invalid tool-call structure. Try another model or disable reasoning mode and retry.'
-        : '上游模型返回的工具调用结构不符合要求，请更换模型或关闭相关推理模式后重试。',
+        : '上游模型返回的工具呼叫結構不符合要求，請更換模型或關閉相關推理模式後重試。',
       rawMessage,
       status,
       category: 'invalid_tool_call',
@@ -549,10 +549,10 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
 
   if (includesAny(matchText, ['timeout', 'timed out', 'read timeout', 'connect timeout']) || code === 'ECONNABORTED') {
     return createParsedApiError({
-      title: isEnglish ? 'Upstream Request Timed Out' : '连接上游服务超时',
+      title: isEnglish ? 'Upstream Request Timed Out' : '連線上游服務逾時',
       message: isEnglish
         ? 'The server timed out waiting for an external dependency. Please retry or check network/proxy settings.'
-        : '服务端访问外部依赖时超时，请稍后重试，或检查当前网络与代理设置。',
+        : '服務端訪問外部依賴時逾時，請稍後重試，或檢查當前網路與代理設定。',
       rawMessage,
       status,
       category: 'upstream_timeout',
@@ -574,10 +574,10 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
     ])
   ) {
     return createParsedApiError({
-      title: isEnglish ? 'Server Cannot Reach External Services' : '服务端无法访问外部依赖',
+      title: isEnglish ? 'Server Cannot Reach External Services' : '服務端無法訪問外部依賴',
       message: isEnglish
         ? 'The browser reached the local server, but the server failed to contact external model or data APIs. Check proxy, DNS, or outbound network settings.'
-        : '页面已连接到本地服务，但本地服务访问外部模型或数据接口失败，请检查代理、DNS 或出网配置。',
+        : '頁面已連線到本地服務，但本地服務訪問外部模型或資料介面失敗，請檢查代理、DNS 或出網配置。',
       rawMessage,
       status,
       category: 'upstream_network',
@@ -592,10 +592,10 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
   ]);
   if (status === 400 && hasLlmProviderHint) {
     return createParsedApiError({
-      title: isEnglish ? 'Upstream Model Rejected Request' : '上游模型接口拒绝了当前请求',
+      title: isEnglish ? 'Upstream Model Rejected Request' : '上游模型介面拒絕了當前請求',
       message: isEnglish
         ? 'The local server is running, but the upstream LLM API rejected the request. Check the model name, parameters, or tool compatibility.'
-        : '本地服务正常，但上游模型接口拒绝了请求，请检查模型名称、参数格式或工具调用兼容性。',
+        : '本地服務正常，但上游模型介面拒絕了請求，請檢查模型名稱、參數格式或工具呼叫相容性。',
       rawMessage,
       status,
       category: 'upstream_llm_400',
@@ -609,10 +609,10 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
   );
   if (localConnectionFailed) {
     return createParsedApiError({
-      title: isEnglish ? 'Cannot Connect to Local Service' : '无法连接到本地服务',
+      title: isEnglish ? 'Cannot Connect to Local Service' : '無法連線到本地服務',
       message: isEnglish
         ? 'Unable to reach the local Web service. Verify that the server is running and listening on the expected host and port.'
-        : '浏览器当前无法连接到本地 Web 服务，请检查服务是否启动、监听地址是否正确、端口是否开放。',
+        : '瀏覽器當前無法連線到本地 Web 服務，請檢查服務是否啟動、監聽地址是否正確、端口是否開放。',
       rawMessage,
       status,
       category: 'local_connection_failed',
@@ -621,8 +621,8 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
 
   if (payloadText || status) {
     return createParsedApiError({
-      title: isEnglish ? 'Request Failed' : '请求失败',
-      message: payloadText ?? (isEnglish ? `Request failed (HTTP ${status}).` : `请求未成功完成（HTTP ${status}）。`),
+      title: isEnglish ? 'Request Failed' : '請求失敗',
+      message: payloadText ?? (isEnglish ? `Request failed (HTTP ${status}).` : `請求未成功完成（HTTP ${status}）。`),
       rawMessage,
       status,
       category: 'http_error',
@@ -630,7 +630,7 @@ function buildParsedApiError(error: unknown, activeLanguage: UiLanguage): Parsed
   }
 
   return createParsedApiError({
-    title: isEnglish ? 'Request Failed' : '请求失败',
+    title: isEnglish ? 'Request Failed' : '請求失敗',
     message: rawMessage,
     rawMessage,
     status,
@@ -655,7 +655,7 @@ export function toApiErrorMessage(
 ): string {
   const activeLanguage = resolveActiveUiLanguage(language);
   const resolvedFallback = fallback
-    ?? (activeLanguage === 'en' ? 'Request did not complete. Please try again later.' : '请求未成功完成，请稍后重试。');
+    ?? (activeLanguage === 'en' ? 'Request did not complete. Please try again later.' : '請求未成功完成，請稍後重試。');
   const parsed = getParsedApiError(error, activeLanguage);
   const message = formatParsedApiError(parsed, activeLanguage);
   return message.trim() || resolvedFallback;

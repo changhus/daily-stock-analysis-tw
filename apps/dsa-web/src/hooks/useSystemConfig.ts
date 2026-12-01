@@ -104,7 +104,7 @@ export function useSystemConfig() {
     }
     const isEn = activeLanguage === 'en';
     if (toastNotice.kind === 'no_changes') {
-      return { type: 'success', message: isEn ? 'No unsaved changes.' : '当前没有可保存的修改。' };
+      return { type: 'success', message: isEn ? 'No unsaved changes.' : '當前沒有可儲存的修改。' };
     }
     if (toastNotice.kind === 'updated') {
       const warningText = toastNotice.warnings.length > 0
@@ -417,7 +417,7 @@ export function useSystemConfig() {
     if (saveInFlightRef.current) {
       return {
         success: false,
-        message: startIsEn ? 'Configuration save already in progress' : '配置保存进行中',
+        message: startIsEn ? 'Configuration save already in progress' : '配置儲存進行中',
       };
     }
 
@@ -426,12 +426,12 @@ export function useSystemConfig() {
 
     if (!explicitItems.length && !hasDirty) {
       setToastNotice({ kind: 'no_changes' });
-      return { success: true, message: startIsEn ? 'No unsaved changes' : '当前没有可保存的修改' };
+      return { success: true, message: startIsEn ? 'No unsaved changes' : '當前沒有可儲存的修改' };
     }
 
     if (!resolvedChangedItems.length) {
       setToastNotice({ kind: 'no_changes' });
-      return { success: true, message: startIsEn ? 'No unsaved changes' : '当前没有可保存的修改' };
+      return { success: true, message: startIsEn ? 'No unsaved changes' : '當前沒有可儲存的修改' };
     }
 
     lastFailedSaveItemsRef.current = explicitItems.length > 0 ? [...explicitItems] : null;
@@ -453,18 +453,18 @@ export function useSystemConfig() {
         setSaveErrorState(createLocalizedParsedApiError((lang) => {
           const isEn = lang === 'en';
           return createParsedApiError({
-            title: isEn ? 'Configuration validation failed' : '配置校验未通过',
-            message: isEn ? 'Fix the form errors before saving.' : '请先修正表单错误后再保存。',
+            title: isEn ? 'Configuration validation failed' : '配置驗證未通過',
+            message: isEn ? 'Fix the form errors before saving.' : '請先修正表單錯誤後再儲存。',
             rawMessage: isEn
               ? 'Configuration validation failed. Fix the form errors before saving.'
-              : '配置校验未通过，请先修正表单错误。',
+              : '配置驗證未通過，請先修正表單錯誤。',
             category: 'http_error',
           });
         }, resolveActiveUiLanguage()));
         setRetryAction('save');
         return {
           success: false,
-          message: currentIsEn ? 'Configuration validation failed' : '配置校验未通过',
+          message: currentIsEn ? 'Configuration validation failed' : '配置驗證未通過',
           issues: validateResult.issues,
         };
       }
@@ -507,7 +507,7 @@ export function useSystemConfig() {
       const currentLanguage = resolveActiveUiLanguage();
       const currentIsEn = currentLanguage === 'en';
       if (!mountedRef.current) {
-        return { success: false, message: currentIsEn ? 'Save failed' : '保存失败' };
+        return { success: false, message: currentIsEn ? 'Save failed' : '儲存失敗' };
       }
 
       let resolvedError: ParsedApiError;
@@ -527,10 +527,10 @@ export function useSystemConfig() {
             ? ' Please reload settings first.'
             : '. Please reload settings first.';
           const zhSuffix = detailMessage.endsWith('。')
-            ? '请先重新加载配置。'
-            : '，请先重新加载配置。';
+            ? '請先重新載入配置。'
+            : '，請先重新載入配置。';
           return createParsedApiError({
-            title: isEn ? 'Configuration version conflict' : '配置版本冲突',
+            title: isEn ? 'Configuration version conflict' : '配置版本衝突',
             message: isEn ? `${detailMessage}${enSuffix}` : `${detailMessage}${zhSuffix}`,
             rawMessage: localizedBase.rawMessage,
             status: localizedBase.status,
@@ -544,7 +544,7 @@ export function useSystemConfig() {
       setSaveErrorState(resolvedError);
       setToastNotice({ kind: 'error', error: resolvedError });
       setRetryAction('save');
-      return { success: false, message: currentIsEn ? 'Save failed' : '保存失败' };
+      return { success: false, message: currentIsEn ? 'Save failed' : '儲存失敗' };
     } finally {
       saveInFlightRef.current = false;
       if (mountedRef.current) {

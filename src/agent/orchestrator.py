@@ -100,36 +100,43 @@ VALID_MODES = ("quick", "standard", "full", "specialist")
 NON_CRITICAL_BASE_STAGES = frozenset({"intel", "risk"})
 _INCOMPLETE_RISK_REVIEW_NOTE = {
     "zh": "风控必审尚未完成，暂缓买入。",
+    "zh-tw": "風控必審尚未完成，暫緩買進。",
     "en": "The mandatory risk review is incomplete. Defer buying.",
     "ko": "필수 위험 검토가 완료되지 않았습니다. 매수를 보류하세요.",
 }
 _APPLIED_RISK_REVIEW_NOTE = {
     "zh": "风控审查已下调操作建议。",
+    "zh-tw": "風控審查已下調操作建議。",
     "en": "Risk review downgraded the recommendation.",
     "ko": "위험 검토 결과에 따라 투자 의견을 하향했습니다.",
 }
 _BUY_BLOCKED_BY_RISK_REVIEW_NOTE = {
     "zh": "风控审查要求暂缓买入。",
+    "zh-tw": "風控審查要求暫緩買進。",
     "en": "Defer buying per the risk review.",
     "ko": "위험 검토 결과에 따라 매수를 보류하세요.",
 }
 _TIMEOUT_PARTIAL_NOTE = {
     "zh": "多 Agent 超时，以下结论基于已完成阶段自动降级生成。",
+    "zh-tw": "多 Agent 逾時，以下結論依據已完成階段自動降級生成。",
     "en": "Multi-agent pipeline timed out; this conclusion was downgraded from completed stages.",
     "ko": "멀티 에이전트 시간 초과로 완료된 단계만을 기반으로 축소 생성된 결론입니다.",
 }
 _BUDGET_SKIP_PARTIAL_NOTE = {
     "zh": "多 Agent 预算不足，以下结论基于已完成阶段自动降级生成。",
+    "zh-tw": "多 Agent 預算不足，以下結論依據已完成階段自動降級生成。",
     "en": "Multi-agent budget was insufficient; this conclusion was downgraded from completed stages.",
     "ko": "멀티 에이전트 예산 부족으로 완료된 단계만을 기반으로 축소 생성된 결론입니다.",
 }
 _DEGRADED_RESULT_PREFIX = {
     "zh": "[降级结果] ",
+    "zh-tw": "[降級結果] ",
     "en": "[Degraded Result] ",
     "ko": "[축소 결과] ",
 }
 _EMPTY_RISK_WARNING = {
     "zh": "暂无额外风险提示",
+    "zh-tw": "暫無額外風險警訊",
     "en": "No additional risk warnings.",
     "ko": "추가 위험 경고 없음",
 }

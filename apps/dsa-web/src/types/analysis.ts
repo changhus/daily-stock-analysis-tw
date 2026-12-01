@@ -44,7 +44,7 @@ export interface MarketReviewAccepted {
 
 // ============ Report Types ============
 
-export type ReportLanguage = 'zh' | 'en' | 'ko';
+export type ReportLanguage = 'zh' | 'zh-tw' | 'en' | 'ko';
 
 export type MarketPhaseValue =
   | 'premarket'
@@ -82,18 +82,22 @@ export interface ReportMeta {
   createdAt: string;
   currentPrice?: number;
   changePct?: number;
-  modelUsed?: string;  // 历史元数据快照，仅用于展示，不用于运行时模型选择
+  modelUsed?: string;  // 歷史元資料快照，僅用於展示，不用於運行時模型選擇
   marketPhaseSummary?: MarketPhaseSummary | null;
-  assetType?: 'stock' | 'index';  // 后端权威资产类型；index 用于隐藏 stock-only 自选操作
+  assetType?: 'stock' | 'index';  // 後端權威資產類型；index 用於隱藏 stock-only 自選操作
 }
 
 /** Sentiment label */
 export type SentimentLabel =
-  | '极度悲观'
-  | '悲观'
+  | '極度悲觀'
+  | '悲觀'
   | '中性'
-  | '乐观'
-  | '极度乐观'
+  | '樂觀'
+  | '極度樂觀'
+  | '極度悲觀'
+  | '悲觀'
+  | '樂觀'
+  | '極度樂觀'
   | 'Very Bearish'
   | 'Bearish'
   | 'Neutral'
@@ -588,7 +592,7 @@ export interface HistoryItem {
   changePct?: number;
   volumeRatio?: number;
   turnoverRate?: number;
-  modelUsed?: string;  // 历史元数据快照，仅用于列表展示，不影响运行时调用与路由
+  modelUsed?: string;  // 歷史元資料快照，僅用於清單展示，不影響運行時呼叫與路由
   marketPhaseSummary?: MarketPhaseSummary | null;
   assetType?: 'stock' | 'index';
   createdAt: string;
@@ -660,7 +664,7 @@ export interface StockBarResponse {
   items: StockBarItem[];
 }
 
-// ============ Daily History Types (issue #1661 首页历史区日期回看) ============
+// ============ Daily History Types (issue #1661 首頁歷史區日期回看) ============
 
 export interface DailyHistoryItem {
   id: number;
@@ -711,11 +715,18 @@ export const getSentimentLabel = (score: number, language: ReportLanguage = 'zh'
     if (score <= 80) return '낙관';
     return '매우 낙관';
   }
-  if (score <= 20) return '极度悲观';
-  if (score <= 40) return '悲观';
+  if (language === 'zh-tw') {
+    if (score <= 20) return '極度悲觀';
+    if (score <= 40) return '悲觀';
+    if (score <= 60) return '中性';
+    if (score <= 80) return '樂觀';
+    return '極度樂觀';
+  }
+  if (score <= 20) return '極度悲觀';
+  if (score <= 40) return '悲觀';
   if (score <= 60) return '中性';
-  if (score <= 80) return '乐观';
-  return '极度乐观';
+  if (score <= 80) return '樂觀';
+  return '極度樂觀';
 };
 
 /** Get sentiment color by score */

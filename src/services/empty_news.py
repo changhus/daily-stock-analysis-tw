@@ -42,8 +42,12 @@ _KO_ZERO_RESULTS = (
     "아래 결론에는 뉴스 근거를 반영하지 않았습니다."
 )
 
+_ZH_TW_NOT_CONFIGURED = "⚠️ 未設定新聞搜尋管道，本次分析未納入新聞面證據。"
+_ZH_TW_ZERO_RESULTS = "⚠️ 本次未取得可用的新聞資料，以下結論未納入新聞面證據。"
+
 _DISCLOSURES = {
     "zh": (_ZH_NOT_CONFIGURED, _ZH_ZERO_RESULTS),
+    "zh-tw": (_ZH_TW_NOT_CONFIGURED, _ZH_TW_ZERO_RESULTS),
     "en": (_EN_NOT_CONFIGURED, _EN_ZERO_RESULTS),
     "ko": (_KO_NOT_CONFIGURED, _KO_ZERO_RESULTS),
 }

@@ -39,6 +39,8 @@ export interface StockAutocompleteProps {
   ariaLabel?: string;
   /** Additional CSS class name */
   className?: string;
+  /** Optional minimum width (px) for the portal dropdown list (useful in narrow sidebars) */
+  dropdownMinWidth?: number;
 }
 
 function FallbackInput({
@@ -51,7 +53,7 @@ function FallbackInput({
   className,
 }: StockAutocompleteProps) {
   const { language } = useUiLanguage();
-  const resolvedPlaceholder = placeholder ?? (language === 'en' ? 'Enter stock code or name' : '输入股票代码或名称');
+  const resolvedPlaceholder = placeholder ?? (language === 'en' ? 'Enter stock code or name' : '輸入股票代號或名稱');
 
   return (
     <input
@@ -114,9 +116,10 @@ function StockAutocompleteInner({
   placeholder,
   ariaLabel,
   className,
+  dropdownMinWidth,
 }: StockAutocompleteProps) {
   const { language } = useUiLanguage();
-  const resolvedPlaceholder = placeholder ?? (language === 'en' ? 'Enter stock code or name' : '输入股票代码或名称');
+  const resolvedPlaceholder = placeholder ?? (language === 'en' ? 'Enter stock code or name' : '輸入股票代號或名稱');
   const { index, loading, fallback } = useStockIndex();
   const {
     // query,
@@ -164,10 +167,13 @@ function StockAutocompleteInner({
     }
 
     const rect = inputRef.current.getBoundingClientRect();
+    const minW = dropdownMinWidth ?? 0;
+    const maxViewportW = Math.max(rect.width, window.innerWidth - rect.left - 12);
+    const resolvedWidth = minW > 0 ? Math.min(Math.max(rect.width, minW), maxViewportW) : rect.width;
     setDropdownStyle({
       top: rect.bottom,
       left: rect.left,
-      width: `${rect.width}px`,
+      width: `${resolvedWidth}px`,
     });
   };
 

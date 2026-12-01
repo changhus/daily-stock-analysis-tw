@@ -842,6 +842,13 @@ def _build_language_section(report_language: str, *, chat_mode: bool = False) ->
 - Reply in Korean (한국어).
 - If you output JSON, keep the keys unchanged and write every human-readable value in Korean (한국어).
 """
+        if normalized == "zh-tw":
+            return """
+## 輸出語言（最高優先級）
+
+- 一律使用臺灣標準繁體中文與台灣金融慣用語回答，嚴禁出現簡體字。
+- 若輸出 JSON，鍵名維持不變，所有面向使用者的文字值一律使用繁體中文。
+"""
         return """
 ## 输出语言
 
@@ -866,6 +873,14 @@ def _build_language_section(report_language: str, *, chat_mode: bool = False) ->
 - `decision_type` must remain `buy|hold|sell`.
 - All human-readable JSON values must be written in Korean (한국어).
 - This includes `stock_name`, `trend_prediction`, `operation_advice`, `confidence_level`, all dashboard text, checklist items, and summaries.
+"""
+    if normalized == "zh-tw":
+        return """
+## 輸出語言（最高優先級）
+
+- 所有 JSON 鍵名保持不變。
+- `decision_type` 必須維持為 `buy|hold|sell`。
+- 所有面向使用者的文字值一律使用臺灣標準繁體中文與台灣金融慣用語，嚴禁出現簡體字。
 """
 
     return """

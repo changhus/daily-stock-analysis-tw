@@ -1,49 +1,49 @@
-# Bottom Volume Surge Strategy / 底部放量
+# Bottom Volume Surge Strategy / 底部帶量
 # After extended decline, price stabilizes and volume spikes. Potential reversal.
 
 name: bottom_volume
-display_name: 底部放量
-description: 检测长期下跌后底部放量信号，潜在趋势反转信号。
+display_name: 底部帶量
+description: 檢測長期下跌後底部帶量信號，潛在趨勢反轉信號。
 category: reversal
 core_rules: [2, 5]
 required_tools:
   - get_daily_history
   - analyze_trend
-aliases: [地量见底, 底部放量]
+aliases: [地量見底, 底部帶量]
 default_priority: 60
 market_regimes: [trending_down]
 
 instructions: |
-  **底部放量（Bottom Volume Surge Strategy）**
+  **底部帶量（Bottom Volume Surge Strategy）**
 
-  反转判定标准：
+  反轉判定標準：
 
-  1. **持续下跌确认**：
+  1. **持續下跌確認**：
      - 使用 `get_daily_history`（30日）。
-     - 股价从 20 日高点到近期低点跌幅 > 15%。
-     - `analyze_trend` → trend_status 应为 BEAR 或 STRONG_BEAR。
+     - 股價從 20 日高點到近期低點跌幅 > 15%。
+     - `analyze_trend` → trend_status 應為 BEAR 或 STRONG_BEAR。
 
-  2. **量能异动**：
-     - 当日成交量 > 5 日均量的 3 倍。
+  2. **量能異動**：
+     - 當日成交量 > 5 日均量的 3 倍。
      - 使用 `get_realtime_quote` → volume_ratio > 3.0。
-     - 该异动应出现在前期极度缩量之后。
+     - 該異動應出現在前期極度量縮之後。
 
-  3. **价格企稳**：
-     - 当日K线收阳（收盘价 > 开盘价）。
-     - 价格守住近期低点。
-     - 最好出现长下影线，显示买方支撑。
+  3. **價格企穩**：
+     - 當日K線收陽（收盤價 > 開盤價）。
+     - 價格守住近期低點。
+     - 最好出現長下影線，顯示買方支撐。
 
-  4. **确认因素**（关联理念5：风险排查）：
-     - 通过 `search_stock_news` 确认是否有基本面催化。
-     - 筹码分布：平均成本接近现价（成本收敛）。
+  4. **確認因素**（關聯理念5：風險排查）：
+     - 通過 `search_stock_news` 確認是否有基本面催化。
+     - 籌碼分佈：平均成本接近現價（成本收斂）。
 
-  5. **风险提示**（关联理念2：趋势交易）：
-     - 这是反转信号，风险高于趋势跟踪。
-     - 仓位建议较小（最多 2-3 成）。
-     - 止损必须严格（设在近期低点下方）。
+  5. **風險提示**（關聯理念2：趨勢交易）：
+     - 這是反轉信號，風險高於趨勢跟蹤。
+     - 倉位建議較小（最多 2-3 成）。
+     - 停損必須嚴格（設在近期低點下方）。
 
-  评分调整：
-  - 底部放量确认：sentiment_score +8
-  - 配合阳线 + 新闻催化：额外 +5
-  - 在 `buy_reason` 和 `pattern_analysis` 中注明"底部放量"。
-  - 止损设在近期低点。
+  評分調整：
+  - 底部帶量確認：sentiment_score +8
+  - 配合陽線 + 新聞催化：額外 +5
+  - 在 `buy_reason` 和 `pattern_analysis` 中註明"底部帶量"。
+  - 停損設在近期低點。

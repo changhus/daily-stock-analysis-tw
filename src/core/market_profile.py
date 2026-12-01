@@ -31,11 +31,11 @@ CN_PROFILE = MarketProfile(
     region="cn",
     mood_index_code="000001",
     news_queries=[
-        "A股 大盘 复盘",
+        "A股 大盤 復盤",
         "股市 行情 分析",
-        "A股 市场 热点 板块",
+        "A股 市場 熱點 族群",
     ],
-    prompt_index_hint="分析上证、深证、创业板等各指数走势特点",
+    prompt_index_hint="分析上證、深證、創業板等各指數走勢特點",
     has_market_stats=True,
     has_sector_rankings=True,
 )
@@ -44,11 +44,11 @@ US_PROFILE = MarketProfile(
     region="us",
     mood_index_code="SPX",
     news_queries=[
-        "美股 大盘",
+        "美股 大盤",
         "US stock market",
         "S&P 500 NASDAQ",
     ],
-    prompt_index_hint="分析标普500、纳斯达克、道指等各指数走势特点",
+    prompt_index_hint="分析標普500、納斯達克、道指等各指數走勢特點",
     has_market_stats=False,
     has_sector_rankings=False,
 )
@@ -57,11 +57,11 @@ HK_PROFILE = MarketProfile(
     region="hk",
     mood_index_code="HSI",
     news_queries=[
-        "港股 大盘 复盘",
+        "港股 大盤 復盤",
         "Hong Kong stock market",
-        "恒生指数 行情",
+        "恒生指數 行情",
     ],
-    prompt_index_hint="分析恒生指数、恒生科技指数、国企指数等各指数走势特点",
+    prompt_index_hint="分析恒生指數、恒生科技指數、國企指數等各指數走勢特點",
     has_market_stats=False,
     has_sector_rankings=False,
 )
@@ -70,11 +70,11 @@ JP_PROFILE = MarketProfile(
     region="jp",
     mood_index_code="N225",
     news_queries=[
-        "日本股市 日经225",
+        "日本股市 日經225",
         "Japan stock market Nikkei TOPIX",
-        "日经225 东证指数 行情",
+        "日經225 東證指數 行情",
     ],
-    prompt_index_hint="分析日经225、东证指数等日本主要指数走势特点",
+    prompt_index_hint="分析日經225、東證指數等日本主要指數走勢特點",
     has_market_stats=False,
     has_sector_rankings=False,
 )
@@ -83,11 +83,11 @@ KR_PROFILE = MarketProfile(
     region="kr",
     mood_index_code="KS11",
     news_queries=[
-        "韩国股市 KOSPI",
+        "韓國股市 KOSPI",
         "Korea stock market KOSPI KOSDAQ",
         "KOSPI KOSDAQ 行情",
     ],
-    prompt_index_hint="分析 KOSPI、KOSDAQ 等韩国主要指数走势特点",
+    prompt_index_hint="分析 KOSPI、KOSDAQ 等韓國主要指數走勢特點",
     has_market_stats=False,
     has_sector_rankings=False,
 )
@@ -101,7 +101,7 @@ TW_PROFILE = MarketProfile(
         "Taiwan stock market TAIEX TPEx",
         "台股 半導體 台積電 市場新聞",
     ],
-    prompt_index_hint="分析台湾加权指数、柜买指数走势；缺失指数时说明覆盖范围，不推断未提供的行情",
+    prompt_index_hint="分析臺灣加權指數、櫃買指數走勢；缺失指數時說明覆蓋範圍，不推斷未提供的行情",
     has_market_stats=False,
     has_sector_rankings=False,
 )
@@ -110,7 +110,7 @@ TW_PROFILE = MarketProfile(
 AU_PROFILE = MarketProfile(
     region="au", mood_index_code="AXJO",
     news_queries=["ASX Australian stock market", "S&P ASX 200 RBA Australia market news"],
-    prompt_index_hint="分析 S&P/ASX 200 与 All Ordinaries；按悉尼交易日标注时间，缺失新闻、市场宽度或资金流时明确说明，不编造。",
+    prompt_index_hint="分析 S&P/ASX 200 與 All Ordinaries；按悉尼交易日標註時間，缺失新聞、市場寬度或資金流時明確說明，不編造。",
     has_market_stats=False, has_sector_rankings=False,
 )
 

@@ -158,8 +158,8 @@ def _partial_notification_issues(config: Config) -> List[Dict[str, str]]:
             "code": "partial_channel_config",
             "key": missing_key,
             "message": (
-                f"{spec.display_name} 通知配置不完整；请补齐必要配置，"
-                "否则该渠道不会启用。"
+                f"{spec.display_name} 通知配置不完整；請補齊必要配置，"
+                "否則該管道不會啟用。"
             ),
         })
     return issues
@@ -370,7 +370,7 @@ def run_doctor_diagnostics(config: Config) -> Dict[str, Any]:
         issues = []
         config_errors.append({
             "field": "CONFIG",
-            "message": _sanitize_text(f"配置校验失败: {exc}", secrets),
+            "message": _sanitize_text(f"配置驗證失敗: {exc}", secrets),
         })
 
     for issue in issues:
@@ -406,7 +406,7 @@ def run_doctor_diagnostics(config: Config) -> Dict[str, Any]:
         config_warnings.append({
             "field": "LLM_TRANSPORT_MODE",
             "message": _sanitize_text(
-                f"LLM_TRANSPORT_MODE={raw_legacy_mode} 已弃用并忽略，当前固定使用原生 HTTPX 传输。",
+                f"LLM_TRANSPORT_MODE={raw_legacy_mode} 已棄用並忽略，當前固定使用原生 HTTPX 傳輸。",
                 secrets,
             ),
         })
@@ -443,7 +443,7 @@ def run_doctor_diagnostics(config: Config) -> Dict[str, Any]:
             config_errors.append({
                 "field": "GENERATION_BACKEND",
                 "message": _sanitize_text(
-                    f"本地生成后端不可用: {backend_error}", secrets
+                    f"本地生成後端不可用: {backend_error}", secrets
                 ),
             })
             config_status = "error"
@@ -473,7 +473,7 @@ def run_doctor_diagnostics(config: Config) -> Dict[str, Any]:
         notify_errors = [{
             "code": "diagnostics_failed",
             "key": "NOTIFICATION",
-            "message": _sanitize_text(f"通知诊断失败: {exc}", secrets),
+            "message": _sanitize_text(f"通知診斷失敗: {exc}", secrets),
         }]
         notify_warnings = []
 

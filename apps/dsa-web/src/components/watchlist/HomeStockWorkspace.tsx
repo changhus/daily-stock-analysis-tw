@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownWideNarrow,
   CalendarDays,
@@ -13,7 +13,8 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { Badge, Button, InlineAlert, Input, ScrollArea, StatusDot } from '../common';
+import { Badge, Button, InlineAlert, ScrollArea, StatusDot } from '../common';
+import { StockAutocomplete } from '../StockAutocomplete';
 import { DashboardPanelHeader, DashboardStateBlock } from '../dashboard';
 import { DailyHistoryPanel } from '../history';
 import type { StockBarItem, TaskInfo } from '../../types/analysis';
@@ -97,12 +98,12 @@ interface HomeStockWorkspaceProps {
   selectedAssetType?: AssetAwareAssetType | null;
   selectedRecordId?: number;
   onHistoryItemClick: (recordId: number) => void;
-  /** issue #1661 OR-COR-278fd558：日期状态寄存在 HomePage，抽屉卸载重开不回跳今天 */
+  /** issue #1661 OR-COR-278fd558：日期狀態寄存在 HomePage，抽屜卸載重開不回跳今天 */
   dailyHistoryDate?: string;
   onDailyHistoryDateChange?: (dateKey: string) => void;
-  /** issue #1661 OR-COR-278fd558：各日期滚动位置同样寄存在 HomePage，抽屉重开回到原位置 */
+  /** issue #1661 OR-COR-278fd558：各日期捲動位置同樣寄存在 HomePage，抽屜重開回到原位置 */
   dailyHistoryScrollMemory?: { current: Record<string, number> };
-  /** issue #1661 OR-COM-91cc3feb：最近一份大盘复盘入口（替代旧 MARKET 历史行） */
+  /** issue #1661 OR-COM-91cc3feb：最近一份大盤復盤入口（替代舊 MARKET 歷史行） */
   marketReviewEntry?: { id: number; name: string; createdAt?: string } | null;
   className?: string;
 }
@@ -417,6 +418,8 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
 }) => {
   const { t } = useUiLanguage();
   const [draftCode, setDraftCode] = useState('');
+  const watchlistViewportRef = useRef<HTMLDivElement | null>(null);
+  const pendingScrollToBottomRef = useRef(false);
   // PR #2312: the notice carries the *triggering row's own* identity
   // (code + assetType). Reusing the candidate row's assetType for the notice
   // code would let an index row and a same-code stock row cross-match (e.g.
@@ -455,12 +458,25 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
     return { message: t('watchlist.noLatestDetail') };
   }, [t, watchlistRows, workspaceNotice]);
 
+  useEffect(() => {
+    if (!pendingScrollToBottomRef.current || activeTab !== 'watchlist') return;
+    const viewport = watchlistViewportRef.current;
+    if (!viewport) return;
+    pendingScrollToBottomRef.current = false;
+    viewport.scrollTo({ top: viewport.scrollHeight, behavior: 'smooth' });
+  }, [activeTab, watchlistRows.length]);
+
+  const submitWatchlistCode = (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!code || watchlistActioning) return;
+    setWorkspaceNotice(null);
+    pendingScrollToBottomRef.current = true;
+    void onAddToWatchlist(code).then(() => setDraftCode(''));
+  };
+
   const handleAddSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    const code = draftCode.trim();
-    if (!code) return;
-    setWorkspaceNotice(null);
-    void onAddToWatchlist(code).then(() => setDraftCode(''));
+    submitWatchlistCode(draftCode);
   };
 
   const handleWatchlistRowOpen = (row: HomeWatchlistRow) => {
@@ -509,9 +525,9 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
       >
         {renderTabs}
         {/*
-          issue #1661（G1a 方案一）：历史区 = 日期选择器 + 当日每股最新结果轻量列表 +
-          行内下钻。只读视图（不复用「删除该股票全部历史」操作），选中高亮与完整报告
-          下钻复用既有选中/报告加载链路。
+          issue #1661（G1a 方案一）：歷史區 = 日期選擇器 + 當日每股最新結果輕量清單 +
+          行內下鑽。唯讀視圖（不重用「刪除該股票全部歷史」操作），選中高亮與完整報告
+          下鑽複用既有選中/報告載入鏈路。
         */}
         <DailyHistoryPanel
           selectedRecordId={selectedRecordId}
@@ -596,13 +612,15 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
               </Button>
             </div>
             <form className="grid grid-cols-[minmax(0,1fr)_auto] gap-2" onSubmit={handleAddSubmit}>
-              <Input
+              <StockAutocomplete
                 value={draftCode}
-                onChange={(event) => setDraftCode(event.target.value)}
+                onChange={setDraftCode}
+                onSubmit={(code) => submitWatchlistCode(code)}
                 placeholder={t('watchlist.addPlaceholder')}
+                ariaLabel={t('watchlist.addPlaceholder')}
                 className="h-8 rounded-lg px-3 text-xs"
                 disabled={watchlistActioning}
-                aria-label={t('watchlist.addPlaceholder')}
+                dropdownMinWidth={280}
               />
               <Button
                 type="submit"
@@ -656,6 +674,7 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
       </div>
 
       <ScrollArea
+        viewportRef={watchlistViewportRef}
         viewportClassName="px-3 py-3 sm:px-4 overscroll-y-contain touch-pan-y"
         className="min-h-0 flex-1"
         testId="home-stock-workspace-scroll"

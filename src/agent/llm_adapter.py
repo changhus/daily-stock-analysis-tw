@@ -851,15 +851,38 @@ class LLMToolAdapter:
         # Use short model name (without provider prefix) for thinking model lookup
         model_short = model.split("/")[-1] if "/" in model else model
         extra = get_thinking_extra_body(model_short)
+        ollama_think = getattr(self._config, "llm_ollama_think", None)
+        ollama_num_ctx = getattr(self._config, "llm_ollama_num_ctx", None)
+        is_ollama_model = model.startswith(("ollama/", "ollama_chat/"))
+        if is_ollama_model and (ollama_think or ollama_num_ctx):
+            extra = dict(extra or {})
+            if ollama_think:
+                extra["reasoning_effort"] = ollama_think
+            if ollama_num_ctx:
+                extra["num_ctx"] = int(ollama_num_ctx)
+
+        effective_max_tokens = max_tokens
+        configured_max_tokens = getattr(self._config, "llm_max_tokens", None)
+        if configured_max_tokens is not None:
+            effective_max_tokens = (
+                max(int(effective_max_tokens), int(configured_max_tokens))
+                if effective_max_tokens is not None
+                else int(configured_max_tokens)
+            )
+        effective_timeout = timeout
+        if effective_timeout is None:
+            configured_timeout = getattr(self._config, "llm_timeout_seconds", None)
+            if configured_timeout is not None:
+                effective_timeout = configured_timeout
 
         call_kwargs: Dict[str, Any] = {
             "model": model,
             "messages": openai_messages,
         }
-        if max_tokens is not None:
-            call_kwargs["max_tokens"] = max_tokens
-        if timeout is not None:
-            call_kwargs["timeout"] = timeout
+        if effective_max_tokens is not None:
+            call_kwargs["max_tokens"] = effective_max_tokens
+        if effective_timeout is not None:
+            call_kwargs["timeout"] = effective_timeout
 
         if tools:
             call_kwargs["tools"] = tools
@@ -887,6 +910,18 @@ class LLMToolAdapter:
             merged_extra = merge_thinking_extra_body(call_kwargs, extra)
             if merged_extra is not None:
                 call_kwargs["extra_body"] = merged_extra
+        if is_ollama_model and (ollama_think or ollama_num_ctx):
+            ollama_extra_patch: Dict[str, Any] = {}
+            if ollama_think:
+                ollama_extra_patch["reasoning_effort"] = ollama_think
+            if ollama_num_ctx:
+                ollama_extra_patch["num_ctx"] = int(ollama_num_ctx)
+            merged_ollama_extra = merge_thinking_extra_body(
+                call_kwargs,
+                ollama_extra_patch,
+            )
+            if merged_ollama_extra is not None:
+                call_kwargs["extra_body"] = merged_ollama_extra
         anthropic_max_tokens = resolve_anthropic_max_tokens_for_route(
             model,
             self._config,

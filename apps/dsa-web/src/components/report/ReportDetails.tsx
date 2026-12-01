@@ -8,7 +8,7 @@ import { getReportText, normalizeReportLanguage } from '../../utils/reportLangua
 
 interface ReportDetailsProps {
   details?: ReportDetailsType;
-  recordId?: number;  // 分析历史记录主键 ID
+  recordId?: number;  // 分析歷史紀錄主鍵 ID
   language?: ReportLanguage;
 }
 
@@ -44,7 +44,7 @@ function serializeDetailValue(value: unknown): string {
 }
 
 /**
- * 透明度与追溯区组件 - 终端风格
+ * 透明度與追溯區元件 - 終端機風格
  */
 export const ReportDetails: React.FC<ReportDetailsProps> = ({
   details,
@@ -191,9 +191,9 @@ export const ReportDetails: React.FC<ReportDetailsProps> = ({
         </div>
       )}
 
-      {/* 折叠区域 */}
+      {/* 摺疊區域 */}
       <div className="space-y-2">
-        {/* 原始分析结果 */}
+        {/* 原始分析結果 */}
         {details?.rawResult && (
           <div>
             <button

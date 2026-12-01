@@ -130,6 +130,13 @@ function calculateMatchScore(query: string, item: StockIndexItem): number {
   // 1. Exact match (96-100 points)
   if (q === normalizedCanonicalCode) return 100;
   if (q === normalizedDisplayCode) return 99;
+  if (
+    (item.market === 'TW' || item.market === 'JP' || item.market === 'KR')
+    && normalizedDisplayCode.includes('.')
+    && normalizedDisplayCode.split('.')[0] === q
+  ) {
+    return 99;
+  }
   if (q === normalizedName) return 98;
   if (normalizedAliases.some(a => a === q)) return 97;
   if (q === normalizedPinyinAbbr) return 96;

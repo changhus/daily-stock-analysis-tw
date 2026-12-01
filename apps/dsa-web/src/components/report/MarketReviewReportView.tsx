@@ -82,7 +82,10 @@ const stripTopHeading = (markdown: string, title?: string): string => {
   const genericTitles = new Set([
     'market review',
     '大盘复盘',
+    '大盤復盤',
     '大盘复盘详情',
+    '大盤復盤詳情',
+    '台股大盤復盤',
     'a股市场复盘',
     'a 股市场复盘',
   ]);
@@ -96,19 +99,19 @@ const stripTopHeading = (markdown: string, title?: string): string => {
 
 const getSectionIcon = (title: string): typeof FileText => {
   const normalized = normalizeHeading(title);
-  if (/指数|index|overview|大盘/.test(normalized)) {
+  if (/指数|指數|index|overview|大盘|大盤|盤面/.test(normalized)) {
     return BarChart3;
   }
-  if (/情绪|赚钱|sentiment|breadth|temperature/.test(normalized)) {
+  if (/情绪|情緒|赚钱|賺錢|sentiment|breadth|temperature/.test(normalized)) {
     return Gauge;
   }
-  if (/行业|板块|主题|轮动|sector|theme|rotation/.test(normalized)) {
+  if (/行业|行業|產業|板块|板塊|類股|族群|主题|主題|轮动|輪動|sector|theme|rotation/.test(normalized)) {
     return TrendingUp;
   }
-  if (/资金|成交|量能|flow|turnover|volume|capital/.test(normalized)) {
+  if (/资金|資金|成交|量能|籌碼|法人|flow|turnover|volume|capital/.test(normalized)) {
     return WalletCards;
   }
-  if (/风险|机会|观察|risk|watch|next/.test(normalized)) {
+  if (/风险|風險|机会|機會|观察|觀察|策略|risk|watch|next/.test(normalized)) {
     return ShieldAlert;
   }
   return FileText;
@@ -354,41 +357,80 @@ const MARKET_REVIEW_TEXT: Record<ReportLanguage, {
   notDigestedLabel: string;
 }> = {
   zh: {
-    fullReview: '复盘正文',
-    overview: '复盘概览',
-    reviewSummary: '复盘摘要',
-    noReviewSummary: '暂无摘要',
-    noSentimentScore: '暂无评分',
-    rotationAndFunds: '轮动与资金',
-    noRotationView: '暂无轮动观点',
-    riskAndWatch: '风险与观察',
-    noRiskWatch: '暂无观察重点',
-    structuredMarketData: '结构化大盘数据',
-    noBreadthData: '暂无数据',
-    advancers: '上涨家数',
-    decliners: '下跌家数',
-    limitUpDown: '涨停/跌停',
-    turnover: '成交额',
-    index: '指数',
+    fullReview: '復盤正文',
+    overview: '復盤總覽',
+    reviewSummary: '復盤摘要',
+    noReviewSummary: '暫無摘要',
+    noSentimentScore: '暫無評分',
+    rotationAndFunds: '類股輪動與資金',
+    noRotationView: '暫無輪動觀點',
+    riskAndWatch: '風險與觀察',
+    noRiskWatch: '暫無觀察重點',
+    structuredMarketData: '結構化大盤資料',
+    noBreadthData: '暫無資料',
+    advancers: '上漲家數',
+    decliners: '下跌家數',
+    limitUpDown: '漲停/跌停',
+    turnover: '成交金額',
+    index: '指數',
     last: '最新',
-    change: '涨跌幅',
+    change: '漲跌幅',
     highLow: '高/低',
-    industryBoards: '行业板块',
-    conceptBoards: '概念板块',
-    leading: '领涨',
-    lagging: '领跌',
-    temperature: '市场温度',
-    marketStatus: '市场状态',
-    positionAdvice: '建议仓位',
-    coreConclusion: '核心结论',
-    divergenceDiagnosis: '宽度分化诊断',
-    styleRotation: '风格轮动',
+    industryBoards: '產業族群',
+    conceptBoards: '概念族群',
+    leading: '領漲',
+    lagging: '領跌',
+    temperature: '市場溫度',
+    marketStatus: '市場狀態',
+    positionAdvice: '建議部位',
+    coreConclusion: '核心結論',
+    divergenceDiagnosis: '結構分化診斷',
+    styleRotation: '風格輪動',
     catalysts: '消息催化',
-    nextDayPlan: '明日计划',
-    invalidation: '失效条件',
-    notes: '备注',
-    crossMarketNote: '跨市场参考',
-    catalystDirection: { bullish: '利好', bearish: '利空', neutral: '中性' },
+    nextDayPlan: '明日計畫',
+    invalidation: '失效條件',
+    notes: '備註',
+    crossMarketNote: '跨市場參考',
+    catalystDirection: { bullish: '利多', bearish: '利空', neutral: '中性' },
+    digestedLabel: '已消化',
+    notDigestedLabel: '未消化',
+  },
+  'zh-tw': {
+    fullReview: '復盤正文',
+    overview: '復盤概覽',
+    reviewSummary: '復盤摘要',
+    noReviewSummary: '暫無摘要',
+    noSentimentScore: '暫無評分',
+    rotationAndFunds: '類股輪動與資金',
+    noRotationView: '暫無輪動觀點',
+    riskAndWatch: '風險與觀察',
+    noRiskWatch: '暫無觀察重點',
+    structuredMarketData: '結構化大盤資料',
+    noBreadthData: '暫無資料',
+    advancers: '上漲家數',
+    decliners: '下跌家數',
+    limitUpDown: '漲停/跌停',
+    turnover: '成交金額',
+    index: '指數',
+    last: '最新',
+    change: '漲跌幅',
+    highLow: '高/低',
+    industryBoards: '產業族群',
+    conceptBoards: '概念族群',
+    leading: '領漲',
+    lagging: '領跌',
+    temperature: '市場溫度',
+    marketStatus: '市場狀態',
+    positionAdvice: '建議部位',
+    coreConclusion: '核心結論',
+    divergenceDiagnosis: '結構分化診斷',
+    styleRotation: '風格輪動',
+    catalysts: '消息催化',
+    nextDayPlan: '明日計畫',
+    invalidation: '失效條件',
+    notes: '備註',
+    crossMarketNote: '跨市場參考',
+    catalystDirection: { bullish: '利多', bearish: '利空', neutral: '中性' },
     digestedLabel: '已消化',
     notDigestedLabel: '未消化',
   },
@@ -492,7 +534,7 @@ export const MarketReviewReportView: React.FC<MarketReviewReportViewProps> = ({
 }) => {
   const normalizedReportLanguage = normalizeReportLanguage(reportLanguage);
   const text = getReportText(normalizedReportLanguage);
-  const runFlowText = UI_TEXT[normalizedReportLanguage === 'ko' ? 'en' : normalizedReportLanguage];
+  const runFlowText = UI_TEXT[normalizedReportLanguage === 'en' || normalizedReportLanguage === 'ko' ? 'en' : 'zh'];
   const marketReviewText = MARKET_REVIEW_TEXT[normalizedReportLanguage];
   const [loadedMarkdown, setLoadedMarkdown] = useState<LoadedMarkdown | null>(null);
   const [loadError, setLoadError] = useState<LoadError | null>(null);

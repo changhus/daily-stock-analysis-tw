@@ -60,14 +60,14 @@ export function SuggestionsList({
           onClick={() => onSelect(suggestion)}
           onMouseEnter={() => onMouseEnter(index)}
         >
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <MarketBadge market={suggestion.market} language={language} />
 
-            <div className="flex flex-col">
-              <span className="text-sm font-medium text-primary-text">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-sm font-medium text-primary-text">
                 {suggestion.nameZh}
               </span>
-              <span className="text-sm text-secondary-text">
+              <span className="truncate text-sm text-secondary-text">
                 {suggestion.displayCode}
               </span>
             </div>
@@ -85,8 +85,9 @@ const MARKET_BADGE_CONFIG = {
   HK: { labels: { zh: '港股', en: 'HK' }, className: 'border-success/25 bg-success/10 text-success' },
   US: { labels: { zh: '美股', en: 'US' }, className: 'border-cyan/25 bg-cyan/10 text-cyan' },
   JP: { labels: { zh: '日股', en: 'JP' }, className: 'border-indigo-500/25 bg-indigo-500/10 text-indigo-500' },
-  KR: { labels: { zh: '韩股', en: 'KR' }, className: 'border-rose-500/25 bg-rose-500/10 text-rose-500' },
-  INDEX: { labels: { zh: '指数', en: 'Index' }, className: 'border-purple/25 bg-purple/10 text-purple' },
+  KR: { labels: { zh: '韓股', en: 'KR' }, className: 'border-rose-500/25 bg-rose-500/10 text-rose-500' },
+  TW: { labels: { zh: '台股', en: 'TW' }, className: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-500' },
+  INDEX: { labels: { zh: '指數', en: 'Index' }, className: 'border-purple/25 bg-purple/10 text-purple' },
   ETF: { labels: { zh: 'ETF', en: 'ETF' }, className: 'border-warning/25 bg-warning/10 text-warning' },
   BSE: { labels: { zh: '北交所', en: 'BSE' }, className: 'border-orange-500/25 bg-orange-500/10 text-orange-500' },
 } as const;
@@ -108,8 +109,8 @@ function MarketBadge({ market, language }: { market: string; language: UiLanguag
 }
 
 const MATCH_TYPE_BADGE_CONFIG = {
-  exact: { labels: { zh: '精确', en: 'Exact' }, className: 'border-cyan/25 bg-cyan/10 text-cyan' },
-  prefix: { labels: { zh: '前缀', en: 'Prefix' }, className: 'border-purple/25 bg-purple/10 text-purple' },
+  exact: { labels: { zh: '精確', en: 'Exact' }, className: 'border-cyan/25 bg-cyan/10 text-cyan' },
+  prefix: { labels: { zh: '前綴', en: 'Prefix' }, className: 'border-purple/25 bg-purple/10 text-purple' },
   contains: { labels: { zh: '包含', en: 'Contains' }, className: 'border-warning/25 bg-warning/10 text-warning' },
   fuzzy: { labels: { zh: '模糊', en: 'Fuzzy' }, className: 'border-border/55 bg-elevated/75 text-muted-text' },
 } as const;

@@ -40,11 +40,11 @@ const PICKER_UI_TEXT: Record<
   }
 > = {
   zh: {
-    searchPlaceholder: '搜索策略或因子（如 VCP、布林带、海龟）',
-    searchAriaLabel: '搜索分析策略',
-    clearSearchAriaLabel: '清空策略搜索',
+    searchPlaceholder: '搜尋策略或因子（如 VCP、布林帶、海龜）',
+    searchAriaLabel: '搜尋分析策略',
+    clearSearchAriaLabel: '清空策略搜尋',
     emptyTitle: '未找到匹配的策略',
-    resetFilters: '重置筛选',
+    resetFilters: '重置篩選',
   },
   en: {
     searchPlaceholder: 'Search strategies or factors (e.g. VCP, Bollinger, Turtle)',
@@ -294,7 +294,7 @@ export const StrategyPickerMenu: React.FC<StrategyPickerMenuProps> = ({
         ) : null}
       </div>
 
-      <div className="mb-2 flex flex-wrap gap-1" role="group" aria-label={language === 'en' ? 'Strategy categories' : '策略分类'}>
+      <div className="mb-2 flex flex-wrap gap-1" role="group" aria-label={language === 'en' ? 'Strategy categories' : '策略分類'}>
         {BUILTIN_STRATEGY_CATEGORIES.map((categoryId) => {
           const isActive = activeCategory === categoryId;
           const label = STRATEGY_CATEGORY_LABELS[categoryId][language];

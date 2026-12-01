@@ -76,6 +76,7 @@ from src.market_phase_summary import (
     extract_market_phase_summary,
     rebuild_market_phase_summary_for_stock_code,
 )
+from src.services.market_symbol_utils import is_valid_tw_base_code
 from src.services.stock_code_utils import is_code_like, resolve_index_stock_code_for_analysis
 from src.services.stock_list_parser import ParseStatus, parse_analysis_target
 from src.report_language import get_localized_stock_name, normalize_report_language
@@ -200,7 +201,7 @@ def _run_market_review_background(
         )
         report = run_market_review(**review_kwargs)
         if not report:
-            raise RuntimeError("大盘复盘未返回可持久化报告")
+            raise RuntimeError("大盤復盤未返回可持久化報告")
         if hasattr(report, "report"):
             return {
                 "result": report.report,
@@ -245,7 +246,7 @@ def _extract_guardrail_reason(raw_result: Any) -> Optional[str]:
 
 
 def _invalid_analysis_input_error() -> HTTPException:
-    return api_error(400, "validation_error", "请输入有效的股票代码或股票名称")
+    return api_error(400, "validation_error", "請輸入有效的股票代號或股票名稱")
 
 
 def _is_obviously_invalid_analysis_input(text: str) -> bool:
@@ -317,6 +318,16 @@ def _resolve_analysis_input(raw_value: str):
         if resolved_index_code != canonical_stock_code(text):
             return (resolved_index_code, None)
 
+    upper_text = text.upper()
+    if (
+        is_valid_tw_base_code(upper_text)
+        or upper_text.startswith("TW.")
+        or (upper_text.startswith("TW") and is_valid_tw_base_code(upper_text[2:]))
+    ):
+        resolved_tw = resolve_index_stock_code_for_analysis(text)
+        if resolved_tw != canonical_stock_code(text):
+            return (resolved_tw, None)
+
     if _is_obviously_invalid_analysis_input(text):
         raise _invalid_analysis_input_error()
 
@@ -337,15 +348,15 @@ def _resolve_analysis_input(raw_value: str):
     responses={
         200: {"description": "分析完成（同步模式）", "model": AnalysisResultResponse},
         202: {
-            "description": "分析任务已接受（异步模式）",
+            "description": "分析任務已接受（非同步模式）",
             "model": Union[TaskAccepted, BatchTaskAcceptedResponse],
         },
-        400: {"description": "请求参数错误", "model": ErrorResponse},
-        409: {"description": "股票正在分析中，拒绝重复提交", "model": DuplicateTaskErrorResponse},
-        500: {"description": "分析失败", "model": ErrorResponse},
+        400: {"description": "請求參數錯誤", "model": ErrorResponse},
+        409: {"description": "股票正在分析中，拒絕重複提交", "model": DuplicateTaskErrorResponse},
+        500: {"description": "分析失敗", "model": ErrorResponse},
     },
-    summary="触发股票分析",
-    description="启动 AI 智能分析任务，支持同步和异步模式。异步模式下相同股票代码不允许重复提交。"
+    summary="觸發股票分析",
+    description="啟動 AI 智能分析任務，支援同步和非同步模式。非同步模式下相同股票代號不允許重複提交。"
 )
 def trigger_analysis(
         request: AnalyzeRequest,
@@ -382,7 +393,7 @@ def trigger_analysis(
         stock_codes.extend(request.stock_codes)
 
     if not stock_codes:
-        raise api_error(400, "validation_error", "必须提供 stock_code 或 stock_codes 参数")
+        raise api_error(400, "validation_error", "必須提供 stock_code 或 stock_codes 參數")
 
     # Limit the number of non-blank raw tokens BEFORE resolution. Rejected and
     # duplicate tokens must also count toward the cap, otherwise a request that
@@ -391,7 +402,7 @@ def trigger_analysis(
     MAX_BATCH_SIZE = 50
     non_empty_raw_tokens = [c for c in stock_codes if str(c or "").strip()]
     if len(non_empty_raw_tokens) > MAX_BATCH_SIZE:
-        raise api_error(400, "validation_error", f"单次分析请求最多支持 {MAX_BATCH_SIZE} 只股票")
+        raise api_error(400, "validation_error", f"單次分析請求最多支援 {MAX_BATCH_SIZE} 檔股票")
 
     # Normalize and de-duplicate inputs while preserving compatibility.
     # Code-like tokens go through parse_analysis_target (the single asset-type
@@ -428,11 +439,11 @@ def trigger_analysis(
 
     if not stock_codes:
         if not rejected_entries:
-            raise api_error(400, "validation_error", "股票代码不能为空或仅包含空白字符")
+            raise api_error(400, "validation_error", "股票代號不能為空或僅包含空白字符")
         # 全部目标都被拒绝（单请求或批量全拒）：无任务被接受时返回 202 会误导
         # 客户端，一律明确 400；部分被拒则走下方 rejected 语义。
         code, target = rejected_entries[0]
-        reason = target.unsupported_reason or f"不支持的目标: {code}"
+        reason = target.unsupported_reason or f"不支援的目標: {code}"
         raise api_error(400, "validation_error", reason)
 
     # Sync mode only supports single-stock analysis.
@@ -441,13 +452,13 @@ def trigger_analysis(
             raise api_error(
                 400,
                 "validation_error",
-                "同步模式仅支持单只股票分析，请使用 async_mode=true 进行批量分析",
+                "同步模式僅支援單檔股票分析，請使用 async_mode=true 進行批量分析",
             )
         if rejected_entries:
             # 同步模式不支持 rejected 语义：只要存在被拒绝目标（含全部被拒绝）
             # 就以第一个未登记目标的明确校验错误返回 4xx。
             code, target = rejected_entries[0]
-            reason = target.unsupported_reason or f"不支持的目标: {code}"
+            reason = target.unsupported_reason or f"不支援的目標: {code}"
             raise api_error(400, "validation_error", reason)
         return _handle_sync_analysis(stock_codes[0], request, analysis_target=unique_targets[0] if unique_targets else None)
 
@@ -519,7 +530,7 @@ def _handle_async_analysis_batch(
             trace_id=_get_task_trace_id(task),
             stock_code=task.stock_code,
             status="pending",
-            message=f"分析任务已加入队列: {task.stock_code}",
+            message=f"分析任務已加入佇列: {task.stock_code}",
             analysis_phase=task.analysis_phase,
             asset_type=_task_asset_type(task),
         )
@@ -536,7 +547,7 @@ def _handle_async_analysis_batch(
     rejected = [
         RejectedTaskItem(
             stock_code=code,
-            message=(target.unsupported_reason or f"不支持的目标: {code}"),
+            message=(target.unsupported_reason or f"不支援的目標: {code}"),
         )
         for code, target in (rejected_entries or [])
     ]
@@ -572,9 +583,9 @@ def _handle_async_analysis_batch(
     # 批量：返回汇总结果（rejected 仅 async 批量返回）
     rejected_count = len(rejected)
     if rejected_count:
-        message = f"已提交 {len(accepted)} 个任务，{len(duplicates)} 个重复跳过，{rejected_count} 个被拒绝"
+        message = f"已提交 {len(accepted)} 個任務，{len(duplicates)} 個重複跳過，{rejected_count} 個被拒絕"
     else:
-        message = f"已提交 {len(accepted)} 个任务，{len(duplicates)} 个重复跳过"
+        message = f"已提交 {len(accepted)} 個任務，{len(duplicates)} 個重複跳過"
     batch_response = BatchTaskAcceptedResponse(
         accepted=accepted,
         duplicates=duplicates,
@@ -617,7 +628,7 @@ def _handle_sync_analysis(
         )
 
         if result is None:
-            error_message = service.last_error or f"分析股票 {stock_code} 失败"
+            error_message = service.last_error or f"分析股票 {stock_code} 失敗"
             raise api_error(500, "analysis_failed", error_message)
 
         # 构建报告结构
@@ -650,7 +661,7 @@ def _handle_sync_analysis(
         raise
     except Exception as e:
         logger.error(f"Analysis failed: {e}", exc_info=True)
-        raise api_error(500, "internal_error", f"分析过程发生错误: {str(e)}")
+        raise api_error(500, "internal_error", f"分析過程發生錯誤: {str(e)}")
 
 
 # ============================================================
@@ -662,12 +673,12 @@ def _handle_sync_analysis(
     response_model=MarketReviewAccepted,
     status_code=202,
     responses={
-        202: {"description": "大盘复盘任务已接受", "model": MarketReviewAccepted},
-        409: {"description": "大盘复盘正在执行", "model": ErrorResponse},
-        500: {"description": "提交失败", "model": ErrorResponse},
+        202: {"description": "大盤復盤任務已接受", "model": MarketReviewAccepted},
+        409: {"description": "大盤復盤正在執行", "model": ErrorResponse},
+        500: {"description": "提交失敗", "model": ErrorResponse},
     },
-    summary="触发大盘复盘",
-    description="提交一个后台大盘复盘任务，复用 CLI 的大盘复盘运行时装配并保存报告。该人工触发入口不按交易日检查跳过；接口内部仅提供进程内/单机防重，如多实例（多 Worker/多容器）部署，需结合外部幂等机制避免重复触发。",
+    summary="觸發大盤復盤",
+    description="提交一個後臺大盤復盤任務，複用 CLI 的大盤復盤運行時裝配並儲存報告。該人工觸發入口不按交易日檢查跳過；介面內部僅提供處理程序內/單機防重，如多實例（多 Worker/多容器）部署，需結合外部冪等機制避免重複觸發。",
 )
 def trigger_market_review(
     request: Optional[MarketReviewRequest] = Body(None),
@@ -683,7 +694,7 @@ def trigger_market_review(
 
     lock_token = _try_acquire_market_review_lock(runtime_config)
     if lock_token is None:
-        raise api_error(409, "duplicate_market_review", "大盘复盘正在执行中，请稍后再试")
+        raise api_error(409, "duplicate_market_review", "大盤復盤正在執行中，請稍後再試")
 
     try:
         task_id = uuid.uuid4().hex
@@ -703,8 +714,8 @@ def trigger_market_review(
                 query_id=task_id,
             ),
             stock_code="market_review",
-            stock_name="大盘复盘",
-            message="大盘复盘任务已提交",
+            stock_name="大盤復盤",
+            message="大盤復盤任務已提交",
             task_id=task_id,
             region=effective_region,
         )
@@ -714,7 +725,7 @@ def trigger_market_review(
 
     return MarketReviewAccepted(
         status="accepted",
-        message="大盘复盘任务已提交，完成后会保存报告并按配置推送通知",
+        message="大盤復盤任務已提交，完成後會儲存報告並按配置推播通知",
         send_notification=request.send_notification,
         region=effective_region,
         task_id=task.task_id,
@@ -730,17 +741,17 @@ def trigger_market_review(
     "/tasks",
     response_model=TaskListResponse,
     responses={
-        200: {"description": "任务列表"},
+        200: {"description": "任務清單"},
     },
-    summary="获取分析任务列表",
-    description="获取当前所有分析任务，可按状态筛选"
+    summary="獲取分析任務清單",
+    description="獲取當前所有分析任務，可按狀態篩選"
 )
 def get_task_list(
     status: Optional[str] = Query(
         None,
-        description="筛选状态：pending, processing, completed, failed, cancel_requested, cancelled（支持逗号分隔多个）"
+        description="篩選狀態：pending, processing, completed, failed, cancel_requested, cancelled（支援逗號分隔多個）"
     ),
-    limit: int = Query(20, description="返回数量限制", ge=1, le=100),
+    limit: int = Query(20, description="返回數量限制", ge=1, le=100),
 ) -> TaskListResponse:
     """
     获取分析任务列表
@@ -807,8 +818,8 @@ def get_task_list(
     responses={
         200: {"description": "SSE 事件流", "content": {"text/event-stream": {}}},
     },
-    summary="任务状态 SSE 流",
-    description="通过 Server-Sent Events 实时推送任务状态变化"
+    summary="任務狀態 SSE 流",
+    description="通過 Server-Sent Events 即時推播任務狀態變化"
 )
 async def task_stream():
     """
@@ -915,12 +926,12 @@ def _load_history_run_flow_by_query_id(
     "/tasks/{task_id}/flow",
     response_model=RunFlowSnapshot,
     responses={
-        200: {"description": "任务运行流快照"},
-        404: {"description": "任务不存在", "model": ErrorResponse},
-        500: {"description": "服务器错误", "model": ErrorResponse},
+        200: {"description": "任務運行流快照"},
+        404: {"description": "任務不存在", "model": ErrorResponse},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
     },
-    summary="获取分析任务运行流",
-    description="根据 task_id 查询任务数据流/信息流快照；活跃任务缺少诊断时返回骨架流。",
+    summary="獲取分析任務運行流",
+    description="根據 task_id 查詢任務資料流/資訊流快照；活躍任務缺少診斷時返回骨架流。",
 )
 def get_task_run_flow(task_id: str) -> RunFlowSnapshot:
     """
@@ -956,9 +967,9 @@ def get_task_run_flow(task_id: str) -> RunFlowSnapshot:
             return history_snapshot
     except Exception as e:
         logger.error(f"Failed to query task run flow: {e}", exc_info=True)
-        raise api_error(500, "internal_error", f"查询任务运行流失败: {str(e)}")
+        raise api_error(500, "internal_error", f"查詢任務運行流失敗: {str(e)}")
 
-    raise api_error(404, "not_found", f"任务 {task_id} 不存在或已过期")
+    raise api_error(404, "not_found", f"任務 {task_id} 不存在或已過期")
 
 
 def _safe_task_flow_text(value: Any, *, max_length: int) -> Optional[str]:
@@ -1166,11 +1177,11 @@ def _build_task_analysis_result(task: Any) -> AnalysisResultResponse:
     "/status/{task_id}",
     response_model=TaskStatus,
     responses={
-        200: {"description": "任务状态"},
-        404: {"description": "任务不存在", "model": ErrorResponse},
+        200: {"description": "任務狀態"},
+        404: {"description": "任務不存在", "model": ErrorResponse},
     },
-    summary="查询分析任务状态",
-    description="根据 task_id 查询单个任务的状态"
+    summary="查詢分析任務狀態",
+    description="根據 task_id 查詢單個任務的狀態"
 )
 def get_analysis_status(task_id: str) -> TaskStatus:
     """
@@ -1415,10 +1426,10 @@ def get_analysis_status(task_id: str) -> TaskStatus:
 
     except Exception as e:
         logger.error(f"Failed to query task status: {e}", exc_info=True)
-        raise api_error(500, "internal_error", f"查询任务状态失败: {str(e)}")
+        raise api_error(500, "internal_error", f"查詢任務狀態失敗: {str(e)}")
 
     # 3. 任务不存在
-    raise api_error(404, "not_found", f"任务 {task_id} 不存在或已过期")
+    raise api_error(404, "not_found", f"任務 {task_id} 不存在或已過期")
 
 
 # ============================================================

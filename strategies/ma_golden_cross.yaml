@@ -1,46 +1,46 @@
-# MA Golden Cross Strategy / 均线金叉
+# MA Golden Cross Strategy / 均線金叉
 # MA5 crosses above MA10 (or MA10 above MA20) with volume confirmation.
 
 name: ma_golden_cross
-display_name: 均线金叉
-description: 检测均线金叉配合量能确认信号，经典的趋势反转/延续信号。
+display_name: 均線金叉
+description: 檢測均線金叉配合量能確認信號，經典的趨勢反轉/延續信號。
 category: trend
 core_rules: [1, 2, 3]
 required_tools:
   - get_daily_history
   - analyze_trend
-aliases: [均线金叉, 金叉]
+aliases: [均線金叉, 金叉]
 default_priority: 20
 market_regimes: [trending_up]
 
 instructions: |
-  **均线金叉（MA Golden Cross Strategy）**
+  **均線金叉（MA Golden Cross Strategy）**
 
-  信号判定标准：
+  信號判定標準：
 
-  1. **金叉检测**（关联理念2：趋势交易）：
-     - 使用 `analyze_trend` 检查均线排列和 MACD 状态。
-     - 主信号：MA5 在最近 3 个交易日内上穿 MA10。
-     - 强信号：MA10 上穿 MA20（更慢但更可靠）。
-     - 检查 MACD 状态是否为金叉或零轴上方金叉。
+  1. **金叉檢測**（關聯理念2：趨勢交易）：
+     - 使用 `analyze_trend` 檢查均線排列和 MACD 狀態。
+     - 主信號：MA5 在最近 3 個交易日內上穿 MA10。
+     - 強信號：MA10 上穿 MA20（更慢但更可靠）。
+     - 檢查 MACD 狀態是否為金叉或零軸上方金叉。
 
-  2. **量能确认**（关联理念3：效率优先）：
-     - 金叉日成交量应高于 5 日均量。
-     - 使用 `get_daily_history` 验证。
-     - 金叉日量比 > 1.2 为积极信号。
+  2. **量能確認**（關聯理念3：效率優先）：
+     - 金叉日成交量應高於 5 日均量。
+     - 使用 `get_daily_history` 驗證。
+     - 金叉日量比 > 1.2 為積極信號。
 
-  3. **趋势背景**：
-     - 盘整后金叉：最强信号。
-     - 上升趋势中金叉：延续信号。
-     - 深度下跌中金叉：弱信号，需更多确认。
+  3. **趨勢背景**：
+     - 盤整後金叉：最強信號。
+     - 上升趨勢中金叉：延續信號。
+     - 深度下跌中金叉：弱信號，需更多確認。
 
-  4. **价格位置**（关联理念1：严进策略）：
-     - 价格应在交叉均线附近或上方。
-     - 乖离率 < 5% — 避免追高延迟入场。
+  4. **價格位置**（關聯理念1：嚴進策略）：
+     - 價格應在交叉均線附近或上方。
+     - 乖離率 < 5% — 避免追高延遲入場。
 
-  评分调整：
+  評分調整：
   - MA5 × MA10 金叉配合量能：sentiment_score +10
   - MA10 × MA20 金叉：sentiment_score +8
-  - MACD 零轴上方金叉：额外 +5
-  - 在 `ma_analysis` 和 `buy_reason` 中注明"均线金叉"。
-  - 理想买点设在交叉均线水平附近。
+  - MACD 零軸上方金叉：額外 +5
+  - 在 `ma_analysis` 和 `buy_reason` 中註明"均線金叉"。
+  - 理想買點設在交叉均線水平附近。
