@@ -861,9 +861,18 @@ const HomePage: React.FC = () => {
   );
 
   useEffect(() => {
+    const searchParams = new URLSearchParams(location.search);
+    const rawRecordId = (searchParams.get('recordId') || '').trim();
+    const parsedRecordId = rawRecordId ? Number.parseInt(rawRecordId, 10) : Number.NaN;
+    if (Number.isFinite(parsedRecordId) && parsedRecordId > 0) {
+      void selectHistoryItem(parsedRecordId);
+      navigate(location.pathname, { replace: true, state: null });
+      return;
+    }
+
     const state = location.state as StockAnalysisNavigationState | null;
     const stateCode = typeof state?.stockCode === 'string' ? state.stockCode.trim() : '';
-    const queryCode = !stateCode ? (new URLSearchParams(location.search).get('stock') || '').trim() : '';
+    const queryCode = !stateCode ? (searchParams.get('stock') || '').trim() : '';
     const stockCode = stateCode || queryCode;
     if (!stockCode) {
       return;
@@ -874,7 +883,7 @@ const HomePage: React.FC = () => {
     if (state?.autoAnalyze) {
       handleSubmitAnalysis(stockCode, stockName || undefined, 'import', state.skills);
     }
-  }, [handleSubmitAnalysis, location.pathname, location.search, location.state, navigate, setQuery]);
+  }, [handleSubmitAnalysis, location.pathname, location.search, location.state, navigate, selectHistoryItem, setQuery]);
 
   const handleAskFollowUp = useCallback(() => {
     if (selectedReport?.meta.id === undefined || selectedReport.meta.reportType === 'market_review') {
@@ -1451,6 +1460,7 @@ const HomePage: React.FC = () => {
           onDailyHistoryDateChange={setDailyHistoryDate}
           dailyHistoryScrollMemory={dailyHistoryScrollMemory}
           marketReviewEntry={marketReviewEntry}
+          onOpenCockpit={() => navigate('/watchlist')}
           className="flex-1"
         />
       </div>
@@ -1469,6 +1479,7 @@ const HomePage: React.FC = () => {
       isStockIndexReady,
       isTaskPanelCollapsed,
       marketReviewEntry,
+      navigate,
       todayAnalysisLoadFailed,
       openTaskRunFlow,
       selectedReport?.meta.id,

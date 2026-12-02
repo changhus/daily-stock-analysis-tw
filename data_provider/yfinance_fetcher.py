@@ -859,6 +859,90 @@ class YfinanceFetcher(BaseFetcher):
             logger.warning(f"[Yfinance] Failed to fetch US index {user_code} realtime quote: {e}")
             return None
 
+    def _get_tw_exchange_realtime_quote(self, stock_code: str) -> Optional[UnifiedRealtimeQuote]:
+        """Fetch Taiwan realtime quote via TWSE MIS + cached official TWSE/TPEx PE/PB/yield."""
+        try:
+            from data_provider.tw_exchange_batch_fetcher import get_tw_stock_realtime_quote
+
+            symbol = self._convert_stock_code(stock_code)
+            raw = get_tw_stock_realtime_quote(symbol)
+            if not raw or raw.get("price") is None:
+                return None
+
+            price = _safe_float(raw.get("price"))
+            pre_close = _safe_float(raw.get("pre_close"))
+            open_price = _safe_float(raw.get("open"))
+            high = _safe_float(raw.get("high"))
+            low = _safe_float(raw.get("low"))
+            change_amount = _safe_float(raw.get("change_amount"))
+            change_pct = _safe_float(raw.get("change_pct"))
+            volume_lots = raw.get("volume_lots")
+            volume = int(volume_lots) * 1000 if volume_lots is not None else None
+            amount = _safe_float(raw.get("amount"))
+            if amount is None and volume is not None and price is not None:
+                amount = round(volume * price, 2)
+            amplitude = None
+            if high is not None and low is not None and pre_close and pre_close > 0:
+                amplitude = round(((high - low) / pre_close) * 100.0, 2)
+
+            pe_ratio = _safe_float(raw.get("pe_ratio"))
+            pb_ratio = _safe_float(raw.get("pb_ratio"))
+            name = (
+                str(raw.get("name") or "").strip()
+                or lookup_static_stock_name(symbol, STOCK_NAME_MAP)
+                or lookup_static_stock_name(stock_code, STOCK_NAME_MAP)
+                or ""
+            )
+            missing_fields = [
+                field
+                for field, value in {
+                    "price": price,
+                    "prev_close": pre_close,
+                    "volume": volume,
+                    "amount": amount,
+                    "pe_ratio": pe_ratio,
+                    "pb_ratio": pb_ratio,
+                }.items()
+                if value is None
+            ]
+            quote = UnifiedRealtimeQuote(
+                code=symbol,
+                name=name,
+                source=RealtimeSource.TWSE_MIS,
+                market="tw",
+                currency="TWD",
+                data_quality="partial" if missing_fields else "ok",
+                missing_fields=missing_fields or None,
+                price=price,
+                change_pct=round(change_pct, 2) if change_pct is not None else None,
+                change_amount=round(change_amount, 4) if change_amount is not None else None,
+                volume=volume,
+                amount=amount,
+                volume_ratio=None,
+                turnover_rate=None,
+                amplitude=amplitude,
+                open_price=open_price,
+                high=high,
+                low=low,
+                pre_close=pre_close,
+                pe_ratio=pe_ratio,
+                pb_ratio=pb_ratio,
+                total_mv=None,
+                circ_mv=None,
+                quote_date=raw.get("quote_date"),
+            )
+            logger.info(
+                "[TWSE-MIS] Fetched %s realtime quote: price=%s, chg=%s%%, pe=%s",
+                symbol,
+                price,
+                change_pct,
+                pe_ratio,
+            )
+            return quote
+        except Exception as exc:
+            logger.debug("[TWSE-MIS] Fast realtime quote fallback to yfinance for %s: %s", stock_code, exc)
+            return None
+
     def get_realtime_quote(self, stock_code: str) -> Optional[UnifiedRealtimeQuote]:
         """
         获取美股、港股、日韩台股票或美股指数实时行情数据
@@ -893,6 +977,13 @@ class YfinanceFetcher(BaseFetcher):
         ):
             logger.debug(f"[Yfinance] {stock_code} is not a supported US, HK, or JP/KR/TW symbol, skipping")
             return None
+
+        # Fast path for Taiwan stocks: query official TWSE MIS + cached TWSE/TPEx valuation
+        # (~0.2s) instead of slow per-ticker Yahoo Finance fast_info + info + history calls.
+        if self._is_tw_suffix_stock(stock_code):
+            tw_quote = self._get_tw_exchange_realtime_quote(stock_code)
+            if tw_quote is not None:
+                return tw_quote
 
         try:
             symbol = self._convert_stock_code(stock_code)

@@ -15,7 +15,9 @@ from contextvars import ContextVar
 import json
 import logging
 import math
+import os
 import re
+import threading
 import time
 from dataclasses import dataclass
 from typing import Optional, Dict, Any, Iterator, List, Tuple, Callable, Union
@@ -2395,28 +2397,32 @@ def _compact_prompt_pair_for_groq(
     system_prompt: str,
     user_prompt: str,
     *,
-    max_total_chars: int = 10200,
+    max_total_chars: int = 8400,
 ) -> Tuple[str, str]:
     """Compact system/user prompt text to fit Groq free-tier ITPM/TPM caps without losing financial data.
 
     Staged compaction:
-    1. Strip redundant indentation, blank lines, and horizontal rule dividers; drop
-       internal news relevance debug lines and duplicate headline snippets.
+    1. Strip redundant indentation, blank lines, markdown table dividers, and horizontal rules;
+       drop internal news relevance debug lines and duplicate headline snippets.
     2. If total length still exceeds ``max_total_chars``, trim the news section at line
-       boundaries while preserving all quantitative indicators and final task rules.
+       boundaries and verbose prose rationale while preserving all quantitative indicators
+       and final task/language rules.
     3. Last-resort guard: trim middle of user prompt before the final task section so
        schema and output-language instructions always remain intact.
     """
     if len(system_prompt) + len(user_prompt) <= max_total_chars:
         return system_prompt, user_prompt
 
+    def _is_table_divider(line: str) -> bool:
+        return bool(re.fullmatch(r"\|[\s:\-|]+\|", line))
+
     def _strip_layout_noise(text: str) -> str:
         cleaned_lines: List[str] = []
         for raw_line in text.splitlines():
             stripped = raw_line.strip()
-            if not stripped or stripped == "---":
+            if not stripped or stripped == "---" or _is_table_divider(stripped):
                 continue
-            cleaned_lines.append(stripped)
+            cleaned_lines.append(re.sub(r"[ \t]{2,}", " ", stripped))
         return "\n".join(cleaned_lines)
 
     comp_sys = _strip_layout_noise(system_prompt)
@@ -2425,7 +2431,7 @@ def _compact_prompt_pair_for_groq(
     prev_news_title = ""
     for raw_line in user_prompt.splitlines():
         stripped = raw_line.strip()
-        if not stripped or stripped == "---":
+        if not stripped or stripped == "---" or _is_table_divider(stripped):
             continue
         if stripped.startswith(("关联度:", "關聯度:", "关联度：", "關聯度：")):
             continue
@@ -2436,13 +2442,13 @@ def _compact_prompt_pair_for_groq(
             prev_news_title = title_match.group(1).strip()
         elif stripped.startswith("#"):
             prev_news_title = ""
-        user_lines.append(stripped)
+        user_lines.append(re.sub(r"[ \t]{2,}", " ", stripped))
     comp_user = "\n".join(user_lines)
 
     if len(comp_sys) + len(comp_user) <= max_total_chars:
         return comp_sys, comp_user
 
-    # Stage 2: trim the news section cleanly at line boundaries if still over budget.
+    # Stage 2a: trim the news section cleanly at line boundaries if still over budget.
     news_markers = ("## 📰 舆情情报", "## 📰 輿情情報", "## 📰 News")
     task_markers = ("## ✅ 分析任务", "## ✅ 分析任務", "## ✅ Analysis")
     news_idx = -1
@@ -2463,7 +2469,7 @@ def _compact_prompt_pair_for_groq(
             news_block = comp_user[news_idx:task_idx]
             after_news = comp_user[task_idx:]
             remaining_for_news = max(
-                900,
+                650,
                 max_total_chars - len(comp_sys) - len(before_news) - len(after_news) - 24,
             )
             if len(news_block) > remaining_for_news:
@@ -2481,8 +2487,21 @@ def _compact_prompt_pair_for_groq(
     if len(comp_sys) + len(comp_user) <= max_total_chars:
         return comp_sys, comp_user
 
+    # Stage 2b: drop verbose pre-computed prose bullets ("系统分析理由") while keeping numeric tables.
+    rationale_idx = comp_user.find("#### 系统分析理由")
+    if rationale_idx == -1:
+        rationale_idx = comp_user.find("#### 系統分析理由")
+    if rationale_idx != -1:
+        next_heading = re.search(r"\n#{2,4}\s+", comp_user[rationale_idx + 5:])
+        if next_heading:
+            end_rationale = rationale_idx + 5 + next_heading.start()
+            comp_user = comp_user[:rationale_idx].rstrip() + comp_user[end_rationale:]
+
+    if len(comp_sys) + len(comp_user) <= max_total_chars:
+        return comp_sys, comp_user
+
     # Stage 3: last-resort trim before final task instructions.
-    budget_for_user = max(2000, max_total_chars - len(comp_sys) - 32)
+    budget_for_user = max(1800, max_total_chars - len(comp_sys) - 32)
     if len(comp_user) > budget_for_user:
         task_idx = -1
         for marker in task_markers:
@@ -2490,7 +2509,7 @@ def _compact_prompt_pair_for_groq(
             if pos != -1:
                 task_idx = pos
                 break
-        if task_idx != -1 and (len(comp_user) - task_idx) < budget_for_user - 800:
+        if task_idx != -1 and (len(comp_user) - task_idx) < budget_for_user - 600:
             tail = comp_user[task_idx:]
             head_budget = budget_for_user - len(tail) - 20
             comp_user = comp_user[:head_budget].rstrip() + "\n...(truncated)\n" + tail
@@ -2498,6 +2517,258 @@ def _compact_prompt_pair_for_groq(
             comp_user = comp_user[:budget_for_user].rstrip() + "\n...(truncated)"
 
     return comp_sys, comp_user
+
+
+# Thread-safe round-robin and short-cooldown tracking for multi-model Groq pools.
+_GROQ_POOL_LOCK = threading.Lock()
+_GROQ_MODEL_COOLDOWN_UNTIL: Dict[str, float] = {}
+_GROQ_RR_COUNTER: int = 0
+_GROQ_MAX_SHORT_COOLDOWN_SECONDS = 50.0
+_GROQ_MAX_COOLDOWN_RETRY_ROUNDS = 6
+
+
+def _is_groq_route(model: str) -> bool:
+    return str(model or "").strip().lower().startswith("groq/")
+
+
+def _parse_groq_rate_limit_wait_seconds(error_text: str) -> Optional[float]:
+    """Return short retry wait seconds for Groq TPM/ITPM/OTPM/RPM 429, or None for daily/413/other errors."""
+    msg = str(error_text or "").lower()
+    if not msg:
+        return None
+    if any(tok in msg for tok in ("tokens per day", "requests per day", "(tpd)", "(rpd)")):
+        return None
+    if "output tokens per minute" in msg or "(otpm)" in msg:
+        return 15.0
+    if "request too large" in msg or "413" in msg:
+        return None
+    if not any(tok in msg for tok in ("rate limit", "ratelimiterror", "429")):
+        return None
+    match = re.search(r"try again in\s+(?:(\d+)m)?([0-9]+(?:\.[0-9]+)?)s", msg)
+    if match:
+        minutes = int(match.group(1) or 0)
+        seconds = float(match.group(2))
+        total = minutes * 60.0 + seconds
+        if total > 90.0:
+            return None
+        return max(1.0, total)
+    return 15.0
+
+
+def _parse_groq_daily_limit_cooldown_seconds(error_text: str) -> Optional[float]:
+    """Return long cooldown seconds when a Groq model hits its daily TPD/RPD quota."""
+    msg = str(error_text or "").lower()
+    if not any(tok in msg for tok in ("tokens per day", "requests per day", "(tpd)", "(rpd)")):
+        return None
+    match = re.search(r"try again in\s+(?:(\d+)h)?(?:(\d+)m)?([0-9]+(?:\.[0-9]+)?)s", msg)
+    if match:
+        hours = int(match.group(1) or 0)
+        minutes = int(match.group(2) or 0)
+        seconds = float(match.group(3))
+        total = hours * 3600.0 + minutes * 60.0 + seconds
+        return max(60.0, min(total, 1800.0))
+    return 300.0
+
+
+def _record_groq_model_cooldown(model: str, wait_seconds: float, *, now: Optional[float] = None) -> None:
+    cur = time.monotonic() if now is None else now
+    expiry = cur + max(1.0, float(wait_seconds)) + 1.0
+    with _GROQ_POOL_LOCK:
+        prev = _GROQ_MODEL_COOLDOWN_UNTIL.get(model, 0.0)
+        if expiry > prev:
+            _GROQ_MODEL_COOLDOWN_UNTIL[model] = expiry
+
+
+def _get_min_groq_cooldown_remaining(models: List[str], *, now: Optional[float] = None) -> float:
+    cur = time.monotonic() if now is None else now
+    with _GROQ_POOL_LOCK:
+        remains = [max(0.0, _GROQ_MODEL_COOLDOWN_UNTIL.get(m, 0.0) - cur) for m in models]
+    return min(remains) if remains else 0.0
+
+
+def _order_models_with_groq_pool(models: List[str], *, now: Optional[float] = None) -> List[str]:
+    """Round-robin across ready Groq models and defer cooling buckets while preserving non-Groq fallback order."""
+    global _GROQ_RR_COUNTER
+    groq_models = [m for m in models if _is_groq_route(m)]
+    other_models = [m for m in models if not _is_groq_route(m)]
+    if len(groq_models) < 2:
+        return list(models)
+
+    cur = time.monotonic() if now is None else now
+    with _GROQ_POOL_LOCK:
+        ready = [m for m in groq_models if _GROQ_MODEL_COOLDOWN_UNTIL.get(m, 0.0) <= cur]
+        cooling = sorted(
+            [m for m in groq_models if _GROQ_MODEL_COOLDOWN_UNTIL.get(m, 0.0) > cur],
+            key=lambda m: _GROQ_MODEL_COOLDOWN_UNTIL.get(m, 0.0),
+        )
+        if len(ready) >= 2:
+            offset = _GROQ_RR_COUNTER % len(ready)
+            _GROQ_RR_COUNTER += 1
+            ready = ready[offset:] + ready[:offset]
+    return ready + cooling + other_models
+
+
+def _sleep_with_cancellation(seconds: float) -> None:
+    """Sleep up to ``seconds`` in short increments while honoring stock cancellation."""
+    deadline = time.monotonic() + max(0.0, float(seconds))
+    while True:
+        raise_if_stock_cancelled()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(0.5, remaining))
+
+
+# Thread-safe local Strata concurrency gate + unreachable bypass for hybrid Strata/Groq scheduling.
+_STRATA_LOCK = threading.Lock()
+_STRATA_COND = threading.Condition(_STRATA_LOCK)
+_STRATA_INFLIGHT: int = 0
+_STRATA_UNREACHABLE_UNTIL: float = 0.0
+_STRATA_UNREACHABLE_COOLDOWN_SECONDS = 30.0
+
+
+def _get_strata_max_concurrency() -> int:
+    raw = os.getenv("LLM_STRATA_MAX_CONCURRENCY", "1")
+    try:
+        val = int(str(raw).strip())
+    except (TypeError, ValueError):
+        val = 1
+    return max(1, min(val, 4))
+
+
+def _is_strata_groq_overflow_enabled() -> bool:
+    raw = str(os.getenv("LLM_STRATA_GROQ_OVERFLOW_ENABLED", "true")).strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def _is_local_strata_route(model: str, config: Any) -> bool:
+    """Return True when ``model`` targets the configured local Strata OpenAI-compatible server."""
+    if not model or _is_groq_route(model):
+        return False
+    lowered = str(model).strip().lower()
+    if lowered.startswith(("ollama/", "ollama_chat/")):
+        return False
+    strata_base = normalize_endpoint_url(os.getenv("LLM_STRATA_BASE_URL", "") or "")
+    for entry in getattr(config, "llm_model_list", None) or []:
+        if not isinstance(entry, dict) or entry.get("model_name") != model:
+            continue
+        params = entry.get("litellm_params") or {}
+        api_base = normalize_endpoint_url(str(params.get("api_base") or ""))
+        if not api_base:
+            continue
+        if strata_base and api_base == strata_base:
+            return True
+        if (
+            ("127.0.0.1:" in api_base or "localhost:" in api_base)
+            and ":11434" not in api_base
+            and str((entry.get("model_info") or {}).get("dsa_channel_protocol") or "").lower() == "openai"
+        ):
+            return True
+    return False
+
+
+def _is_strata_reachable(*, now: Optional[float] = None) -> bool:
+    cur = time.monotonic() if now is None else now
+    with _STRATA_LOCK:
+        return cur >= _STRATA_UNREACHABLE_UNTIL
+
+
+def _mark_strata_unreachable(
+    cooldown_seconds: float = _STRATA_UNREACHABLE_COOLDOWN_SECONDS,
+    *,
+    now: Optional[float] = None,
+) -> None:
+    global _STRATA_UNREACHABLE_UNTIL
+    cur = time.monotonic() if now is None else now
+    with _STRATA_COND:
+        _STRATA_UNREACHABLE_UNTIL = max(_STRATA_UNREACHABLE_UNTIL, cur + max(5.0, float(cooldown_seconds)))
+        _STRATA_COND.notify_all()
+
+
+def _mark_strata_reachable() -> None:
+    global _STRATA_UNREACHABLE_UNTIL
+    with _STRATA_COND:
+        _STRATA_UNREACHABLE_UNTIL = 0.0
+
+
+def _try_acquire_strata_slot(*, now: Optional[float] = None) -> bool:
+    global _STRATA_INFLIGHT
+    cur = time.monotonic() if now is None else now
+    max_conc = _get_strata_max_concurrency()
+    with _STRATA_COND:
+        if cur < _STRATA_UNREACHABLE_UNTIL:
+            return False
+        if _STRATA_INFLIGHT < max_conc:
+            _STRATA_INFLIGHT += 1
+            return True
+        return False
+
+
+def _release_strata_slot() -> None:
+    global _STRATA_INFLIGHT
+    with _STRATA_COND:
+        if _STRATA_INFLIGHT > 0:
+            _STRATA_INFLIGHT -= 1
+        _STRATA_COND.notify_all()
+
+
+def _is_strata_connection_error(exc: Exception, safe_error_text: str) -> bool:
+    if isinstance(exc, (ConnectionRefusedError, ConnectionError, TimeoutError)):
+        return True
+    msg = f"{type(exc).__name__} {safe_error_text}".lower()
+    return any(
+        tok in msg
+        for tok in (
+            "connection refused",
+            "winerror 10061",
+            "connecterror",
+            "connecttimeout",
+            "all connection attempts failed",
+            "failed to establish a new connection",
+            "cannot connect to host",
+            "actively refused",
+        )
+    )
+
+
+def _get_ready_groq_models(groq_models: List[str], *, now: Optional[float] = None) -> List[str]:
+    cur = time.monotonic() if now is None else now
+    with _GROQ_POOL_LOCK:
+        return [m for m in groq_models if _GROQ_MODEL_COOLDOWN_UNTIL.get(m, 0.0) <= cur]
+
+
+def _get_eligible_groq_models(groq_models: List[str], *, now: Optional[float] = None) -> List[str]:
+    cur = time.monotonic() if now is None else now
+    with _GROQ_POOL_LOCK:
+        return [
+            m for m in groq_models
+            if (_GROQ_MODEL_COOLDOWN_UNTIL.get(m, 0.0) - cur) <= _GROQ_MAX_SHORT_COOLDOWN_SECONDS
+        ]
+
+
+def _wait_for_strata_or_groq_ready(
+    groq_models: List[str],
+    *,
+    allow_strata: bool = True,
+    max_wait_seconds: float = 120.0,
+) -> str:
+    """Wait until either a Strata slot is acquired or a Groq bucket cools down."""
+    deadline = time.monotonic() + max(0.5, float(max_wait_seconds))
+    while True:
+        raise_if_stock_cancelled()
+        now = time.monotonic()
+        if allow_strata and _try_acquire_strata_slot(now=now):
+            return "strata"
+        if groq_models and _get_ready_groq_models(groq_models, now=now):
+            return "groq"
+        if allow_strata and not _is_strata_reachable(now=now):
+            # Strata just turned unreachable while we were waiting; wake caller immediately.
+            return "strata_unreachable"
+        remaining = deadline - now
+        if remaining <= 0:
+            return "timeout"
+        with _STRATA_COND:
+            _STRATA_COND.wait(timeout=min(0.5, remaining))
 
 
 class GeminiAnalyzer:
@@ -4383,20 +4654,100 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
         last_usage: Dict[str, Any] = {}
         effective_system_prompt = system_prompt or self.TEXT_SYSTEM_PROMPT
         router_model_names = set(get_configured_llm_models(config.llm_model_list))
-        for model in models_to_try:
-            raise_if_stock_cancelled()
-            last_model = model
-            origins = route_deployment_origins(config.llm_model_list, model)
-            model_stream = bool(stream and not origins.has_hermes)
-            recovery_model_list = config.llm_model_list
-            legacy_router_model_list = getattr(self, "_legacy_router_model_list", None) or []
-            if legacy_router_model_list and model == config.litellm_model and not use_channel_router:
-                recovery_model_list = legacy_router_model_list
-            usage_model, usage_provider = resolved_model_provider_identity(model, recovery_model_list)
-            if usage_provider:
-                last_provider = usage_provider
+        strata_models = [m for m in models_to_try if _is_local_strata_route(m, config)]
+        groq_models = [m for m in models_to_try if _is_groq_route(m)]
+        other_models = [m for m in models_to_try if m not in strata_models and m not in groq_models]
+        groq_retry_round = 0
+        groq_short_rl_this_round = False
+        strata_tried = False
+        strata_slot_held = False
 
+        def _enter_groq_or_fallback() -> Tuple[str, List[str]]:
+            if groq_models:
+                wait_g = _get_min_groq_cooldown_remaining(groq_models)
+                if 0.0 < wait_g <= _GROQ_MAX_SHORT_COOLDOWN_SECONDS:
+                    logger.info(
+                        "[LiteLLM] All %d groq model(s) cooling; waiting %.1fs before dispatch",
+                        len(groq_models),
+                        wait_g,
+                    )
+                    _sleep_with_cancellation(wait_g)
+                eligible_g = _get_eligible_groq_models(groq_models)
+                if eligible_g:
+                    return "groq", _order_models_with_groq_pool(eligible_g)
+            return "fallback", list(other_models)
+
+        if strata_models:
+            raise_if_stock_cancelled()
+            if _try_acquire_strata_slot():
+                strata_slot_held = True
+                strata_tried = True
+                phase = "strata"
+                pending_models = list(strata_models)
+            elif not _is_strata_reachable():
+                logger.info(
+                    "[LiteLLM] Local Strata route in unreachable cooldown; dispatching directly to fallback"
+                )
+                phase, pending_models = _enter_groq_or_fallback()
+            elif _is_strata_groq_overflow_enabled() and groq_models and _get_ready_groq_models(groq_models):
+                ready_groq = _get_ready_groq_models(groq_models)
+                logger.info(
+                    "[LiteLLM] Local Strata slot busy; overflowing in parallel to %d ready groq model(s)",
+                    len(ready_groq),
+                )
+                phase = "groq"
+                pending_models = _order_models_with_groq_pool(ready_groq)
+            else:
+                wait_groq = groq_models if _is_strata_groq_overflow_enabled() else []
+                logger.info(
+                    "[LiteLLM] Local Strata slot busy; waiting for Strata slot or ready Groq bucket"
+                )
+                outcome = _wait_for_strata_or_groq_ready(
+                    wait_groq,
+                    allow_strata=True,
+                    max_wait_seconds=120.0,
+                )
+                if outcome == "strata":
+                    strata_slot_held = True
+                    strata_tried = True
+                    phase = "strata"
+                    pending_models = list(strata_models)
+                elif outcome == "groq":
+                    ready_groq = _get_ready_groq_models(groq_models)
+                    phase = "groq"
+                    pending_models = _order_models_with_groq_pool(ready_groq or groq_models)
+                else:
+                    phase, pending_models = _enter_groq_or_fallback()
+        elif groq_models:
+            phase, pending_models = _enter_groq_or_fallback()
+        else:
+            phase = "fallback"
+            pending_models = list(other_models)
+
+        while pending_models:
+            model = pending_models.pop(0)
+            is_strata_attempt = phase == "strata"
+            if is_strata_attempt and not strata_slot_held:
+                if _try_acquire_strata_slot():
+                    strata_slot_held = True
+                else:
+                    phase, pending_models = _enter_groq_or_fallback()
+                    continue
+            iteration_holds_strata = strata_slot_held
+            strata_slot_held = False
+            uses_router = False
             try:
+                raise_if_stock_cancelled()
+                last_model = model
+                origins = route_deployment_origins(config.llm_model_list, model)
+                model_stream = bool(stream and not origins.has_hermes)
+                recovery_model_list = config.llm_model_list
+                legacy_router_model_list = getattr(self, "_legacy_router_model_list", None) or []
+                if legacy_router_model_list and model == config.litellm_model and not use_channel_router:
+                    recovery_model_list = legacy_router_model_list
+                usage_model, usage_provider = resolved_model_provider_identity(model, recovery_model_list)
+                if usage_provider:
+                    last_provider = usage_provider
                 def _attach_usage_audit(
                     usage: Dict[str, Any],
                     messages: List[Dict[str, Any]],
@@ -4614,6 +4965,13 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
                         raise
                     except Exception as exc:
                         safe_error = self._sanitize_litellm_exception_text(exc, config=config, model=model)
+                        if is_groq_model and (
+                            _parse_groq_rate_limit_wait_seconds(safe_error) is not None
+                            or _parse_groq_daily_limit_cooldown_seconds(safe_error) is not None
+                            or "request too large" in safe_error.lower()
+                            or "413" in safe_error.lower()
+                        ):
+                            raise
                         logger.warning(
                             "[LiteLLM] %s stream request failed before first chunk, falling back to non-stream: %s",
                             model,
@@ -4642,6 +5000,8 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
                         recorder.record(_stream_usage, actual_model)
                     if response_validator is not None:
                         response_validator(_stream_text)
+                    if is_strata_attempt:
+                        _mark_strata_reachable()
                     return _stream_text, actual_model, _stream_usage
 
                 response = call_litellm_with_param_recovery(
@@ -4702,10 +5062,15 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
                         last_provider = response_provider
                     if response_validator is not None:
                         response_validator(content)
+                    if is_strata_attempt:
+                        _mark_strata_reachable()
                     return (content, actual_model, usage)
                 raise ValueError("LLM returned empty response")
 
             except Exception as e:
+                if iteration_holds_strata:
+                    _release_strata_slot()
+                    iteration_holds_strata = False
                 raise_if_stock_cancelled()
                 if uses_router:
                     router_model, router_provider = self._resolve_router_failure_identity(
@@ -4722,7 +5087,99 @@ Output strictly in the following JSON format. This is a complete Decision Dashbo
                 last_error_code = getattr(e, "error_code", None)
                 last_error_message = safe_error
                 last_error = RuntimeError(f"{type(e).__name__}: {safe_error}")
+                if is_strata_attempt:
+                    if _is_strata_connection_error(e, safe_error):
+                        _mark_strata_unreachable()
+                        logger.info(
+                            "[LiteLLM] Local Strata route %s unreachable; bypassing for %.0fs and switching to fallback",
+                            model,
+                            _STRATA_UNREACHABLE_COOLDOWN_SECONDS,
+                        )
+                    if not pending_models:
+                        phase, pending_models = _enter_groq_or_fallback()
+                    continue
+                if _is_groq_route(model):
+                    rl_wait = _parse_groq_rate_limit_wait_seconds(safe_error)
+                    if rl_wait is not None:
+                        _record_groq_model_cooldown(model, rl_wait)
+                        groq_short_rl_this_round = True
+                    else:
+                        daily_wait = _parse_groq_daily_limit_cooldown_seconds(safe_error)
+                        if daily_wait is not None:
+                            _record_groq_model_cooldown(model, daily_wait)
+                            logger.info(
+                                "[LiteLLM] Groq model %s hit daily limit; cooling for %.0fs",
+                                model,
+                                daily_wait,
+                            )
+                if not pending_models and phase == "groq":
+                    if strata_models and not strata_tried and _try_acquire_strata_slot():
+                        strata_slot_held = True
+                        strata_tried = True
+                        phase = "strata"
+                        pending_models = list(strata_models)
+                        logger.info("[LiteLLM] Local Strata slot freed; routing from Groq back to Strata primary")
+                        continue
+                    if (
+                        groq_short_rl_this_round
+                        and groq_retry_round < _GROQ_MAX_COOLDOWN_RETRY_ROUNDS
+                    ):
+                        wait_s = _get_min_groq_cooldown_remaining(groq_models)
+                        if 0.0 < wait_s <= _GROQ_MAX_SHORT_COOLDOWN_SECONDS:
+                            groq_retry_round += 1
+                            groq_short_rl_this_round = False
+                            if strata_models and not strata_tried and _is_strata_reachable():
+                                logger.info(
+                                    "[LiteLLM] Groq models cooling (%.1fs); waiting for Strata slot or Groq retry (round %d/%d)",
+                                    wait_s,
+                                    groq_retry_round,
+                                    _GROQ_MAX_COOLDOWN_RETRY_ROUNDS,
+                                )
+                                outcome = _wait_for_strata_or_groq_ready(
+                                    groq_models,
+                                    allow_strata=True,
+                                    max_wait_seconds=wait_s,
+                                )
+                                if outcome == "strata":
+                                    strata_slot_held = True
+                                    strata_tried = True
+                                    phase = "strata"
+                                    pending_models = list(strata_models)
+                                    continue
+                            else:
+                                logger.info(
+                                    "[LiteLLM] All groq models hit short TPM limit; waiting %.1fs before retry (round %d/%d)",
+                                    wait_s,
+                                    groq_retry_round,
+                                    _GROQ_MAX_COOLDOWN_RETRY_ROUNDS,
+                                )
+                                _sleep_with_cancellation(wait_s)
+                            active_groq = _get_eligible_groq_models(groq_models)
+                            if active_groq:
+                                pending_models = _order_models_with_groq_pool(active_groq)
+                                continue
+                    if strata_models and not strata_tried and _is_strata_reachable():
+                        logger.info(
+                            "[LiteLLM] Groq overflow exhausted; waiting for local Strata slot before emergency fallback"
+                        )
+                        outcome = _wait_for_strata_or_groq_ready(
+                            [],
+                            allow_strata=True,
+                            max_wait_seconds=120.0,
+                        )
+                        if outcome == "strata":
+                            strata_slot_held = True
+                            strata_tried = True
+                            phase = "strata"
+                            pending_models = list(strata_models)
+                            continue
+                    phase = "fallback"
+                    pending_models = list(other_models)
                 continue
+            finally:
+                if iteration_holds_strata:
+                    _release_strata_slot()
+                    iteration_holds_strata = False
 
         raise _AllModelsFailedError(
             f"All LLM models failed (tried {len(models_to_try)} model(s)). Last error: {last_error}",

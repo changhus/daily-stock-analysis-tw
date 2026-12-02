@@ -19,6 +19,8 @@ import { resolveLoginRedirect } from './utils/loginRedirect';
 import './App.css';
 
 const HomePage = lazy(() => import('./pages/HomePage'));
+const WatchlistCockpitPage = lazy(() => import('./pages/WatchlistCockpitPage'));
+const DualEngineComparePage = lazy(() => import('./pages/DualEngineComparePage'));
 const BacktestPage = lazy(() => import('./pages/BacktestPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
@@ -89,6 +91,8 @@ const AppContent: React.FC = () => {
 
 const routeChildren = [
   { path: '/', element: <HomePage /> },
+  { path: '/watchlist', element: <WatchlistCockpitPage /> },
+  { path: '/compare', element: <DualEngineComparePage /> },
   { path: '/chat', element: <ChatPage /> },
   { path: '/portfolio', element: <PortfolioPage /> },
   { path: '/decision-signals', element: <DecisionSignalsPage /> },

@@ -344,6 +344,28 @@ class ScreeningRun(Base):
     )
 
 
+class RadarCompareSnapshot(Base):
+    """Imported tw_stock_radar screener snapshot for dual-engine comparison & T+N showdown."""
+
+    __tablename__ = 'radar_compare_snapshots'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    snapshot_id = Column(String(64), nullable=False, unique=True, index=True)
+    trade_date = Column(String(16), nullable=False, index=True)
+    source_name = Column(String(128), nullable=False, default='tw_stock_radar')
+    scope = Column(String(64), nullable=False, default='all')
+    universe_scanned = Column(Integer, nullable=False, default=0)
+    passed_liquidity = Column(Integer, nullable=False, default=0)
+    red_flag_excluded = Column(Integer, nullable=False, default=0)
+    pick_count = Column(Integer, nullable=False, default=0)
+    payload_json = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.now, nullable=False, index=True)
+
+    __table_args__ = (
+        Index('ix_radar_compare_date_created', 'trade_date', 'created_at'),
+    )
+
+
 class AnalysisHistory(Base):
     """
     分析结果历史记录模型

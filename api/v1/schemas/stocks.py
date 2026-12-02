@@ -194,3 +194,300 @@ class StockProfileResponse(BaseModel):
     portfolio: StockProfilePortfolioBlock
     monitors: StockProfileMonitorBlock
     evidence_quality: StockProfileEvidenceQuality
+
+
+class WatchlistBoardItem(BaseModel):
+    """自選戰情室單檔個股聚合資料"""
+
+    stock_code: str = Field(..., description="標準化股票代號")
+    base_code: str = Field(..., description="不含後綴之證券代號")
+    stock_name: str = Field(..., description="股票名稱")
+    market_badge: str = Field("上市", description="市場別標籤（上市/上櫃/興櫃）")
+    price: Optional[float] = Field(None, description="最新成交價")
+    pre_close: Optional[float] = Field(None, description="昨收價")
+    change_amount: Optional[float] = Field(None, description="漲跌額")
+    change_pct: Optional[float] = Field(None, description="漲跌幅 (%)")
+    open: Optional[float] = Field(None, description="開盤價")
+    high: Optional[float] = Field(None, description="最高價")
+    low: Optional[float] = Field(None, description="最低價")
+    volume_lots: Optional[int] = Field(None, description="成交張數")
+    quote_time: Optional[str] = Field(None, description="報價時間")
+    quote_date: Optional[str] = Field(None, description="報價交易日")
+    quote_source: Optional[str] = Field(None, description="報價來源")
+    pe_ratio: Optional[float] = Field(None, description="官方本益比")
+    pb_ratio: Optional[float] = Field(None, description="官方股價淨值比")
+    dividend_yield: Optional[float] = Field(None, description="官方殖利率 (%)")
+    foreign_net_lots: Optional[int] = Field(None, description="外資買賣超（張）")
+    trust_net_lots: Optional[int] = Field(None, description="投信買賣超（張）")
+    dealer_net_lots: Optional[int] = Field(None, description="自營商買賣超（張）")
+    inst_total_lots: Optional[int] = Field(None, description="三大法人合計買賣超（張）")
+    inst_date: Optional[str] = Field(None, description="三大法人資料日期")
+    mops_count: int = Field(0, description="近期 MOPS 重大訊息數量")
+    mops_latest_title: Optional[str] = Field(None, description="最新一則重大訊息主旨")
+    mops_latest_date: Optional[str] = Field(None, description="最新重大訊息日期")
+    sparkline: List[float] = Field(default_factory=list, description="近 7 日收盤價迷你走勢")
+    ma5: Optional[float] = Field(None, description="5 日均價")
+    bias_ma5: Optional[float] = Field(None, description="MA5 乖離率 (%)")
+    record_id: Optional[int] = Field(None, description="最新 AI 分析紀錄 ID")
+    query_id: Optional[str] = Field(None, description="最新 AI 分析 Query ID")
+    sentiment_score: Optional[int] = Field(None, description="AI 綜合評分 (0-100)")
+    operation_advice: Optional[str] = Field(None, description="AI 操作建議")
+    action: Optional[str] = Field(None, description="標準化動作分類 (buy/hold/sell)")
+    action_label: Optional[str] = Field(None, description="標準化動作標籤")
+    trend_prediction: Optional[str] = Field(None, description="趨勢預測")
+    confidence_level: Optional[str] = Field(None, description="信心等級")
+    ideal_buy: Optional[float] = Field(None, description="理想買點")
+    secondary_buy: Optional[float] = Field(None, description="次優買點")
+    stop_loss: Optional[float] = Field(None, description="停損價位")
+    take_profit: Optional[float] = Field(None, description="目標停利價")
+    one_sentence: Optional[str] = Field(None, description="一句話核心結論")
+    model_used: Optional[str] = Field(None, description="最新報告使用的 AI 模型")
+    analyzed_at: Optional[str] = Field(None, description="最新分析時間")
+    analyzed_today: bool = Field(False, description="今日是否已完成分析")
+    task_status: Optional[str] = Field(None, description="目前任務狀態 (pending/processing)")
+    task_progress: Optional[int] = Field(None, description="目前任務進度 (0-100)")
+    task_message: Optional[str] = Field(None, description="目前任務訊息")
+    yahoo_url: str = Field("", description="Yahoo 奇摩股市報價連結")
+    twse_url: str = Field("", description="證交所即時五檔連結")
+    mops_url: str = Field("", description="公開資訊觀測站重訊連結")
+
+
+class WatchlistBoardSummary(BaseModel):
+    """自選戰情室 KPI 匯總"""
+
+    analyzed_today: int = 0
+    pending_today: int = 0
+    buy_count: int = 0
+    hold_count: int = 0
+    sell_count: int = 0
+    rising_count: int = 0
+    falling_count: int = 0
+    running_tasks: int = 0
+
+
+class WatchlistBoardLlmEngine(BaseModel):
+    """混合 AI 推理引擎狀態"""
+
+    primary_model: str = ""
+    strata_enabled: bool = False
+    strata_online: bool = False
+    strata_reachable: bool = False
+    strata_max_concurrency: int = 1
+    groq_overflow_enabled: bool = False
+    groq_model_count: int = 0
+    max_workers: int = 1
+
+
+class WatchlistBoardResponse(BaseModel):
+    """自選戰情室完整回應"""
+
+    updated_at: str
+    total: int
+    summary: WatchlistBoardSummary
+    llm_engine: WatchlistBoardLlmEngine
+    items: List[WatchlistBoardItem] = Field(default_factory=list)
+
+
+class SmartImportItem(BaseModel):
+    """AI 聰明匯入單筆辨識結果"""
+
+    stock_code: str = Field(..., description="標準化台股代號 (.TW/.TWO)")
+    base_code: str = Field(..., description="不含後綴代號")
+    stock_name: str = Field(..., description="台股中文名稱")
+    market_badge: str = Field("上市", description="市場別標籤")
+    matched_text: str = Field("", description="原始比對片段")
+    matched_by: Literal["exact_code", "name_match", "ai_semantic", "image_vision"] = Field(
+        "exact_code",
+        description="辨識方式",
+    )
+    confidence: str = Field("high", description="信心程度 (high/medium/low)")
+    already_in_watchlist: bool = Field(False, description="是否已存在於自選清單")
+
+
+class SmartImportResponse(BaseModel):
+    """AI 聰明匯入解析回應"""
+
+    items: List[SmartImportItem] = Field(default_factory=list)
+    total: int = 0
+    new_count: int = 0
+    existing_count: int = 0
+    ai_used: bool = False
+    message: str = ""
+
+
+class BatchWatchlistAddRequest(BaseModel):
+    """批次加入自選請求"""
+
+    stock_codes: List[str] = Field(..., min_length=1, max_length=200, description="欲批次加入的股票代號清單")
+
+
+class BatchWatchlistAddResponse(BaseModel):
+    """批次加入自選回應"""
+
+    stock_codes: List[str] = Field(default_factory=list, description="更新後的完整自選清單")
+    added_codes: List[str] = Field(default_factory=list, description="本次新增成功的代號")
+    skipped_codes: List[str] = Field(default_factory=list, description="已存在或略過的代號")
+    message: str = ""
+
+
+class RadarSnapshotMeta(BaseModel):
+    """匯入的 tw_stock_radar 快照摘要"""
+
+    snapshot_id: str
+    trade_date: str
+    source_name: str
+    scope: str = "all"
+    pick_count: int = 0
+    universe_scanned: int = 0
+    passed_liquidity: int = 0
+    red_flag_excluded: int = 0
+    disposal_count: int = 0
+    notice_count: int = 0
+    created_at: Optional[str] = None
+
+
+class RadarImportAckResponse(BaseModel):
+    """匯入或同步 Radar 快照回應"""
+
+    snapshot_id: str
+    trade_date: str
+    source_name: str
+    scope: str
+    pick_count: int
+    universe_scanned: int = 0
+    disposal_count: int = 0
+    notice_count: int = 0
+    file_path: Optional[str] = None
+    message: str = ""
+
+
+class RadarCompareItem(BaseModel):
+    """雙引擎比對單檔個股完整資料"""
+
+    stock_code: str
+    base_code: str
+    stock_name: str
+    market_badge: str = "上市"
+    in_personal_watchlist: bool = False
+    price: Optional[float] = None
+    change_pct: Optional[float] = None
+    sparkline: List[float] = Field(default_factory=list)
+    inst_streak_days: Optional[int] = None
+    inst_streak_label: Optional[str] = None
+    price_up_streak: Optional[int] = None
+    risk_reward_ratio: Optional[float] = None
+    distance_to_ideal_buy_pct: Optional[float] = None
+    orange_highlight: bool = False
+    orange_score: int = 0
+    orange_checks: Dict[str, bool] = Field(default_factory=dict)
+    consensus_score: Optional[float] = None
+    consensus_tier: str
+    consensus_label: str
+    is_disposal: bool = False
+    is_notice: bool = False
+    in_radar: bool = False
+    radar_rank: Optional[int] = None
+    radar_score: Optional[float] = None
+    radar_recommendation: Optional[str] = None
+    radar_industry: Optional[str] = None
+    radar_pe: Optional[float] = None
+    radar_pb: Optional[float] = None
+    radar_yield: Optional[float] = None
+    radar_rev_yoy: Optional[float] = None
+    radar_rev_cum_yoy: Optional[float] = None
+    radar_foreign_5d: Optional[int] = None
+    radar_trust_5d: Optional[int] = None
+    radar_turnover_m: Optional[float] = None
+    radar_risk_level: Optional[str] = None
+    radar_reasons: List[str] = Field(default_factory=list)
+    radar_theme_tags: List[str] = Field(default_factory=list)
+    dsa_covered: bool = False
+    dsa_record_id: Optional[int] = None
+    dsa_score: Optional[int] = None
+    dsa_action: Optional[str] = None
+    dsa_action_label: Optional[str] = None
+    dsa_bias_ma5: Optional[float] = None
+    dsa_ideal_buy: Optional[float] = None
+    dsa_stop_loss: Optional[float] = None
+    dsa_take_profit: Optional[float] = None
+    dsa_one_sentence: Optional[str] = None
+    dsa_model_used: Optional[str] = None
+    dsa_analyzed_at: Optional[str] = None
+    dsa_analyzed_today: bool = False
+    task_status: Optional[str] = None
+    task_progress: Optional[int] = None
+    yahoo_url: str = ""
+    twse_url: str = ""
+    mops_url: str = ""
+
+
+class RadarCompareSummary(BaseModel):
+    radar_total: int = 0
+    dsa_covered: int = 0
+    pending_dsa: int = 0
+    s_consensus_count: int = 0
+    overheated_count: int = 0
+    dsa_only_count: int = 0
+    veto_count: int = 0
+    top35_count: int = 0
+    top100_count: int = 0
+    orange_highlight_count: int = 0
+    near_orange_count: int = 0
+    inst_buy_streak_count: int = 0
+    inst_sell_streak_count: int = 0
+    running_tasks: int = 0
+
+
+class RadarCompareResponse(BaseModel):
+    has_snapshot: bool = False
+    local_radar_detected: bool = False
+    local_radar_path: Optional[str] = None
+    snapshots: List[RadarSnapshotMeta] = Field(default_factory=list)
+    active_snapshot: Optional[RadarSnapshotMeta] = None
+    radar_weight: float = 0.5
+    available_industries: List[str] = Field(default_factory=list)
+    summary: RadarCompareSummary
+    pending_radar_top35_codes: List[str] = Field(default_factory=list)
+    pending_radar_top100_codes: List[str] = Field(default_factory=list)
+    pending_radar_all_codes: List[str] = Field(default_factory=list)
+    top35: List[RadarCompareItem] = Field(default_factory=list)
+    top100: List[RadarCompareItem] = Field(default_factory=list)
+    all_items: List[RadarCompareItem] = Field(default_factory=list)
+
+
+class AccuracyHorizonMetrics(BaseModel):
+    evaluated_count: int = 0
+    pending_count: int = 0
+    win_rate_pct: Optional[float] = None
+    avg_return_pct: Optional[float] = None
+    median_return_pct: Optional[float] = None
+    best_return_pct: Optional[float] = None
+    worst_return_pct: Optional[float] = None
+
+
+class AccuracyEngineSummary(BaseModel):
+    label: str
+    by_horizon: Dict[str, AccuracyHorizonMetrics] = Field(default_factory=dict)
+
+
+class AccuracyTradeRow(BaseModel):
+    engine: str
+    horizon: int
+    trade_date: str
+    stock_code: str
+    stock_name: str
+    radar_score: Optional[float] = None
+    dsa_score: Optional[int] = None
+    entry_price: Optional[float] = None
+    exit_price: Optional[float] = None
+    exit_date: Optional[str] = None
+    return_pct: float
+
+
+class RadarAccuracyShowdownResponse(BaseModel):
+    snapshots_total: int = 0
+    top_n: int = 35
+    horizons: List[int] = Field(default_factory=lambda: [5, 10, 20])
+    engines: Dict[str, AccuracyEngineSummary] = Field(default_factory=dict)
+    recent_trades: List[AccuracyTradeRow] = Field(default_factory=list)
+    note: str = ""

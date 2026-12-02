@@ -18,6 +18,7 @@ import threading
 import time
 import unicodedata
 from abc import ABC, abstractmethod
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -2481,16 +2482,20 @@ class SearchService:
     )
     _OFFICIAL_SOURCE_TERMS = (
         "cninfo", "sse.com", "szse.cn", "hkexnews", "sec.gov", "nasdaq.com",
-        "nyse.com", "上交所", "深交所", "港交所", "证券交易所",
+        "nyse.com", "twse.com.tw", "tpex.org.tw", "mops.twse.com.tw",
+        "上交所", "深交所", "港交所", "证券交易所", "證交所", "櫃買中心", "公開資訊觀測站",
+        "TWSE 重大訊息", "TPEx 重大訊息",
     )
     _OFFICIAL_SOURCE_HOSTS = (
         "cninfo.com.cn", "sse.com", "sse.com.cn", "szse.cn", "hkexnews.hk",
-        "sec.gov", "nasdaq.com", "nyse.com",
+        "sec.gov", "nasdaq.com", "nyse.com", "twse.com.tw", "tpex.org.tw",
+        "mops.twse.com.tw",
     )
     _OFFICIAL_SOURCE_LABELS = (
         "cninfo", "hkexnews", "巨潮资讯", "巨潮资讯网",
         "上交所", "深交所", "港交所", "证券交易所",
         "上海证券交易所", "深圳证券交易所", "香港交易所", "香港联合交易所",
+        "TWSE 重大訊息", "TPEx 重大訊息", "公開資訊觀測站", "證交所", "櫃買中心",
     )
     _LOW_QUALITY_DOWNLOAD_ACTION_TERMS = (
         "下载", "安装", "下载安装", "下载安装到手机", "下载链接",
@@ -4933,47 +4938,185 @@ class SearchService:
         
         # 轮流使用不同的搜索引擎
         provider_index = 0
-        
+        available_providers = [p for p in self._providers if p.is_available]
+        planned_dims: List[Tuple[Dict[str, Any], BaseSearchProvider, int]] = []
         for dim in search_dimensions:
-            if search_count >= max_searches:
+            if len(planned_dims) >= max_searches:
                 break
-            raise_if_stock_cancelled()
-            
-            # 选择搜索引擎（轮流使用）
-            available_providers = [p for p in self._providers if p.is_available]
             if not available_providers:
                 break
-            
             provider = available_providers[provider_index % len(available_providers)]
             provider_index += 1
-            
             request_days = (
                 self.ANALYTICAL_INTEL_LOOKBACK_DAYS
                 if dim['name'] in self.ANALYTICAL_INTEL_DIMENSIONS
                 else search_days
             )
+            planned_dims.append((dim, provider, request_days))
 
+        def _execute_dim_search(
+            dim: Dict[str, Any],
+            provider: BaseSearchProvider,
+            request_days: int,
+        ) -> SearchResponse:
             logger.info(
                 "[IntelSearch] %s: using %s, request window: last %s day(s)",
                 dim['desc'],
                 provider.name,
                 request_days,
             )
-
             if isinstance(provider, TavilySearchProvider) and dim.get('tavily_topic'):
-                response = provider.search(
+                return provider.search(
                     dim['query'],
                     max_results=provider_max_results,
                     days=request_days,
                     topic=dim['tavily_topic'],
                 )
-            else:
-                response = provider.search(
-                    dim['query'],
-                    max_results=provider_max_results,
-                    days=request_days,
-                )
+            return provider.search(
+                dim['query'],
+                max_results=provider_max_results,
+                days=request_days,
+            )
+
+        # Free Taiwan Google News RSS has no paid per-key quota contention; fetch all
+        # independent RSS dimensions concurrently to cut per-stock latency ~5x.
+        tw_code_upper = str(stock_code or "").strip().upper()
+        is_tw_stock = tw_code_upper.endswith(".TW") or tw_code_upper.endswith(".TWO")
+        tw_base_code = tw_code_upper.rsplit(".", 1)[0] if is_tw_stock else ""
+
+        def _fetch_tw_yahoo_items() -> List[SearchResult]:
+            try:
+                from data_provider.tw_exchange_batch_fetcher import fetch_yahoo_tw_rss_news
+
+                raw_items = fetch_yahoo_tw_rss_news(tw_code_upper, max_results=5, timeout=6.0)
+                return [
+                    SearchResult(
+                        title=item["title"],
+                        snippet=item["snippet"],
+                        url=item["url"],
+                        source=item["source"],
+                        published_date=item.get("published_date") or None,
+                    )
+                    for item in raw_items
+                ]
+            except Exception as exc:
+                logger.debug("[IntelSearch] Yahoo TW RSS supplement failed for %s: %s", tw_code_upper, exc)
+                return []
+
+        def _fetch_tw_mops_items() -> List[SearchResult]:
+            try:
+                from data_provider.tw_exchange_batch_fetcher import get_tw_mops_announcements_table
+
+                rows = get_tw_mops_announcements_table(timeout=8.0).get(tw_base_code, [])
+                return [
+                    SearchResult(
+                        title=item["title"],
+                        snippet=item["snippet"],
+                        url=item["url"],
+                        source=item["source"],
+                        published_date=item.get("published_date") or None,
+                    )
+                    for item in rows[:5]
+                ]
+            except Exception as exc:
+                logger.debug("[IntelSearch] TWSE/TPEx MOPS supplement failed for %s: %s", tw_code_upper, exc)
+                return []
+
+        run_parallel_rss = (
+            len(planned_dims) > 1
+            and all(isinstance(provider, TwNewsRssSearchProvider) for _, provider, _ in planned_dims)
+        )
+        raw_responses: Dict[str, SearchResponse] = {}
+        tw_yahoo_results: List[SearchResult] = []
+        tw_mops_results: List[SearchResult] = []
+        if run_parallel_rss:
             raise_if_stock_cancelled()
+            max_rss_workers = min(7, len(planned_dims) + (2 if is_tw_stock else 0))
+            with ThreadPoolExecutor(max_workers=max_rss_workers, thread_name_prefix="tw_rss_") as pool:
+                future_map = [
+                    (dim, pool.submit(_execute_dim_search, dim, provider, request_days))
+                    for dim, provider, request_days in planned_dims
+                ]
+                f_yahoo = pool.submit(_fetch_tw_yahoo_items) if is_tw_stock else None
+                f_mops = pool.submit(_fetch_tw_mops_items) if is_tw_stock else None
+                for dim, fut in future_map:
+                    raise_if_stock_cancelled()
+                    try:
+                        raw_responses[dim['name']] = fut.result()
+                    except Exception as exc:
+                        raw_responses[dim['name']] = SearchResponse(
+                            query=dim['query'],
+                            results=[],
+                            provider="TwNewsRss",
+                            success=False,
+                            error_message=str(exc),
+                        )
+                if f_yahoo is not None:
+                    try:
+                        tw_yahoo_results = f_yahoo.result()
+                    except Exception:
+                        tw_yahoo_results = []
+                if f_mops is not None:
+                    try:
+                        tw_mops_results = f_mops.result()
+                    except Exception:
+                        tw_mops_results = []
+        elif is_tw_stock:
+            with ThreadPoolExecutor(max_workers=2, thread_name_prefix="tw_direct_") as pool:
+                f_yahoo = pool.submit(_fetch_tw_yahoo_items)
+                f_mops = pool.submit(_fetch_tw_mops_items)
+                try:
+                    tw_yahoo_results = f_yahoo.result()
+                except Exception:
+                    tw_yahoo_results = []
+                try:
+                    tw_mops_results = f_mops.result()
+                except Exception:
+                    tw_mops_results = []
+
+        if tw_yahoo_results or tw_mops_results:
+            logger.info(
+                "[IntelSearch] Taiwan official/Yahoo supplement for %s: yahoo_rss=%d, mops=%d",
+                tw_code_upper,
+                len(tw_yahoo_results),
+                len(tw_mops_results),
+            )
+
+        for idx, (dim, provider, request_days) in enumerate(planned_dims):
+            raise_if_stock_cancelled()
+            if run_parallel_rss:
+                response = raw_responses[dim['name']]
+            else:
+                response = _execute_dim_search(dim, provider, request_days)
+                raise_if_stock_cancelled()
+            if is_tw_stock and dim['name'] == 'latest_news' and tw_yahoo_results:
+                merged_items = list(tw_yahoo_results) + list(response.results or [])
+                merged_provider = (
+                    f"YahooTW+{response.provider}"
+                    if response.success and response.results
+                    else "YahooTW"
+                )
+                response = SearchResponse(
+                    query=response.query,
+                    results=merged_items,
+                    provider=merged_provider,
+                    success=True,
+                    search_time=response.search_time,
+                )
+            elif is_tw_stock and dim['name'] == 'announcements' and tw_mops_results:
+                merged_items = list(tw_mops_results) + list(response.results or [])
+                merged_provider = (
+                    f"MOPS+{response.provider}"
+                    if response.success and response.results
+                    else "TWSE/TPEx MOPS"
+                )
+                response = SearchResponse(
+                    query=response.query,
+                    results=merged_items,
+                    provider=merged_provider,
+                    success=True,
+                    search_time=response.search_time,
+                )
             if dim['strict_freshness']:
                 filtered_response = self._filter_news_response(
                     response,
@@ -5019,7 +5162,7 @@ class SearchService:
             )
             results[dim['name']] = filtered_response
             search_count += 1
-            
+
             if response.success:
                 logger.info(
                     "[IntelSearch] %s: raw=%s, filtered=%s",
@@ -5029,10 +5172,19 @@ class SearchService:
                 )
             else:
                 logger.warning(f"[IntelSearch] {dim['desc']}: search failed - {response.error_message}")
-            
-            # 短暂延迟避免请求过快
-            time.sleep(0.5)
-        
+
+            # Keep brief delay for sequential paid-API searches; skip for parallel RSS.
+            if not run_parallel_rss and idx + 1 < len(planned_dims):
+                time.sleep(0.5)
+
+        if is_tw_stock and tw_mops_results and "announcements" not in results:
+            results["announcements"] = SearchResponse(
+                query=f"{stock_name} {stock_code} 重大訊息",
+                results=tw_mops_results[:target_per_dimension],
+                provider="TWSE/TPEx MOPS",
+                success=True,
+            )
+
         return results
     
     def format_intel_report(self, intel_results: Dict[str, SearchResponse], stock_name: str) -> str:

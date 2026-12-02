@@ -6,15 +6,19 @@ import {
   CheckCircle2,
   CircleAlert,
   Clock3,
+  ExternalLink,
+  LayoutGrid,
   Loader2,
   Play,
   Plus,
   RefreshCw,
   Star,
   Trash2,
+  Wand2,
 } from 'lucide-react';
 import { Badge, Button, InlineAlert, ScrollArea, StatusDot } from '../common';
 import { StockAutocomplete } from '../StockAutocomplete';
+import { SmartWatchlistImportModal } from './SmartWatchlistImportModal';
 import { DashboardPanelHeader, DashboardStateBlock } from '../dashboard';
 import { DailyHistoryPanel } from '../history';
 import type { StockBarItem, TaskInfo } from '../../types/analysis';
@@ -105,6 +109,7 @@ interface HomeStockWorkspaceProps {
   dailyHistoryScrollMemory?: { current: Record<string, number> };
   /** issue #1661 OR-COM-91cc3feb：最近一份大盤復盤入口（替代舊 MARKET 歷史行） */
   marketReviewEntry?: { id: number; name: string; createdAt?: string } | null;
+  onOpenCockpit?: () => void;
   className?: string;
 }
 
@@ -230,17 +235,13 @@ const ScoreBadge: React.FC<{ item?: StockBarItem }> = ({ item }) => {
   );
 };
 
-const WatchlistSignalCell: React.FC<{ signal: WatchlistSignal }> = ({ signal }) => (
-  <span className="min-w-0 rounded-lg border border-subtle bg-base/35 px-2 py-1.5">
-    <span className="block text-[10px] font-medium text-muted-text">
-      {signal.label}
-    </span>
-    <span className="mt-1 flex min-w-0 items-start gap-1.5 text-[11px] font-medium text-secondary-text">
-      <StatusDot tone={signal.tone} pulse={signal.pulse} className="h-1.5 w-1.5" />
-      <span className="min-w-0 whitespace-normal break-words leading-snug">{signal.value}</span>
-    </span>
-  </span>
-);
+function getYahooTwQuoteUrl(code: string): string | null {
+  const upper = code.trim().toUpperCase();
+  if (upper.endsWith('.TW') || upper.endsWith('.TWO')) {
+    return `https://tw.stock.yahoo.com/quote/${encodeURIComponent(upper)}`;
+  }
+  return null;
+}
 
 const WatchlistRowItem: React.FC<{
   row: HomeWatchlistRow;
@@ -257,6 +258,7 @@ const WatchlistRowItem: React.FC<{
   const item = isLatestDetailLoading || isLatestDetailUnavailable ? undefined : row.latestItem;
   const stockName = row.latestItem?.stockName || row.code;
   const canOpenDetail = typeof item?.id === 'number';
+  const yahooUrl = getYahooTwQuoteUrl(row.code);
   const signals = buildWatchlistRowSignals({
     row,
     canOpenDetail,
@@ -273,9 +275,9 @@ const WatchlistRowItem: React.FC<{
 
   return (
     <div
-      className={`home-subpanel group grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2 px-3 py-2.5 text-left transition-colors ${
+      className={`home-subpanel group grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 px-2.5 py-2 text-left transition-colors ${
         selected
-          ? 'border-primary/35 bg-primary/10'
+          ? 'border-primary/40 bg-primary/10'
           : 'hover:border-subtle-hover hover:bg-base/65'
       }`}
       data-testid={`watchlist-row-${row.code}`}
@@ -291,76 +293,69 @@ const WatchlistRowItem: React.FC<{
               ? t('watchlist.latestDetailUnavailableAria', { code: row.code })
             : t('watchlist.noLatestDetailAria', { code: row.code })}
         aria-describedby={signalDescriptionId}
-        className="grid min-w-0 cursor-pointer gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/30"
+        className="min-w-0 cursor-pointer rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/30"
         onClick={handleOpenDetail}
       >
         <span id={signalDescriptionId} className="sr-only">
           {signalDescription}
         </span>
-        <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-sm font-semibold text-foreground">
-              {truncateStockName(stockName)}
-            </span>
-            {row.isTodayStatusLoading ? (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-text" aria-label={t('watchlist.todayStatusLoading')} />
-            ) : row.isTodayStatusUnknown ? (
-              <CircleAlert className="h-3.5 w-3.5 shrink-0 text-warning" aria-label={t('watchlist.todayStatusUnavailable')} />
-            ) : row.analyzedToday ? (
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" aria-label={t('watchlist.analyzedToday')} />
-            ) : (
-              <Clock3 className="h-3.5 w-3.5 shrink-0 text-muted-text" aria-label={t('watchlist.notAnalyzedToday')} />
-            )}
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[11px] text-secondary-text">{row.code}</span>
-            {item?.lastAnalysisTime ? (
-              <>
-                <span className="h-1 w-1 rounded-full bg-subtle-hover" />
-                <span className="text-[11px] text-muted-text">{formatDateTime(item.lastAnalysisTime)}</span>
-              </>
-            ) : null}
-          </div>
-          <div className="flex min-w-0 items-center justify-between gap-2 text-[11px]">
-            <span className={`truncate ${canOpenDetail ? 'text-primary' : isLatestDetailLoading ? 'text-muted-text' : 'text-warning'}`}>
-              {canOpenDetail
-                ? t('common.details')
-                : isLatestDetailLoading
-                  ? t('watchlist.latestDetailLoadingCta')
-                  : isLatestDetailUnavailable
-                    ? t('watchlist.latestDetailUnavailableCta')
-                  : t('watchlist.noLatestDetailCta')}
-            </span>
-          </div>
-          <div className="mt-2 grid min-w-0 grid-cols-1 gap-1.5">
-            <WatchlistSignalCell signal={signals.change} />
-            <WatchlistSignalCell signal={signals.state} />
-            <WatchlistSignalCell signal={signals.nextAction} />
-          </div>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-[13px] font-semibold text-foreground">
+            {truncateStockName(stockName)}
+          </span>
           {row.activeTask ? (
-            <div className="flex min-w-0 items-center gap-2 text-[11px] text-muted-text">
-              <StatusDot
-                tone={row.activeTask.status === 'processing' ? 'info' : 'neutral'}
-                pulse={row.activeTask.status === 'processing'}
-                className="h-1.5 w-1.5"
-              />
-              <span className="truncate">{t('watchlist.taskRunning', { status: taskLabel })}</span>
-            </div>
-          ) : null}
+            <StatusDot
+              tone={row.activeTask.status === 'processing' ? 'info' : 'neutral'}
+              pulse={row.activeTask.status === 'processing'}
+              className="h-1.5 w-1.5 shrink-0"
+            />
+          ) : row.isTodayStatusLoading ? (
+            <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-text" aria-label={t('watchlist.todayStatusLoading')} />
+          ) : row.isTodayStatusUnknown ? (
+            <CircleAlert className="h-3 w-3 shrink-0 text-warning" aria-label={t('watchlist.todayStatusUnavailable')} />
+          ) : row.analyzedToday ? (
+            <CheckCircle2 className="h-3 w-3 shrink-0 text-success" aria-label={t('watchlist.analyzedToday')} />
+          ) : (
+            <Clock3 className="h-3 w-3 shrink-0 text-muted-text" aria-label={t('watchlist.notAnalyzedToday')} />
+          )}
+        </div>
+        <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-secondary-text">
+          <span className="shrink-0 font-mono">{row.code}</span>
+          {row.activeTask ? (
+            <span className="truncate text-primary">{t('watchlist.taskRunning', { status: taskLabel })}</span>
+          ) : item?.lastAnalysisTime ? (
+            <span className="truncate text-muted-text">{formatDateTime(item.lastAnalysisTime)}</span>
+          ) : (
+            <span className={`truncate ${isLatestDetailLoading ? 'text-muted-text' : 'text-warning'}`}>
+              {signals.state.value}
+            </span>
+          )}
         </div>
       </button>
-      <div className="flex shrink-0 items-start gap-1.5">
+      <div className="flex shrink-0 items-center gap-1">
         <ScoreBadge item={item} />
+        {yahooUrl ? (
+          <a
+            href={yahooUrl}
+            target="_blank"
+            rel="noreferrer"
+            title="Yahoo 奇摩股市"
+            aria-label={`Yahoo 奇摩股市 ${row.code}`}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-text transition-colors hover:bg-hover hover:text-violet-500"
+          >
+            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+          </a>
+        ) : null}
         <Button
           type="button"
           variant="ghost"
           size="xsm"
-          className="h-7 w-7 px-0"
+          className="h-6 w-6 px-0"
           disabled={disabled}
           aria-label={t('watchlist.removeAria', { code: row.code })}
           onClick={() => void onRemove(row.code)}
         >
-          <Trash2 className="h-3.5 w-3.5 text-danger" aria-hidden="true" />
+          <Trash2 className="h-3 w-3 text-danger" aria-hidden="true" />
         </Button>
       </div>
     </div>
@@ -414,10 +409,12 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
   onDailyHistoryDateChange,
   dailyHistoryScrollMemory,
   marketReviewEntry = null,
+  onOpenCockpit,
   className = '',
 }) => {
   const { t } = useUiLanguage();
   const [draftCode, setDraftCode] = useState('');
+  const [smartImportOpen, setSmartImportOpen] = useState(false);
   const watchlistViewportRef = useRef<HTMLDivElement | null>(null);
   const pendingScrollToBottomRef = useRef(false);
   // PR #2312: the notice carries the *triggering row's own* identity
@@ -558,8 +555,35 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
               titleClassName="text-sm font-medium"
               leading={<Star className="h-4 w-4 text-primary" aria-hidden="true" />}
               actions={(
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   <span className="text-[11px] text-muted-text">{t('common.itemsCount', { count: watchlistRows.length })}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSmartImportOpen(true)}
+                    className="inline-flex h-6 items-center gap-1 rounded-lg border border-violet-500/35 bg-violet-500/10 px-1.5 text-[11px] font-semibold text-violet-600 transition-colors hover:bg-violet-500/20 dark:text-violet-300"
+                    title="AI 聰明匯入（散亂文字／截圖／檔案）"
+                  >
+                    <Wand2 className="h-3 w-3" aria-hidden="true" />
+                    AI匯入
+                  </button>
+                  {onOpenCockpit ? (
+                    <button
+                      type="button"
+                      onClick={onOpenCockpit}
+                      className="inline-flex h-6 items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
+                    >
+                      <LayoutGrid className="h-3 w-3" aria-hidden="true" />
+                      戰情室
+                    </button>
+                  ) : (
+                    <a
+                      href="/watchlist"
+                      className="inline-flex h-6 items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
+                    >
+                      <LayoutGrid className="h-3 w-3" aria-hidden="true" />
+                      戰情室
+                    </a>
+                  )}
                   <Button
                     type="button"
                     variant="ghost"
@@ -744,6 +768,14 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
           </div>
         )}
       </ScrollArea>
+
+      <SmartWatchlistImportModal
+        open={smartImportOpen}
+        onClose={() => setSmartImportOpen(false)}
+        onImported={async () => {
+          await onRefreshWatchlist();
+        }}
+      />
     </aside>
   );
 };

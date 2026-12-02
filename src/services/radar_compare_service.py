@@ -1,0 +1,1314 @@
+# -*- coding: utf-8 -*-
+"""Dual-Engine Comparison (tw_stock_radar x DSA) & Three-Way T+N Accuracy Showdown.
+
+Isolated from the user's personal `.env` STOCK_LIST: imported Radar Top 100 /
+Industry Top 35 snapshots live in dedicated SQLite table `radar_compare_snapshots`.
+Supports:
+  1. Importing `radar_dsa_bridge.v1` JSON, legacy `audit_*.json`, or CSV exports.
+  2. One-click local sync from `tw_stock_radar/outputs/` (auto-detects newest export/audit).
+  3. Deterministic dual-engine scoring with tunable Radar/DSA weight slider,
+     hard regulatory disposal veto, four-bucket consensus/divergence classification,
+     and live TWSE MIS quote enrichment.
+  4. Three-way T+5 / T+10 / T+20 accuracy showdown comparing:
+     - Radar Top 35 alone
+     - DSA Top 35 alone
+     - Dual-Engine Consensus Top 35
+"""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+import csv
+from datetime import date, datetime, timedelta, timezone
+from io import StringIO
+import json
+import logging
+import os
+from pathlib import Path
+from statistics import median
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+import uuid
+
+from sqlalchemy import desc
+
+from data_provider.tw_exchange_batch_fetcher import (
+    build_tw_external_links,
+    fetch_tw_mis_realtime_batch,
+    format_inst_streak_label,
+    get_tw_institutional_streaks,
+)
+from src.data.stock_index_loader import get_index_stock_name, resolve_tw_stock_code
+from src.services.task_queue import TaskStatus, get_task_queue
+from src.services.watchlist_board_service import (
+    _extract_history_fields,
+    _query_local_db_snapshot,
+)
+from src.services.watchlist_service import watchlist_match_key
+from src.storage import Base, RadarCompareSnapshot, StockDaily, get_db
+
+logger = logging.getLogger(__name__)
+
+_TAIPEI_TZ = timezone(timedelta(hours=8))
+_DEFAULT_RADAR_OUTPUTS_DIR = r"E:\Gdriver\0 gu\tw_stock_radar\outputs"
+
+
+def _ensure_snapshot_table() -> None:
+    """Create radar_compare_snapshots table non-destructively if missing."""
+    db = get_db()
+    engine = getattr(db, "_engine", None) or getattr(db, "engine", None)
+    if engine is not None:
+        Base.metadata.create_all(bind=engine, tables=[RadarCompareSnapshot.__table__], checkfirst=True)
+
+
+def _safe_float(value: Any) -> Optional[float]:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        text = str(value).replace(",", "").replace("%", "").strip()
+        if not text or text in {"-", "--", "–", "N/A", "null", "None"}:
+            return None
+        num = float(text)
+        return num if num == num else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _safe_int(value: Any, default: int = 0) -> int:
+    num = _safe_float(value)
+    return int(round(num)) if num is not None else default
+
+
+def _canonical_tw_code(raw_code: Any, market_hint: Any = None) -> Optional[str]:
+    text = str(raw_code or "").strip().upper()
+    if not text:
+        return None
+    if text.endswith((".TW", ".TWO")):
+        return text
+    resolved = resolve_tw_stock_code(text)
+    if resolved:
+        return resolved.upper()
+    mkt = str(market_hint or "").strip().upper()
+    suffix = "TWO" if mkt == "TWO" else "TW"
+    return f"{text}.{suffix}"
+
+
+def _normalize_pick(raw: Dict[str, Any], rank: int, disposal_set: set[str], notice_set: set[str]) -> Optional[Dict[str, Any]]:
+    raw_code = raw.get("stock_code") or raw.get("code")
+    market_hint = raw.get("market")
+    stock_code = _canonical_tw_code(raw_code, market_hint)
+    if not stock_code:
+        return None
+    base = stock_code.rsplit(".", 1)[0]
+    suffix = stock_code.rsplit(".", 1)[1] if "." in stock_code else "TW"
+    name = str(raw.get("name") or "").strip() or get_index_stock_name(stock_code) or base
+    score = _safe_float(raw.get("score"))
+    return {
+        "rank": int(raw.get("rank") or rank),
+        "stock_code": stock_code,
+        "code": base,
+        "name": name,
+        "market": "TWO" if suffix == "TWO" else "TW",
+        "industry": str(raw.get("industry") or "").strip(),
+        "recommendation": str(raw.get("recommendation") or "趨勢觀察").strip(),
+        "score": round(score, 2) if score is not None else 0.0,
+        "close": _safe_float(raw.get("close")),
+        "pct_change": _safe_float(raw.get("pct_change")),
+        "turnover_m": _safe_float(raw.get("turnover_m")),
+        "volume_lots": _safe_int(raw.get("volume_lots")),
+        "pe_ratio": _safe_float(raw.get("pe_ratio")),
+        "pb_ratio": _safe_float(raw.get("pb_ratio")),
+        "dividend_yield_pct": _safe_float(raw.get("dividend_yield_pct")),
+        "rev_yoy_pct": _safe_float(raw.get("rev_yoy_pct")),
+        "rev_cum_yoy_pct": _safe_float(raw.get("rev_cum_yoy_pct")),
+        "foreign_5d_lots": _safe_int(raw.get("foreign_5d_lots")),
+        "trust_5d_lots": _safe_int(raw.get("trust_5d_lots")),
+        "total_5d_lots": _safe_int(raw.get("total_5d_lots")),
+        "is_cyclical": bool(raw.get("is_cyclical", False)),
+        "is_inst_liquid": bool(raw.get("is_inst_liquid", False)),
+        "risk_level": str(raw.get("risk_level") or "medium").strip().lower(),
+        "sig_tags": list(raw.get("sig_tags") or []) if isinstance(raw.get("sig_tags"), list) else [],
+        "theme_tags": list(raw.get("theme_tags") or []) if isinstance(raw.get("theme_tags"), list) else [],
+        "reasons": list(raw.get("reasons") or []) if isinstance(raw.get("reasons"), list) else [],
+        "is_disposal": bool(raw.get("is_disposal")) or (stock_code in disposal_set) or (base in disposal_set),
+        "is_notice": bool(raw.get("is_notice")) or (stock_code in notice_set) or (base in notice_set),
+    }
+
+
+def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_stock_radar") -> Dict[str, Any]:
+    """Normalize radar_dsa_bridge.v1 JSON OR tw_stock_radar audit_*.json into unified bridge payload."""
+    if not isinstance(data, dict):
+        raise ValueError("Invalid JSON object for Radar import")
+
+    # Format 1: Native radar_dsa_bridge.v1
+    if data.get("schema_version") == "radar_dsa_bridge.v1" or isinstance(data.get("picks"), list):
+        disposal_codes = [
+            c for c in (_canonical_tw_code(x) for x in (data.get("disposal_codes") or [])) if c
+        ]
+        notice_codes = [
+            c for c in (_canonical_tw_code(x) for x in (data.get("notice_codes") or [])) if c
+        ]
+        disp_set = set(disposal_codes) | {c.rsplit(".", 1)[0] for c in disposal_codes}
+        notice_set = set(notice_codes) | {c.rsplit(".", 1)[0] for c in notice_codes}
+
+        picks: List[Dict[str, Any]] = []
+        seen = set()
+        for idx, raw in enumerate(data.get("picks") or [], 1):
+            if not isinstance(raw, dict):
+                continue
+            norm = _normalize_pick(raw, idx, disp_set, notice_set)
+            if norm and norm["stock_code"] not in seen:
+                seen.add(norm["stock_code"])
+                picks.append(norm)
+
+        ind_map: Dict[str, List[Dict[str, Any]]] = {}
+        raw_ind = data.get("industry_top_picks")
+        if isinstance(raw_ind, dict):
+            for ind_name, ind_list in raw_ind.items():
+                if not isinstance(ind_list, list):
+                    continue
+                norm_ind: List[Dict[str, Any]] = []
+                for idx, raw in enumerate(ind_list, 1):
+                    if isinstance(raw, dict):
+                        norm = _normalize_pick(raw, idx, disp_set, notice_set)
+                        if norm:
+                            norm_ind.append(norm)
+                if norm_ind:
+                    ind_map[str(ind_name)] = norm_ind
+
+        generated_at = str(data.get("generated_at") or datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds"))
+        trade_date = str(data.get("trade_date") or generated_at[:10])[:10]
+        return {
+            "schema_version": "radar_dsa_bridge.v1",
+            "source": str(data.get("source") or source_name),
+            "generated_at": generated_at,
+            "trade_date": trade_date,
+            "scope": str(data.get("scope") or "all"),
+            "universe_scanned": _safe_int(data.get("universe_scanned")),
+            "passed_liquidity": _safe_int(data.get("passed_liquidity")),
+            "red_flag_excluded": _safe_int(data.get("red_flag_excluded")),
+            "picks": picks,
+            "industry_top_picks": ind_map,
+            "disposal_codes": sorted(set(disposal_codes)),
+            "notice_codes": sorted(set(notice_codes)),
+            "notes": [str(n) for n in (data.get("notes") or [])],
+            "frozen_dsa_baselines": {},
+        }
+
+    # Format 2: tw_stock_radar outputs/audits/audit_YYYY-MM-DD.json (contains `screener`)
+    screener = data.get("screener")
+    if isinstance(screener, dict):
+        disposal_codes = sorted({
+            c
+            for a in (screener.get("disposal_list") or [])
+            if isinstance(a, dict) and a.get("is_active", True)
+            for c in [_canonical_tw_code(a.get("code"), a.get("market"))]
+            if c
+        })
+        notice_codes = sorted({
+            c
+            for a in (screener.get("notice_list") or [])
+            if isinstance(a, dict) and a.get("is_active", True)
+            for c in [_canonical_tw_code(a.get("code"), a.get("market"))]
+            if c
+        })
+        disp_set = set(disposal_codes) | {c.rsplit(".", 1)[0] for c in disposal_codes}
+        notice_set = set(notice_codes) | {c.rsplit(".", 1)[0] for c in notice_codes}
+
+        raw_curated = (
+            list(screener.get("add_picks") or [])
+            + list(screener.get("hold_picks") or [])
+            + list(screener.get("watch_picks") or [])
+        )
+        picks = []
+        seen = set()
+        for idx, raw in enumerate(raw_curated, 1):
+            if not isinstance(raw, dict):
+                continue
+            norm = _normalize_pick(raw, idx, disp_set, notice_set)
+            if norm and norm["stock_code"] not in seen:
+                seen.add(norm["stock_code"])
+                picks.append(norm)
+
+        ind_map = {}
+        raw_ind = screener.get("industry_top_picks")
+        if isinstance(raw_ind, dict):
+            for ind_name, ind_list in raw_ind.items():
+                if not isinstance(ind_list, list):
+                    continue
+                norm_ind = []
+                for idx, raw in enumerate(ind_list, 1):
+                    if isinstance(raw, dict):
+                        norm = _normalize_pick(raw, idx, disp_set, notice_set)
+                        if norm:
+                            norm_ind.append(norm)
+                if norm_ind:
+                    ind_map[str(ind_name)] = norm_ind
+
+        generated_at = str(
+            screener.get("generated_at")
+            or data.get("generated_at")
+            or datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds")
+        )
+        trade_date = generated_at[:10]
+        return {
+            "schema_version": "radar_dsa_bridge.v1",
+            "source": source_name,
+            "generated_at": generated_at,
+            "trade_date": trade_date,
+            "scope": "all",
+            "universe_scanned": _safe_int(screener.get("universe_scanned")),
+            "passed_liquidity": _safe_int(screener.get("passed_liquidity")),
+            "red_flag_excluded": _safe_int(screener.get("red_flag_excluded")),
+            "picks": picks,
+            "industry_top_picks": ind_map,
+            "disposal_codes": disposal_codes,
+            "notice_codes": notice_codes,
+            "notes": [str(n) for n in (screener.get("notes") or [])],
+            "frozen_dsa_baselines": {},
+        }
+
+    raise ValueError("Unsupported JSON schema; expected radar_dsa_bridge.v1 or tw_stock_radar audit JSON")
+
+
+def normalize_radar_import_csv(csv_text: str, *, source_name: str = "tw_stock_radar_csv") -> Dict[str, Any]:
+    """Parse tw_stock_radar exported CSV into unified radar_dsa_bridge.v1 payload."""
+    cleaned = str(csv_text or "").lstrip("\ufeff").strip()
+    if not cleaned:
+        raise ValueError("CSV content is empty")
+    reader = csv.DictReader(StringIO(cleaned))
+    picks: List[Dict[str, Any]] = []
+    seen = set()
+    for idx, row in enumerate(reader, 1):
+        raw_code = (
+            row.get("股票代號")
+            or row.get("stock_code")
+            or row.get("代號")
+            or row.get("code")
+            or ""
+        )
+        stock_code = _canonical_tw_code(raw_code)
+        if not stock_code or stock_code in seen:
+            continue
+        seen.add(stock_code)
+        reasons_raw = str(row.get("初篩理由") or row.get("reasons") or "").strip()
+        reasons = [r.strip() for r in reasons_raw.replace(";", "；").split("；") if r.strip()]
+        norm = _normalize_pick(
+            {
+                "rank": _safe_int(row.get("排名"), idx),
+                "stock_code": stock_code,
+                "name": row.get("名稱") or row.get("股票名稱") or row.get("name"),
+                "industry": row.get("官方產業") or row.get("industry") or "",
+                "recommendation": row.get("初篩分級") or row.get("recommendation") or "趨勢觀察",
+                "score": row.get("雷達分數") or row.get("score") or 0,
+                "close": row.get("收盤") or row.get("close"),
+                "pct_change": row.get("漲跌幅(%)") or row.get("pct_change"),
+                "turnover_m": row.get("日成交額(億)") or row.get("turnover_m"),
+                "pe_ratio": row.get("PE") or row.get("pe_ratio"),
+                "pb_ratio": row.get("PB") or row.get("pb_ratio"),
+                "dividend_yield_pct": row.get("殖利率(%)") or row.get("dividend_yield_pct"),
+                "rev_yoy_pct": row.get("月營收YoY(%)") or row.get("rev_yoy_pct"),
+                "foreign_5d_lots": row.get("5日外資(張)") or row.get("foreign_5d_lots"),
+                "trust_5d_lots": row.get("5日投信(張)") or row.get("trust_5d_lots"),
+                "reasons": reasons,
+            },
+            idx,
+            set(),
+            set(),
+        )
+        if norm:
+            picks.append(norm)
+
+    if not picks:
+        raise ValueError("No valid Taiwan stock rows parsed from CSV")
+
+    today = datetime.now(_TAIPEI_TZ).strftime("%Y-%m-%d")
+    return {
+        "schema_version": "radar_dsa_bridge.v1",
+        "source": source_name,
+        "generated_at": datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds"),
+        "trade_date": today,
+        "scope": "all",
+        "universe_scanned": 0,
+        "passed_liquidity": len(picks),
+        "red_flag_excluded": 0,
+        "picks": picks,
+        "industry_top_picks": {},
+        "disposal_codes": [],
+        "notice_codes": [],
+        "notes": [],
+        "frozen_dsa_baselines": {},
+    }
+
+
+def _freeze_current_dsa_baselines(payload: Dict[str, Any]) -> None:
+    """Capture current DSA scores & entry prices on snapshot import for T+N backtest fairness."""
+    picks = payload.get("picks") or []
+    codes = [p["stock_code"] for p in picks if isinstance(p, dict) and p.get("stock_code")]
+    if not codes:
+        return
+    latest_history, _ = _query_local_db_snapshot(codes)
+    baselines: Dict[str, Dict[str, Any]] = dict(payload.get("frozen_dsa_baselines") or {})
+    for p in picks:
+        code = p["stock_code"]
+        hist = _extract_history_fields(latest_history.get(code))
+        if hist.get("sentiment_score") is not None:
+            baselines[code] = {
+                "dsa_score": hist.get("sentiment_score"),
+                "dsa_action": hist.get("action"),
+                "bias_ma5": hist.get("report_bias_ma5"),
+                "entry_close": p.get("close"),
+                "captured_at": datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds"),
+            }
+    payload["frozen_dsa_baselines"] = baselines
+
+
+def save_radar_snapshot(payload: Dict[str, Any], *, source_label: Optional[str] = None) -> Dict[str, Any]:
+    """Persist normalized Radar snapshot in SQLite (isolated from .env STOCK_LIST)."""
+    _ensure_snapshot_table()
+    _freeze_current_dsa_baselines(payload)
+
+    trade_date = str(payload.get("trade_date") or datetime.now(_TAIPEI_TZ).strftime("%Y-%m-%d"))[:10]
+    scope = str(payload.get("scope") or "all")[:64]
+    source_name = str(source_label or payload.get("source") or "tw_stock_radar")[:128]
+    picks = payload.get("picks") or []
+    if not picks:
+        raise ValueError("Radar snapshot contains 0 picks")
+
+    db = get_db()
+    with db.session_scope() as session:
+        # Upsert when same trade_date + scope + source_name is re-imported on the same day.
+        existing = (
+            session.query(RadarCompareSnapshot)
+            .filter(
+                RadarCompareSnapshot.trade_date == trade_date,
+                RadarCompareSnapshot.scope == scope,
+                RadarCompareSnapshot.source_name == source_name,
+            )
+            .order_by(desc(RadarCompareSnapshot.created_at))
+            .first()
+        )
+        if existing is not None:
+            # Preserve previously frozen baselines while adding any new ones.
+            try:
+                old_payload = json.loads(existing.payload_json)
+                merged_baselines = dict(old_payload.get("frozen_dsa_baselines") or {})
+                merged_baselines.update(payload.get("frozen_dsa_baselines") or {})
+                payload["frozen_dsa_baselines"] = merged_baselines
+            except Exception:
+                pass
+            existing.universe_scanned = int(payload.get("universe_scanned") or 0)
+            existing.passed_liquidity = int(payload.get("passed_liquidity") or 0)
+            existing.red_flag_excluded = int(payload.get("red_flag_excluded") or 0)
+            existing.pick_count = len(picks)
+            existing.payload_json = json.dumps(payload, ensure_ascii=False)
+            existing.created_at = datetime.now()
+            snapshot_id = existing.snapshot_id
+        else:
+            snapshot_id = f"radar_{trade_date.replace('-', '')}_{uuid.uuid4().hex[:8]}"
+            row = RadarCompareSnapshot(
+                snapshot_id=snapshot_id,
+                trade_date=trade_date,
+                source_name=source_name,
+                scope=scope,
+                universe_scanned=int(payload.get("universe_scanned") or 0),
+                passed_liquidity=int(payload.get("passed_liquidity") or 0),
+                red_flag_excluded=int(payload.get("red_flag_excluded") or 0),
+                pick_count=len(picks),
+                payload_json=json.dumps(payload, ensure_ascii=False),
+            )
+            session.add(row)
+
+    logger.info(
+        "[RadarCompare] Saved snapshot %s (date=%s, scope=%s, picks=%d, source=%s)",
+        snapshot_id,
+        trade_date,
+        scope,
+        len(picks),
+        source_name,
+    )
+    return {
+        "snapshot_id": snapshot_id,
+        "trade_date": trade_date,
+        "source_name": source_name,
+        "scope": scope,
+        "pick_count": len(picks),
+        "universe_scanned": int(payload.get("universe_scanned") or 0),
+        "disposal_count": len(payload.get("disposal_codes") or []),
+        "notice_count": len(payload.get("notice_codes") or []),
+    }
+
+
+def find_latest_local_radar_file(outputs_dir: Optional[str] = None) -> Optional[Path]:
+    """Locate the newest tw_stock_radar bridge export or audit JSON on local disk."""
+    base = Path(outputs_dir or os.getenv("RADAR_EXPORT_DIR") or _DEFAULT_RADAR_OUTPUTS_DIR)
+    if not base.exists():
+        return None
+
+    candidates: List[Path] = []
+    exports_dir = base / "exports"
+    if exports_dir.is_dir():
+        latest_fixed = exports_dir / "radar_screener_latest.json"
+        if latest_fixed.is_file():
+            candidates.append(latest_fixed)
+        candidates.extend(sorted(exports_dir.glob("radar_screener_*.json"), key=lambda p: p.stat().st_mtime, reverse=True))
+
+    audits_dir = base / "audits"
+    if audits_dir.is_dir():
+        candidates.extend(sorted(audits_dir.glob("audit_*.json"), key=lambda p: p.stat().st_mtime, reverse=True))
+
+    # Deduplicate and pick newest mtime file that parses with >= 1 pick.
+    unique_paths = sorted(set(candidates), key=lambda p: p.stat().st_mtime, reverse=True)
+    for path in unique_paths:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            norm = normalize_radar_import_json(raw)
+            if norm.get("picks"):
+                return path
+        except Exception:
+            continue
+    return None
+
+
+def sync_latest_local_radar(outputs_dir: Optional[str] = None) -> Dict[str, Any]:
+    """One-click sync from local tw_stock_radar outputs folder."""
+    target = find_latest_local_radar_file(outputs_dir)
+    if target is None:
+        base_str = outputs_dir or os.getenv("RADAR_EXPORT_DIR") or _DEFAULT_RADAR_OUTPUTS_DIR
+        raise FileNotFoundError(
+            f"在 {base_str} 找不到有效的 tw_stock_radar 匯出檔或審計檔，請先執行雷達掃描或改用手動上傳 JSON。"
+        )
+    raw = json.loads(target.read_text(encoding="utf-8"))
+    payload = normalize_radar_import_json(raw, source_name=f"local:{target.name}")
+    meta = save_radar_snapshot(payload, source_label=f"local:{target.name}")
+    meta["file_path"] = str(target)
+    return meta
+
+
+def list_radar_snapshots(limit: int = 30) -> List[Dict[str, Any]]:
+    _ensure_snapshot_table()
+    db = get_db()
+    with db.session_scope() as session:
+        rows = (
+            session.query(RadarCompareSnapshot)
+            .order_by(desc(RadarCompareSnapshot.trade_date), desc(RadarCompareSnapshot.created_at))
+            .limit(limit)
+            .all()
+        )
+        return [
+            {
+                "snapshot_id": r.snapshot_id,
+                "trade_date": r.trade_date,
+                "source_name": r.source_name,
+                "scope": r.scope,
+                "pick_count": r.pick_count,
+                "universe_scanned": r.universe_scanned,
+                "passed_liquidity": r.passed_liquidity,
+                "red_flag_excluded": r.red_flag_excluded,
+                "created_at": r.created_at.isoformat(timespec="seconds") if r.created_at else None,
+            }
+            for r in rows
+        ]
+
+
+def compute_dual_engine_metrics(
+    *,
+    radar_score: Optional[float],
+    dsa_score: Optional[int],
+    dsa_action: Optional[str],
+    bias_ma5: Optional[float],
+    is_disposal: bool,
+    radar_weight: float = 0.5,
+) -> Tuple[Optional[float], str, str]:
+    """Deterministic dual-engine consensus score & 4-bucket classification."""
+    rw = max(0.0, min(1.0, float(radar_weight)))
+    dw = 1.0 - rw
+
+    if is_disposal:
+        raw_base = (
+            (rw * radar_score + dw * float(dsa_score))
+            if (radar_score is not None and dsa_score is not None)
+            else (radar_score if radar_score is not None else float(dsa_score or 0))
+        )
+        capped = round(max(0.0, min(35.0, raw_base - 30.0)), 1)
+        return capped, "veto_disposal", "官方處置排雷警示"
+
+    if radar_score is not None and dsa_score is not None:
+        base = rw * float(radar_score) + dw * float(dsa_score)
+        not_overheated = bias_ma5 is None or bias_ma5 <= 5.0
+        synergy = 5.0 if (radar_score >= 65.0 and (dsa_score >= 58 or dsa_action == "buy") and not_overheated) else 0.0
+        overheat_penalty = -6.0 if (bias_ma5 is not None and bias_ma5 > 6.0) else 0.0
+        consensus = round(max(0.0, min(100.0, base + synergy + overheat_penalty)), 1)
+
+        if radar_score >= 65.0 and (dsa_score >= 58 or dsa_action == "buy") and not_overheated:
+            return consensus, "s_consensus", "雙引擎高度共識"
+        if radar_score >= 65.0:
+            if bias_ma5 is not None and bias_ma5 > 5.0:
+                return consensus, "radar_strong_overheated", "財報強・乖離過熱等回踩"
+            return consensus, "radar_strong_overheated", "財報強・DSA 暫觀望"
+        return consensus, "neutral_overlap", "雙引擎一般重疊"
+
+    if radar_score is not None:
+        return None, "pending_dsa", "待 DSA 深度覆核"
+
+    if dsa_score is not None:
+        return None, "dsa_strong_only", "僅 DSA 強勢・未入前百"
+
+    return None, "pending_dsa", "待覆核"
+
+
+def compute_price_up_streak(
+    bars: Sequence[StockDaily],
+    *,
+    live_change_pct: Optional[float] = None,
+    live_date: Optional[str] = None,
+) -> Optional[int]:
+    """Count consecutive trailing trading days with strictly positive daily gain (pct_chg > 0)."""
+    changes: List[Tuple[Optional[str], float]] = []
+    prev_close: Optional[float] = None
+    for bar in bars:
+        bar_date = bar.date.isoformat() if getattr(bar, "date", None) is not None else None
+        pct = _safe_float(getattr(bar, "pct_chg", None))
+        close_val = _safe_float(getattr(bar, "close", None))
+        if pct is None and close_val is not None and prev_close is not None and prev_close > 0:
+            pct = ((close_val - prev_close) / prev_close) * 100.0
+        if close_val is not None and close_val > 0:
+            prev_close = close_val
+        if pct is not None:
+            changes.append((bar_date, pct))
+
+    if live_change_pct is not None:
+        if not changes:
+            changes.append((live_date, live_change_pct))
+        else:
+            last_d = changes[-1][0]
+            if live_date and last_d and live_date == last_d:
+                changes[-1] = (live_date, live_change_pct)
+            elif not live_date or not last_d or live_date > last_d:
+                changes.append((live_date, live_change_pct))
+
+    if not changes:
+        return None
+
+    streak = 0
+    for _, chg in reversed(changes):
+        if chg > 0:
+            streak += 1
+        else:
+            break
+    return streak
+
+
+def compute_risk_reward_and_distance(
+    *,
+    price: Optional[float],
+    ideal_buy: Optional[float],
+    stop_loss: Optional[float],
+    take_profit: Optional[float],
+) -> Tuple[Optional[float], Optional[float]]:
+    """Compute Risk/Reward ratio ((take_profit - ref) / (ref - stop_loss)) & distance to ideal buy (%)."""
+    dist_pct: Optional[float] = None
+    if price is not None and ideal_buy is not None and ideal_buy > 0:
+        dist_pct = round(((price - ideal_buy) / ideal_buy) * 100.0, 2)
+
+    ref = price if (price is not None and price > 0) else ideal_buy
+    rr_ratio: Optional[float] = None
+    if ref is not None and stop_loss is not None and take_profit is not None:
+        risk = ref - stop_loss
+        reward = take_profit - ref
+        if risk > 0:
+            rr_ratio = round(reward / risk, 2)
+    return rr_ratio, dist_pct
+
+
+def evaluate_orange_breakthrough(
+    *,
+    price_up_streak: Optional[int],
+    radar_score: Optional[float],
+    is_disposal: bool,
+    risk_reward_ratio: Optional[float],
+    rev_yoy: Optional[float],
+    rev_cum_yoy: Optional[float],
+) -> Dict[str, Any]:
+    """Evaluate the 5-criteria Orange Breakthrough card highlight (all 5 met -> orange border)."""
+    c1 = price_up_streak is not None and price_up_streak >= 3
+    c2 = radar_score is not None and radar_score >= 70.0 and not is_disposal
+    c3 = risk_reward_ratio is not None and risk_reward_ratio > 1.0
+    c4 = rev_yoy is not None and rev_yoy >= 30.0
+    c5 = rev_cum_yoy is not None and rev_cum_yoy >= 20.0
+    checks = {
+        "price_up_three_days": c1,
+        "healthy_quality": c2,
+        "rr_above_one": c3,
+        "rev_yoy_thirty": c4,
+        "rev_cum_yoy_twenty": c5,
+    }
+    score = sum(1 for v in checks.values() if v)
+    return {
+        "orange_highlight": score == 5,
+        "orange_score": score,
+        "orange_checks": checks,
+    }
+
+
+def build_dual_engine_comparison(
+    *,
+    snapshot_id: Optional[str] = None,
+    radar_weight: float = 0.5,
+    industry_filter: str = "all",
+    watchlist_codes: Sequence[str] = (),
+    force_refresh_quotes: bool = False,
+) -> Dict[str, Any]:
+    """Build full Dual-Engine Comparison & Super-Selected Top 35 payload."""
+    _ensure_snapshot_table()
+    snapshots = list_radar_snapshots(limit=30)
+    local_file = find_latest_local_radar_file()
+
+    db = get_db()
+    snap_row: Optional[RadarCompareSnapshot] = None
+    with db.session_scope() as session:
+        if snapshot_id:
+            snap_row = (
+                session.query(RadarCompareSnapshot)
+                .filter(RadarCompareSnapshot.snapshot_id == snapshot_id)
+                .first()
+            )
+        if snap_row is None:
+            snap_row = (
+                session.query(RadarCompareSnapshot)
+                .order_by(desc(RadarCompareSnapshot.trade_date), desc(RadarCompareSnapshot.created_at))
+                .first()
+            )
+        if snap_row is not None:
+            session.expunge(snap_row)
+
+    if snap_row is None:
+        return {
+            "has_snapshot": False,
+            "local_radar_detected": local_file is not None,
+            "local_radar_path": str(local_file) if local_file else None,
+            "snapshots": snapshots,
+            "active_snapshot": None,
+            "radar_weight": radar_weight,
+            "available_industries": [],
+            "summary": {
+                "radar_total": 0,
+                "dsa_covered": 0,
+                "pending_dsa": 0,
+                "s_consensus_count": 0,
+                "overheated_count": 0,
+                "dsa_only_count": 0,
+                "veto_count": 0,
+                "top35_count": 0,
+                "top100_count": 0,
+                "orange_highlight_count": 0,
+                "near_orange_count": 0,
+                "inst_buy_streak_count": 0,
+                "inst_sell_streak_count": 0,
+                "running_tasks": 0,
+            },
+            "pending_radar_top35_codes": [],
+            "pending_radar_top100_codes": [],
+            "pending_radar_all_codes": [],
+            "top35": [],
+            "top100": [],
+            "all_items": [],
+        }
+
+    payload = json.loads(snap_row.payload_json)
+    ind_top_map: Dict[str, List[Dict[str, Any]]] = payload.get("industry_top_picks") or {}
+    available_industries = sorted(ind_top_map.keys())
+    if industry_filter and industry_filter != "all" and industry_filter in ind_top_map:
+        active_picks = list(ind_top_map[industry_filter])
+    else:
+        active_picks = list(payload.get("picks") or [])
+
+    disposal_codes = set(payload.get("disposal_codes") or [])
+    notice_codes = set(payload.get("notice_codes") or [])
+    disposal_bases = {c.rsplit(".", 1)[0] for c in disposal_codes}
+    notice_bases = {c.rsplit(".", 1)[0] for c in notice_codes}
+
+    radar_by_code: Dict[str, Dict[str, Any]] = {}
+    for p in active_picks:
+        code = str(p.get("stock_code") or "").upper()
+        if code:
+            radar_by_code[code] = p
+
+    wl_clean = [str(c).strip().upper() for c in watchlist_codes if str(c).strip()]
+    wl_keys = {watchlist_match_key(c) for c in wl_clean}
+    union_codes = list(dict.fromkeys(list(radar_by_code.keys()) + wl_clean))
+
+    # Batch load DSA AnalysisHistory, StockDaily (MA5/sparkline), live TWSE MIS quotes,
+    # and whole-market consecutive Three-Institutional buy/sell streaks in parallel!
+    latest_history, daily_bars = _query_local_db_snapshot(union_codes)
+    tw_union = [c for c in union_codes if c.endswith((".TW", ".TWO"))]
+    quotes_map: Dict[str, Dict[str, Any]] = {}
+    inst_streaks_map: Dict[str, Dict[str, Any]] = {}
+    if tw_union:
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="radar_cmp_batch_") as pool:
+            f_quotes = pool.submit(
+                fetch_tw_mis_realtime_batch,
+                tw_union,
+                timeout=6.0,
+                force_refresh=force_refresh_quotes,
+            )
+            f_inst = pool.submit(
+                get_tw_institutional_streaks,
+                target_days=8,
+                timeout=6.0,
+                force_refresh=force_refresh_quotes,
+            )
+            try:
+                quotes_map = f_quotes.result(timeout=9.0) or {}
+            except Exception as exc:
+                logger.debug("[RadarCompare] Realtime quote batch failed: %s", exc)
+            try:
+                inst_streaks_map = f_inst.result(timeout=14.0) or {}
+            except Exception as exc:
+                logger.debug("[RadarCompare] Institutional streak batch failed: %s", exc)
+
+    # Also backfill snapshot's frozen DSA baselines for newly covered stocks on same/latest snapshot
+    frozen_baselines: Dict[str, Dict[str, Any]] = dict(payload.get("frozen_dsa_baselines") or {})
+    baselines_dirty = False
+
+    active_task_map: Dict[str, Dict[str, Any]] = {}
+    running_tasks = 0
+    try:
+        for task in get_task_queue().list_pending_tasks():
+            k = str(task.stock_code or "").strip().upper()
+            if task.status in (TaskStatus.PENDING, TaskStatus.PROCESSING):
+                running_tasks += 1
+                active_task_map[k] = {
+                    "task_status": task.status.value,
+                    "task_progress": int(task.progress or 0),
+                    "task_message": task.message,
+                }
+    except Exception:
+        pass
+
+    all_items: List[Dict[str, Any]] = []
+    pending_radar_codes: List[str] = []
+
+    for code in union_codes:
+        r_pick = radar_by_code.get(code)
+        hist = _extract_history_fields(latest_history.get(code))
+        in_wl = watchlist_match_key(code) in wl_keys
+
+        # For non-Radar watchlist items, include them only when DSA gives a notable bullish/strong signal (>=58 or buy)
+        # so the Divergence Radar clearly surfaces DSA-only strong ideas without cluttering the list.
+        if r_pick is None:
+            if not (
+                hist.get("sentiment_score") is not None
+                and (hist.get("sentiment_score") >= 58 or hist.get("action") == "buy")
+            ):
+                continue
+
+        base_code = code.rsplit(".", 1)[0]
+        quote = quotes_map.get(code) or {}
+        bars = daily_bars.get(code) or []
+        sparkline = [round(float(b.close), 2) for b in bars[-7:] if b.close is not None]
+        latest_bar = bars[-1] if bars else None
+        ma5 = _safe_float(getattr(latest_bar, "ma5", None))
+        if ma5 is None and len(sparkline) >= 5:
+            ma5 = round(sum(sparkline[-5:]) / 5.0, 2)
+
+        price = _safe_float(quote.get("price"))
+        change_pct = _safe_float(quote.get("change_pct"))
+        if price is None and r_pick is not None:
+            price = _safe_float(r_pick.get("close"))
+            change_pct = _safe_float(r_pick.get("pct_change"))
+        if price is None and latest_bar is not None and latest_bar.close is not None:
+            price = round(float(latest_bar.close), 2)
+            change_pct = _safe_float(latest_bar.pct_chg)
+
+        if price is not None and sparkline and abs(sparkline[-1] - price) > 1e-4:
+            sparkline = (sparkline + [round(price, 2)])[-7:]
+        elif price is not None and not sparkline:
+            sparkline = [round(price, 2)]
+
+        bias_ma5 = hist.get("report_bias_ma5")
+        if price is not None and ma5 is not None and ma5 > 0:
+            bias_ma5 = round(((price - ma5) / ma5) * 100.0, 2)
+
+        is_disposal = bool(
+            (r_pick and r_pick.get("is_disposal"))
+            or code in disposal_codes
+            or base_code in disposal_bases
+        )
+        is_notice = bool(
+            (r_pick and r_pick.get("is_notice"))
+            or code in notice_codes
+            or base_code in notice_bases
+        )
+
+        radar_score = _safe_float(r_pick.get("score")) if r_pick else None
+        dsa_score = hist.get("sentiment_score")
+        dsa_action = hist.get("action")
+
+        if r_pick is not None and dsa_score is None:
+            pending_radar_codes.append(code)
+
+        if r_pick is not None and dsa_score is not None and code not in frozen_baselines:
+            frozen_baselines[code] = {
+                "dsa_score": dsa_score,
+                "dsa_action": dsa_action,
+                "bias_ma5": bias_ma5,
+                "entry_close": r_pick.get("close") or price,
+                "captured_at": datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds"),
+            }
+            baselines_dirty = True
+
+        consensus_score, tier, tier_label = compute_dual_engine_metrics(
+            radar_score=radar_score,
+            dsa_score=dsa_score,
+            dsa_action=dsa_action,
+            bias_ma5=bias_ma5,
+            is_disposal=is_disposal,
+            radar_weight=radar_weight,
+        )
+
+        # Consecutive institutional net buy/sell streak ('連2'..'連6+', '跑2'..'跑6+')
+        inst_info = inst_streaks_map.get(code) or {}
+        inst_streak_days: Optional[int] = (
+            int(inst_info["total_streak"]) if "total_streak" in inst_info else None
+        )
+        inst_streak_label: Optional[str] = (
+            inst_info.get("streak_label")
+            if "streak_label" in inst_info
+            else format_inst_streak_label(inst_streak_days)
+        )
+
+        # Consecutive price up days ('連三日漲' check)
+        live_quote_date = str(quote.get("date") or "").strip()[:10] or None
+        price_up_streak = compute_price_up_streak(
+            bars,
+            live_change_pct=_safe_float(quote.get("change_pct")),
+            live_date=live_quote_date,
+        )
+
+        # Risk/Reward ratio & distance to ideal buy
+        risk_reward_ratio, distance_to_ideal_buy_pct = compute_risk_reward_and_distance(
+            price=price,
+            ideal_buy=hist.get("ideal_buy"),
+            stop_loss=hist.get("stop_loss"),
+            take_profit=hist.get("take_profit"),
+        )
+
+        rev_yoy_val = _safe_float(r_pick.get("rev_yoy_pct")) if r_pick else None
+        rev_cum_yoy_val = _safe_float(r_pick.get("rev_cum_yoy_pct")) if r_pick else None
+        orange_meta = evaluate_orange_breakthrough(
+            price_up_streak=price_up_streak,
+            radar_score=radar_score,
+            is_disposal=is_disposal,
+            risk_reward_ratio=risk_reward_ratio,
+            rev_yoy=rev_yoy_val,
+            rev_cum_yoy=rev_cum_yoy_val,
+        )
+
+        radar_foreign_5d = (
+            _safe_int(r_pick.get("foreign_5d_lots"))
+            if r_pick is not None
+            else (int(inst_info["foreign_5d_lots"]) if "foreign_5d_lots" in inst_info else None)
+        )
+        radar_trust_5d = (
+            _safe_int(r_pick.get("trust_5d_lots"))
+            if r_pick is not None
+            else (int(inst_info["trust_5d_lots"]) if "trust_5d_lots" in inst_info else None)
+        )
+
+        stock_name = (
+            (str(r_pick.get("name") or "").strip() if r_pick else "")
+            or str(quote.get("name") or "").strip()
+            or str(hist.get("stock_name") or "").strip()
+            or get_index_stock_name(code)
+            or base_code
+        )
+        links = build_tw_external_links(code)
+        task_info = active_task_map.get(code) or {}
+
+        all_items.append({
+            "stock_code": code,
+            "base_code": base_code,
+            "stock_name": stock_name,
+            "market_badge": "上櫃" if code.endswith(".TWO") else "上市",
+            "in_personal_watchlist": in_wl,
+            "price": price,
+            "change_pct": change_pct,
+            "sparkline": sparkline,
+            # Institutional & price streaks + Risk/Reward + Orange Breakthrough
+            "inst_streak_days": inst_streak_days,
+            "inst_streak_label": inst_streak_label,
+            "price_up_streak": price_up_streak,
+            "risk_reward_ratio": risk_reward_ratio,
+            "distance_to_ideal_buy_pct": distance_to_ideal_buy_pct,
+            "orange_highlight": orange_meta["orange_highlight"],
+            "orange_score": orange_meta["orange_score"],
+            "orange_checks": orange_meta["orange_checks"],
+            # Consensus
+            "consensus_score": consensus_score,
+            "consensus_tier": tier,
+            "consensus_label": tier_label,
+            "is_disposal": is_disposal,
+            "is_notice": is_notice,
+            # Radar fields
+            "in_radar": r_pick is not None,
+            "radar_rank": int(r_pick.get("rank") or 0) if r_pick else None,
+            "radar_score": radar_score,
+            "radar_recommendation": str(r_pick.get("recommendation") or "") if r_pick else None,
+            "radar_industry": str(r_pick.get("industry") or "") if r_pick else None,
+            "radar_pe": _safe_float(r_pick.get("pe_ratio")) if r_pick else None,
+            "radar_pb": _safe_float(r_pick.get("pb_ratio")) if r_pick else None,
+            "radar_yield": _safe_float(r_pick.get("dividend_yield_pct")) if r_pick else None,
+            "radar_rev_yoy": rev_yoy_val,
+            "radar_rev_cum_yoy": rev_cum_yoy_val,
+            "radar_foreign_5d": radar_foreign_5d,
+            "radar_trust_5d": radar_trust_5d,
+            "radar_turnover_m": _safe_float(r_pick.get("turnover_m")) if r_pick else None,
+            "radar_risk_level": str(r_pick.get("risk_level") or "") if r_pick else None,
+            "radar_reasons": list(r_pick.get("reasons") or []) if r_pick else [],
+            "radar_theme_tags": list(r_pick.get("theme_tags") or []) if r_pick else [],
+            # DSA fields
+            "dsa_covered": dsa_score is not None,
+            "dsa_record_id": hist.get("record_id"),
+            "dsa_score": dsa_score,
+            "dsa_action": dsa_action,
+            "dsa_action_label": hist.get("action_label"),
+            "dsa_bias_ma5": bias_ma5,
+            "dsa_ideal_buy": hist.get("ideal_buy"),
+            "dsa_stop_loss": hist.get("stop_loss"),
+            "dsa_take_profit": hist.get("take_profit"),
+            "dsa_one_sentence": hist.get("one_sentence"),
+            "dsa_model_used": hist.get("model_used"),
+            "dsa_analyzed_at": hist.get("analyzed_at"),
+            "dsa_analyzed_today": bool(hist.get("analyzed_today")),
+            # Live task + external links
+            "task_status": task_info.get("task_status"),
+            "task_progress": task_info.get("task_progress"),
+            "yahoo_url": links["yahoo_url"],
+            "twse_url": links["twse_url"],
+            "mops_url": links["mops_url"],
+        })
+
+    if baselines_dirty:
+        try:
+            payload["frozen_dsa_baselines"] = frozen_baselines
+            with db.session_scope() as session:
+                row_to_update = (
+                    session.query(RadarCompareSnapshot)
+                    .filter(RadarCompareSnapshot.snapshot_id == snap_row.snapshot_id)
+                    .first()
+                )
+                if row_to_update is not None:
+                    row_to_update.payload_json = json.dumps(payload, ensure_ascii=False)
+        except Exception as exc:
+            logger.debug("[RadarCompare] Baseline freeze update skipped: %s", exc)
+
+    tier_order = {
+        "s_consensus": 5,
+        "radar_strong_overheated": 4,
+        "neutral_overlap": 3,
+        "dsa_strong_only": 2,
+        "pending_dsa": 1,
+        "veto_disposal": 0,
+    }
+    all_items.sort(
+        key=lambda x: (
+            1 if x["orange_highlight"] else 0,
+            tier_order.get(x["consensus_tier"], 0),
+            x["consensus_score"] if x["consensus_score"] is not None else -1.0,
+            x["radar_score"] if x["radar_score"] is not None else -1.0,
+            x["dsa_score"] if x["dsa_score"] is not None else -1,
+        ),
+        reverse=True,
+    )
+
+    # Super-selected Top 100 (plus backward-compatible Top 35 slice): non-disposal items covered by BOTH engines.
+    dual_covered = [
+        x for x in all_items
+        if x["in_radar"] and x["dsa_covered"] and not x["is_disposal"]
+    ]
+    top35 = dual_covered[:35]
+    top100 = dual_covered[:100]
+
+    radar_items = [x for x in all_items if x["in_radar"]]
+    return {
+        "has_snapshot": True,
+        "local_radar_detected": local_file is not None,
+        "local_radar_path": str(local_file) if local_file else None,
+        "snapshots": snapshots,
+        "active_snapshot": {
+            "snapshot_id": snap_row.snapshot_id,
+            "trade_date": snap_row.trade_date,
+            "source_name": snap_row.source_name,
+            "scope": snap_row.scope,
+            "pick_count": snap_row.pick_count,
+            "universe_scanned": snap_row.universe_scanned,
+            "passed_liquidity": snap_row.passed_liquidity,
+            "red_flag_excluded": snap_row.red_flag_excluded,
+            "disposal_count": len(disposal_codes),
+            "notice_count": len(notice_codes),
+            "created_at": snap_row.created_at.isoformat(timespec="seconds") if snap_row.created_at else None,
+        },
+        "radar_weight": round(max(0.0, min(1.0, float(radar_weight))), 2),
+        "available_industries": available_industries,
+        "summary": {
+            "radar_total": len(radar_items),
+            "dsa_covered": sum(1 for x in radar_items if x["dsa_covered"]),
+            "pending_dsa": len(pending_radar_codes),
+            "s_consensus_count": sum(1 for x in all_items if x["consensus_tier"] == "s_consensus"),
+            "overheated_count": sum(1 for x in all_items if x["consensus_tier"] == "radar_strong_overheated"),
+            "dsa_only_count": sum(1 for x in all_items if x["consensus_tier"] == "dsa_strong_only"),
+            "veto_count": sum(1 for x in all_items if x["consensus_tier"] == "veto_disposal"),
+            "top35_count": len(top35),
+            "top100_count": len(top100),
+            "orange_highlight_count": sum(1 for x in top100 if x["orange_highlight"]),
+            "near_orange_count": sum(1 for x in top100 if x["orange_score"] == 4),
+            "inst_buy_streak_count": sum(
+                1 for x in all_items if (x["inst_streak_days"] is not None and x["inst_streak_days"] >= 2)
+            ),
+            "inst_sell_streak_count": sum(
+                1 for x in all_items if (x["inst_streak_days"] is not None and x["inst_streak_days"] <= -2)
+            ),
+            "running_tasks": running_tasks,
+        },
+        "pending_radar_top35_codes": pending_radar_codes[:35],
+        "pending_radar_top100_codes": pending_radar_codes[:100],
+        "pending_radar_all_codes": pending_radar_codes,
+        "top35": top35,
+        "top100": top100,
+        "all_items": all_items,
+    }
+
+
+def _evaluate_horizon_return(
+    bars: List[StockDaily],
+    snapshot_date: date,
+    entry_close_fallback: Optional[float],
+    horizon_days: int,
+) -> Tuple[str, Optional[float], Optional[float], Optional[float], Optional[str]]:
+    """Compute real T+H trading-day return strictly from StockDaily bars (zero fabrication)."""
+    # Find entry bar on/before snapshot_date, and trading bars strictly after snapshot_date.
+    entry_price = entry_close_fallback
+    after_bars: List[StockDaily] = []
+    for bar in bars:
+        if bar.date is None or bar.close is None or bar.close <= 0:
+            continue
+        if bar.date <= snapshot_date:
+            entry_price = float(bar.close)
+        else:
+            after_bars.append(bar)
+
+    if entry_price is None or entry_price <= 0:
+        return "missing_data", None, None, None, None
+    if len(after_bars) < horizon_days:
+        return "pending", entry_price, None, None, None
+
+    exit_bar = after_bars[horizon_days - 1]
+    exit_price = float(exit_bar.close)
+    ret_pct = round(((exit_price - entry_price) / entry_price) * 100.0, 2)
+    return "evaluated", round(entry_price, 2), round(exit_price, 2), ret_pct, exit_bar.date.isoformat()
+
+
+def evaluate_three_way_accuracy(
+    *,
+    horizons: Sequence[int] = (5, 10, 20),
+    radar_weight: float = 0.5,
+    top_n: int = 35,
+) -> Dict[str, Any]:
+    """Evaluate real T+5/T+10/T+20 performance of Radar Top N vs DSA Top N vs Consensus Top N."""
+    cap = max(5, min(100, int(top_n or 35)))
+    _ensure_snapshot_table()
+    db = get_db()
+    with db.session_scope() as session:
+        snaps = (
+            session.query(RadarCompareSnapshot)
+            .order_by(desc(RadarCompareSnapshot.trade_date), desc(RadarCompareSnapshot.created_at))
+            .limit(20)
+            .all()
+        )
+        for s in snaps:
+            session.expunge(s)
+
+    if not snaps:
+        return {
+            "snapshots_total": 0,
+            "top_n": cap,
+            "horizons": [int(h) for h in horizons],
+            "engines": {
+                "radar_top35": {"label": f"tw_stock_radar Top {cap}", "by_horizon": {}},
+                "dsa_top35": {"label": f"DSA 單引擎 Top {cap}", "by_horizon": {}},
+                "consensus_top35": {"label": f"雙引擎比對超精選 Top {cap}", "by_horizon": {}},
+            },
+            "recent_trades": [],
+            "note": "尚未有比對快照；請先同步或匯入一次 tw_stock_radar 快照即可開始追蹤真實 T+5 / T+10 / T+20 勝率。",
+        }
+
+    # Collect all referenced codes & earliest snapshot date for one single SQLite StockDaily query.
+    parsed_snaps: List[Tuple[RadarCompareSnapshot, Dict[str, Any], date]] = []
+    all_codes: set[str] = set()
+    earliest_date: Optional[date] = None
+    for s in snaps:
+        try:
+            pl = json.loads(s.payload_json)
+            d_obj = date.fromisoformat(str(s.trade_date)[:10])
+        except Exception:
+            continue
+        parsed_snaps.append((s, pl, d_obj))
+        if earliest_date is None or d_obj < earliest_date:
+            earliest_date = d_obj
+        for p in pl.get("picks") or []:
+            c = str(p.get("stock_code") or "").upper()
+            if c:
+                all_codes.add(c)
+        for c in (pl.get("frozen_dsa_baselines") or {}).keys():
+            all_codes.add(str(c).upper())
+
+    bars_by_code: Dict[str, List[StockDaily]] = {}
+    if all_codes and earliest_date is not None:
+        cutoff = earliest_date - timedelta(days=7)
+        variants = list(all_codes) + [c.rsplit(".", 1)[0] for c in all_codes]
+        with db.session_scope() as session:
+            rows = (
+                session.query(StockDaily)
+                .filter(StockDaily.code.in_(variants), StockDaily.date >= cutoff)
+                .order_by(StockDaily.code.asc(), StockDaily.date.asc())
+                .all()
+            )
+            for bar in rows:
+                session.expunge(bar)
+                canon = _canonical_tw_code(bar.code)
+                if canon:
+                    bars_by_code.setdefault(canon, []).append(bar)
+
+    engine_keys = ("radar_top35", "dsa_top35", "consensus_top35")
+    buckets: Dict[str, Dict[int, List[Dict[str, Any]]]] = {
+        ek: {int(h): [] for h in horizons} for ek in engine_keys
+    }
+    pending_counts: Dict[str, Dict[int, int]] = {
+        ek: {int(h): 0 for h in horizons} for ek in engine_keys
+    }
+    recent_trades: List[Dict[str, Any]] = []
+
+    for snap_row, pl, snap_date in parsed_snaps:
+        picks = [p for p in (pl.get("picks") or []) if isinstance(p, dict) and not p.get("is_disposal")]
+        baselines: Dict[str, Dict[str, Any]] = pl.get("frozen_dsa_baselines") or {}
+
+        # Build candidate universes for the 3 portfolios (Top 35 or Top 100)
+        radar_ranked = sorted(picks, key=lambda p: float(p.get("score") or 0), reverse=True)[:cap]
+        dsa_candidates = []
+        consensus_candidates = []
+        for p in picks:
+            c = str(p.get("stock_code") or "").upper()
+            bl = baselines.get(c)
+            if bl and bl.get("dsa_score") is not None:
+                dsa_sc = int(bl["dsa_score"])
+                cons_sc, tier, _ = compute_dual_engine_metrics(
+                    radar_score=float(p.get("score") or 0),
+                    dsa_score=dsa_sc,
+                    dsa_action=bl.get("dsa_action"),
+                    bias_ma5=bl.get("bias_ma5"),
+                    is_disposal=False,
+                    radar_weight=radar_weight,
+                )
+                dsa_candidates.append((dsa_sc, p, bl))
+                if cons_sc is not None:
+                    consensus_candidates.append((1 if tier == "s_consensus" else 0, cons_sc, p, bl))
+
+        dsa_ranked = [t[1] for t in sorted(dsa_candidates, key=lambda t: t[0], reverse=True)[:cap]]
+        consensus_ranked = [
+            t[2]
+            for t in sorted(consensus_candidates, key=lambda t: (t[0], t[1]), reverse=True)[:cap]
+        ]
+
+        portfolios = {
+            "radar_top35": radar_ranked,
+            "dsa_top35": dsa_ranked,
+            "consensus_top35": consensus_ranked,
+        }
+
+        for ek, port_picks in portfolios.items():
+            for p in port_picks:
+                code = str(p.get("stock_code") or "").upper()
+                bl = baselines.get(code) or {}
+                entry_fallback = _safe_float(bl.get("entry_close")) or _safe_float(p.get("close"))
+                stock_bars = bars_by_code.get(code) or []
+                for h in horizons:
+                    hi = int(h)
+                    status, entry_p, exit_p, ret_pct, exit_d = _evaluate_horizon_return(
+                        stock_bars,
+                        snap_date,
+                        entry_fallback,
+                        hi,
+                    )
+                    if status == "evaluated" and ret_pct is not None:
+                        rec = {
+                            "engine": ek,
+                            "horizon": hi,
+                            "trade_date": snap_row.trade_date,
+                            "stock_code": code,
+                            "stock_name": str(p.get("name") or code),
+                            "radar_score": _safe_float(p.get("score")),
+                            "dsa_score": bl.get("dsa_score"),
+                            "entry_price": entry_p,
+                            "exit_price": exit_p,
+                            "exit_date": exit_d,
+                            "return_pct": ret_pct,
+                        }
+                        buckets[ek][hi].append(rec)
+                        if len(recent_trades) < 60:
+                            recent_trades.append(rec)
+                    elif status == "pending":
+                        pending_counts[ek][hi] += 1
+
+    def _summarize_list(recs: List[Dict[str, Any]], pend: int) -> Dict[str, Any]:
+        if not recs:
+            return {
+                "evaluated_count": 0,
+                "pending_count": pend,
+                "win_rate_pct": None,
+                "avg_return_pct": None,
+                "median_return_pct": None,
+                "best_return_pct": None,
+                "worst_return_pct": None,
+            }
+        rets = [r["return_pct"] for r in recs]
+        wins = sum(1 for r in rets if r > 0)
+        return {
+            "evaluated_count": len(rets),
+            "pending_count": pend,
+            "win_rate_pct": round((wins / len(rets)) * 100.0, 1),
+            "avg_return_pct": round(sum(rets) / len(rets), 2),
+            "median_return_pct": round(float(median(rets)), 2),
+            "best_return_pct": round(max(rets), 2),
+            "worst_return_pct": round(min(rets), 2),
+        }
+
+    labels = {
+        "radar_top35": f"tw_stock_radar Top {cap}",
+        "dsa_top35": f"DSA 單引擎 Top {cap}",
+        "consensus_top35": f"雙引擎比對超精選 Top {cap}",
+    }
+    engines_out = {
+        ek: {
+            "label": labels[ek],
+            "by_horizon": {
+                str(int(h)): _summarize_list(buckets[ek][int(h)], pending_counts[ek][int(h)])
+                for h in horizons
+            },
+        }
+        for ek in engine_keys
+    }
+
+    total_eval = sum(len(buckets[ek][int(h)]) for ek in engine_keys for h in horizons)
+    note = (
+        f"已累積 {len(parsed_snaps)} 份比對快照（Top {cap} 基準），完成 {total_eval} 筆真實收盤報酬驗證。"
+        if total_eval > 0
+        else f"已建立 {len(parsed_snaps)} 份比對快照（Top {cap} 基準）；需待滿 5 / 10 / 20 個交易日後自動以真實收盤價結算三方勝率（絕不捏造回測數據）。"
+    )
+    return {
+        "snapshots_total": len(parsed_snaps),
+        "top_n": cap,
+        "horizons": [int(h) for h in horizons],
+        "engines": engines_out,
+        "recent_trades": recent_trades,
+        "note": note,
+    }

@@ -115,6 +115,8 @@ _OPT_IN_THINKING_MODELS: Dict[str, dict] = {
 # the final answer inside ``max_tokens``.
 _REASONING_EFFORT_LOW_MODELS: Dict[str, dict] = {
     "minimax-m3.1-flash": {"reasoning_effort": "low"},
+    "gpt-oss-120b": {"reasoning_effort": "low"},
+    "gpt-oss-20b": {"reasoning_effort": "low"},
 }
 
 # Custom model pricing for models not in LiteLLM's built-in price list.

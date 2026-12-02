@@ -21,6 +21,8 @@ interface PaletteItem {
 
 const STATIC_COMMANDS: PaletteItem[] = [
   { id: 'nav-home', titleZh: '首頁工作臺', titleEn: 'Home Dashboard', subtitleZh: '分析與決策報告主工作臺', subtitleEn: 'Single-stock analysis & reports', keywords: 'home dashboard report 首頁 報告 分析', to: '/' },
+  { id: 'nav-watchlist', titleZh: '自選戰情室', titleEn: 'Watchlist Cockpit', subtitleZh: '四視圖自選看盤、證交所即時報價與狙擊雷達', subtitleEn: '4-view Taiwan watchlist cockpit & live TWSE quotes', keywords: 'watchlist cockpit heatmap table kanban scatter 自選 戰情室 看盤 熱力圖', to: '/watchlist' },
+  { id: 'nav-compare', titleZh: '雙引擎比對（超精選 35 檔）', titleEn: 'Dual-Engine Compare (Top 35)', subtitleZh: 'tw_stock_radar × DSA 交叉共識、分歧雷達與三方勝率對決', subtitleEn: 'Radar x DSA consensus Top 35 & T+N accuracy showdown', keywords: 'compare radar consensus top35 showdown 比對 雙引擎 超精選 雷達 勝率', to: '/compare' },
   { id: 'nav-chat', titleZh: '策略問股 Agent', titleEn: 'Agent Ask Chat', subtitleZh: '20 種內置策略多輪對話分析', subtitleEn: 'Multi-turn strategy Q&A', keywords: 'chat ask agent strategy 問股 策略 對話', to: '/chat' },
   { id: 'nav-screening', titleZh: '智能選股', titleEn: 'Stock Screening', subtitleZh: '多因子與自然語言條件篩選', subtitleEn: 'Multi-factor & NL screening', keywords: 'screening filter quant 選股 篩選', to: '/screening' },
   { id: 'nav-portfolio', titleZh: '真實持股與風控', titleEn: 'Portfolio & Risk', subtitleZh: '帳戶快照、相關性壓力測試與倉位計算', subtitleEn: 'Holdings, correlation & risk control', keywords: 'portfolio holdings risk stress 持股 組合 風險 壓力測試', to: '/portfolio' },

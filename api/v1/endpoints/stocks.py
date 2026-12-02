@@ -21,12 +21,19 @@ from api.deps import get_system_config_service
 from api.v1.errors import api_error
 
 from api.v1.schemas.stocks import (
+    BatchWatchlistAddRequest,
+    BatchWatchlistAddResponse,
     ExtractFromImageResponse,
     ExtractItem,
     KLineData,
+    RadarAccuracyShowdownResponse,
+    RadarCompareResponse,
+    RadarImportAckResponse,
+    SmartImportResponse,
     StockHistoryResponse,
     StockProfileResponse,
     StockQuote,
+    WatchlistBoardResponse,
 )
 from api.v1.schemas.history import WatchlistRequest, WatchlistResponse
 from api.v1.schemas.common import ErrorResponse
@@ -308,6 +315,362 @@ async def parse_import(request: Request) -> ExtractFromImageResponse:
     return ExtractFromImageResponse(codes=codes, items=extract_items, raw_text=None)
 
 
+@router.post(
+    "/smart-import",
+    response_model=SmartImportResponse,
+    responses={
+        200: {"description": "智慧辨識出的台股清單"},
+        400: {"description": "輸入資料無效", "model": ErrorResponse},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
+    },
+    summary="AI 聰明匯入台股（散亂文字／截圖／檔案）",
+    description="支援貼上任意散亂代號、股名、暱稱，或上傳截圖圖片、CSV/Excel/TXT 檔案，自動精準比對 2,797 檔官方台股索引。",
+)
+async def smart_import_stocks(
+    request: Request,
+    service: SystemConfigService = Depends(get_system_config_service),
+) -> SmartImportResponse:
+    from src.services.smart_import_service import resolve_vision_items_to_tw, smart_extract_tw_stocks
+
+    try:
+        watchlist_codes, _ = service.get_watchlist_snapshot()
+    except Exception:
+        watchlist_codes = []
+
+    content_type = (request.headers.get("content-type") or "").lower()
+    if "application/json" in content_type:
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"error": "invalid_json", "message": f"JSON 解析失敗: {exc}"},
+            ) from exc
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail={"error": "bad_request", "message": "請求格式錯誤"})
+        text = str(body.get("text") or "").strip()
+        use_ai = bool(body.get("use_ai", True))
+        if not text:
+            raise HTTPException(status_code=400, detail={"error": "bad_request", "message": "請輸入或貼上文字"})
+        if len(text) > 50000:
+            text = text[:50000]
+        payload = smart_extract_tw_stocks(text=text, use_ai=use_ai, watchlist_codes=watchlist_codes)
+        return SmartImportResponse(**payload)
+
+    if "multipart" in content_type:
+        form = await request.form()
+        file = form.get("file")
+        use_ai_raw = str(form.get("use_ai") or "true").strip().lower()
+        use_ai = use_ai_raw not in {"0", "false", "no", "off"}
+        extra_text = str(form.get("text") or "").strip()
+
+        if file is not None and hasattr(file, "file"):
+            mime = (getattr(file, "content_type", None) or "").split(";")[0].strip().lower()
+            filename = str(getattr(file, "filename", "") or "")
+            if mime in ALLOWED_MIME or filename.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif")):
+                data = file.file.read(MAX_SIZE_BYTES)
+                if file.file.read(1):
+                    raise HTTPException(
+                        status_code=400,
+                        detail={"error": "file_too_large", "message": "圖片超過 5MB 限制"},
+                    )
+                try:
+                    effective_mime = mime if mime in ALLOWED_MIME else "image/png"
+                    items, raw_text = extract_stock_codes_from_image(data, effective_mime)
+                    payload = resolve_vision_items_to_tw(
+                        items,
+                        raw_text,
+                        watchlist_codes=watchlist_codes,
+                    )
+                    return SmartImportResponse(**payload)
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail={"error": "extract_failed", "message": str(exc)}) from exc
+                except Exception as exc:
+                    logger.error("[SmartImport] Vision extraction failed: %s", exc, exc_info=True)
+                    raise HTTPException(
+                        status_code=500,
+                        detail={"error": "internal_error", "message": "圖片辨識失敗，請確認視覺模型可用或改用文字貼上"},
+                    ) from exc
+
+            # CSV / Excel / TXT document
+            data = file.file.read(MAX_FILE_BYTES)
+            if file.file.read(1):
+                raise HTTPException(
+                    status_code=400,
+                    detail={"error": "file_too_large", "message": "檔案超過 2MB 限制"},
+                )
+            extracted_parts: list[str] = []
+            try:
+                parsed_rows = parse_import_from_bytes(data, filename=filename)
+                for c, n, _ in parsed_rows:
+                    if c:
+                        extracted_parts.append(str(c))
+                    if n:
+                        extracted_parts.append(str(n))
+            except Exception:
+                pass
+            if not filename.lower().endswith((".xlsx", ".xls")):
+                for enc in ("utf-8-sig", "utf-8", "cp950", "big5"):
+                    try:
+                        extracted_parts.append(data.decode(enc))
+                        break
+                    except UnicodeDecodeError:
+                        continue
+            if extra_text:
+                extracted_parts.append(extra_text)
+            combined_text = "\n".join(extracted_parts).strip()
+            if not combined_text:
+                raise HTTPException(status_code=400, detail={"error": "parse_failed", "message": "無法從檔案讀取有效文字"})
+            payload = smart_extract_tw_stocks(
+                text=combined_text[:50000],
+                use_ai=use_ai,
+                watchlist_codes=watchlist_codes,
+            )
+            return SmartImportResponse(**payload)
+
+        if extra_text:
+            payload = smart_extract_tw_stocks(
+                text=extra_text[:50000],
+                use_ai=use_ai,
+                watchlist_codes=watchlist_codes,
+            )
+            return SmartImportResponse(**payload)
+
+    raise HTTPException(
+        status_code=400,
+        detail={"error": "bad_request", "message": "請傳入文字 JSON 或上傳截圖／檔案"},
+    )
+
+
+@router.post(
+    "/watchlist/batch-add",
+    response_model=BatchWatchlistAddResponse,
+    responses={
+        200: {"description": "已批次加入自選"},
+        400: {"description": "參數錯誤", "model": ErrorResponse},
+        409: {"description": "配置版本衝突", "model": ErrorResponse},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
+    },
+    summary="批次加入自選佇列",
+    description="一次將多檔台股代號原子寫入 STOCK_LIST，自動略過已存在的股票。",
+)
+def batch_add_to_watchlist(
+    request: BatchWatchlistAddRequest,
+    service: SystemConfigService = Depends(get_system_config_service),
+) -> BatchWatchlistAddResponse:
+    try:
+        validated: list[str] = []
+        skipped: list[str] = []
+        seen_keys: set[str] = set()
+        for raw_code in request.stock_codes:
+            try:
+                norm = _validate_stock_code(raw_code, allow_watchlist_aliases=True)
+            except HTTPException:
+                skipped.append(raw_code)
+                continue
+            key = watchlist_match_key(norm)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            validated.append(norm)
+
+        added: list[str] = []
+
+        def append_batch(codes: list[str]) -> None:
+            existing_keys = {watchlist_match_key(existing) for existing in codes}
+            for item_code in validated:
+                key = watchlist_match_key(item_code)
+                if key in existing_keys:
+                    skipped.append(item_code)
+                else:
+                    codes.append(item_code)
+                    existing_keys.add(key)
+                    added.append(item_code)
+
+        codes, _ = edit_watchlist(service, append_batch)
+        return BatchWatchlistAddResponse(
+            stock_codes=codes,
+            added_codes=added,
+            skipped_codes=skipped,
+            message=f"已批次加入 {len(added)} 檔自選股" + (f"（略過 {len(skipped)} 檔已存在或無效）" if skipped else ""),
+        )
+    except ConfigConflictError as exc:
+        raise api_error(409, "config_conflict", str(exc)) from exc
+    except Exception as exc:
+        logger.error("Failed to batch add watchlist codes: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "internal_error", "message": f"批次加入自選失敗: {exc}"},
+        )
+
+
+@router.get(
+    "/radar-compare",
+    response_model=RadarCompareResponse,
+    responses={
+        200: {"description": "雙引擎比對與超精選 35 檔結果"},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
+    },
+    summary="雙引擎比對（tw_stock_radar × DSA 超精選 35 檔）",
+    description="交叉比對匯入的 tw_stock_radar 精選 100 檔／產業 Top 35 與 DSA 深度分析結果，支援動態權重與官方處置排雷。",
+)
+def get_radar_comparison(
+    snapshot_id: Optional[str] = Query(None, description="指定歷史快照 ID，省略則取最新"),
+    radar_weight: float = Query(0.5, ge=0.0, le=1.0, description="tw_stock_radar 權重（0.0-1.0，其餘為 DSA 權重）"),
+    industry: str = Query("all", description="官方產業篩選（all 或產業名稱）"),
+    force_refresh: bool = Query(False, description="是否強制刷新證交所即時報價"),
+    service: SystemConfigService = Depends(get_system_config_service),
+) -> RadarCompareResponse:
+    try:
+        from src.services.radar_compare_service import build_dual_engine_comparison
+
+        try:
+            wl_codes, _ = service.get_watchlist_snapshot()
+        except Exception:
+            wl_codes = []
+        payload = build_dual_engine_comparison(
+            snapshot_id=snapshot_id,
+            radar_weight=radar_weight,
+            industry_filter=industry,
+            watchlist_codes=wl_codes,
+            force_refresh_quotes=force_refresh,
+        )
+        return RadarCompareResponse(**payload)
+    except Exception as exc:
+        logger.error("Failed to build dual-engine radar comparison: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "internal_error", "message": f"載入雙引擎比對失敗: {exc}"},
+        ) from exc
+
+
+@router.post(
+    "/radar-compare/import",
+    response_model=RadarImportAckResponse,
+    responses={
+        200: {"description": "成功匯入 tw_stock_radar 快照"},
+        400: {"description": "檔案格式錯誤", "model": ErrorResponse},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
+    },
+    summary="手動上傳匯入 tw_stock_radar 比對檔（JSON / CSV）",
+    description="支援上傳 tw_stock_radar 匯出的 radar_dsa_bridge.v1 JSON、audit_*.json 或 CSV，獨立儲存且不汙染個人自選。",
+)
+async def import_radar_snapshot(request: Request) -> RadarImportAckResponse:
+    import json as _json
+    from src.services.radar_compare_service import (
+        normalize_radar_import_csv,
+        normalize_radar_import_json,
+        save_radar_snapshot,
+    )
+
+    content_type = (request.headers.get("content-type") or "").lower()
+    try:
+        if "application/json" in content_type:
+            raw_obj = await request.json()
+            payload = normalize_radar_import_json(raw_obj, source_name="upload:json")
+            meta = save_radar_snapshot(payload, source_label="upload:json")
+            meta["message"] = f"已匯入 {meta['pick_count']} 檔 Radar 精選（交易日 {meta['trade_date']}，未動到您的個人自選）"
+            return RadarImportAckResponse(**meta)
+
+        if "multipart" in content_type:
+            form = await request.form()
+            file = form.get("file")
+            if file is None or not hasattr(file, "file"):
+                raise HTTPException(status_code=400, detail={"error": "bad_request", "message": "請選擇要上傳的 JSON 或 CSV 檔案"})
+            filename = str(getattr(file, "filename", "") or "radar_upload")
+            raw_bytes = file.file.read(5 * 1024 * 1024)
+            if file.file.read(1):
+                raise HTTPException(status_code=400, detail={"error": "file_too_large", "message": "檔案超過 5MB 限制"})
+
+            decoded = ""
+            for enc in ("utf-8-sig", "utf-8", "cp950", "big5"):
+                try:
+                    decoded = raw_bytes.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            if not decoded.strip():
+                raise HTTPException(status_code=400, detail={"error": "parse_failed", "message": "檔案內容為空或無法解碼"})
+
+            if filename.lower().endswith(".csv") and not decoded.lstrip().startswith("{"):
+                payload = normalize_radar_import_csv(decoded, source_name=f"upload:{filename}")
+            else:
+                payload = normalize_radar_import_json(_json.loads(decoded), source_name=f"upload:{filename}")
+
+            meta = save_radar_snapshot(payload, source_label=f"upload:{filename}")
+            meta["message"] = f"已匯入 {filename}（{meta['pick_count']} 檔，交易日 {meta['trade_date']}）"
+            return RadarImportAckResponse(**meta)
+
+        raise HTTPException(status_code=400, detail={"error": "bad_request", "message": "請上傳 JSON/CSV 檔案或提交 JSON 內容"})
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"error": "invalid_payload", "message": str(exc)}) from exc
+    except Exception as exc:
+        logger.error("Failed to import radar snapshot: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "internal_error", "message": f"匯入 Radar 快照失敗: {exc}"},
+        ) from exc
+
+
+@router.post(
+    "/radar-compare/sync-local",
+    response_model=RadarImportAckResponse,
+    responses={
+        200: {"description": "成功同步本機最新 tw_stock_radar 快照"},
+        404: {"description": "找不到本機 Radar 輸出檔", "model": ErrorResponse},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
+    },
+    summary="一鍵直讀本機最新 tw_stock_radar 快照",
+    description="自動偵測本機 tw_stock_radar outputs 資料夾中最新的 radar_screener_latest.json 或 audit_*.json 並同步至比對池。",
+)
+def sync_local_radar_snapshot() -> RadarImportAckResponse:
+    from src.services.radar_compare_service import sync_latest_local_radar
+
+    try:
+        meta = sync_latest_local_radar()
+        meta["message"] = (
+            f"已同步本機最新 Radar 快照（{meta['pick_count']} 檔 · 交易日 {meta['trade_date']}）"
+        )
+        return RadarImportAckResponse(**meta)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail={"error": "not_found", "message": str(exc)}) from exc
+    except Exception as exc:
+        logger.error("Failed to sync local radar snapshot: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "internal_error", "message": f"同步本機 Radar 快照失敗: {exc}"},
+        ) from exc
+
+
+@router.get(
+    "/radar-compare/accuracy",
+    response_model=RadarAccuracyShowdownResponse,
+    responses={
+        200: {"description": "三方勝率實證對決（T+5/T+10/T+20）"},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
+    },
+    summary="三方準確度實證對決（Radar vs DSA vs 雙引擎共識）",
+    description="以歷史保存的比對快照對照實際收盤價，計算 T+5 / T+10 / T+20 交易日之三方真實勝率與平均報酬。",
+)
+def get_radar_accuracy_showdown(
+    radar_weight: float = Query(0.5, ge=0.0, le=1.0, description="雙引擎共識 Radar 權重"),
+    top_n: int = Query(35, ge=5, le=100, description="三方對決名單上限（35 或 100）"),
+) -> RadarAccuracyShowdownResponse:
+    from src.services.radar_compare_service import evaluate_three_way_accuracy
+
+    try:
+        data = evaluate_three_way_accuracy(radar_weight=radar_weight, top_n=top_n)
+        return RadarAccuracyShowdownResponse(**data)
+    except Exception as exc:
+        logger.error("Failed to evaluate three-way radar accuracy: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "internal_error", "message": f"計算三方勝率對決失敗: {exc}"},
+        ) from exc
+
+
 @router.get(
     "/watchlist",
     response_model=WatchlistResponse,
@@ -332,6 +695,34 @@ def get_watchlist(
         raise HTTPException(
             status_code=500,
             detail={"error": "internal_error", "message": f"獲取自選佇列失敗: {str(e)}"},
+        )
+
+
+@router.get(
+    "/watchlist/board",
+    response_model=WatchlistBoardResponse,
+    responses={
+        200: {"description": "自選戰情室聚合看板資料"},
+        500: {"description": "伺服器錯誤", "model": ErrorResponse},
+    },
+    summary="獲取自選戰情室聚合看板",
+    description="一次並行聚合 TWSE MIS 即時批次報價、官方本益比/殖利率、三大法人買賣超、MOPS 重大訊息、最新 AI 評分與迷你走勢。",
+)
+def get_watchlist_board(
+    force_refresh: bool = Query(False, description="是否忽略快取強制向證交所重新拉取即時報價"),
+    service: SystemConfigService = Depends(get_system_config_service),
+) -> WatchlistBoardResponse:
+    try:
+        from src.services.watchlist_board_service import build_watchlist_board
+
+        codes, _ = service.get_watchlist_snapshot()
+        payload = build_watchlist_board(codes, force_refresh=force_refresh)
+        return WatchlistBoardResponse(**payload)
+    except Exception as e:
+        logger.error("Failed to build watchlist cockpit board: %s", e, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "internal_error", "message": f"載入自選戰情室失敗: {str(e)}"},
         )
 
 

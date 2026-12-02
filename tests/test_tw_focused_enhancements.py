@@ -508,3 +508,661 @@ def test_compact_prompt_pair_for_groq_fits_itpm_budget():
     assert "輸出語言要求" in comp_user
     assert "关联度:" not in comp_user
     assert "經濟日報..." not in comp_user
+
+
+def test_groq_pool_round_robin_cooldown_and_rate_limit_parser():
+    import src.analyzer as analyzer_mod
+    from src.agent.llm_adapter import get_thinking_extra_body
+
+    assert get_thinking_extra_body("gpt-oss-120b") == {"reasoning_effort": "low"}
+    assert get_thinking_extra_body("gpt-oss-20b") == {"reasoning_effort": "low"}
+
+    assert analyzer_mod._parse_groq_rate_limit_wait_seconds(
+        "RateLimitError: Rate limit reached for model `qwen/qwen3.8-27b` on TPM. Please try again in 14.32s."
+    ) == 14.32
+    assert analyzer_mod._parse_groq_rate_limit_wait_seconds(
+        "429 Rate limit reached. Please try again in 1m5.5s."
+    ) == 65.5
+    assert analyzer_mod._parse_groq_rate_limit_wait_seconds(
+        "Request too large for model `qwen/qwen3.8-27b` on ITPM: Limit 7000, Requested 8332"
+    ) is None
+    assert analyzer_mod._parse_groq_rate_limit_wait_seconds(
+        "Rate limit reached on tokens per day (TPD): Limit 100000"
+    ) is None
+    assert analyzer_mod._parse_groq_rate_limit_wait_seconds(
+        "Request too large for model `qwen/qwen3.8-27b` on output tokens per minute (OTPM): Limit 1000"
+    ) == 15.0
+    assert analyzer_mod._parse_groq_daily_limit_cooldown_seconds(
+        "Rate limit reached on tokens per day (TPD): Limit 200000. Please try again in 5m5.5s."
+    ) == 305.5
+
+    models = [
+        "groq/qwen/qwen3.8-27b",
+        "groq/openai/gpt-oss-120b",
+        "groq/openai/gpt-oss-20b",
+        "ollama/qwen3.8:27b",
+    ]
+    with analyzer_mod._GROQ_POOL_LOCK:
+        analyzer_mod._GROQ_MODEL_COOLDOWN_UNTIL.clear()
+        analyzer_mod._GROQ_RR_COUNTER = 0
+
+    first = analyzer_mod._order_models_with_groq_pool(models, now=100.0)
+    second = analyzer_mod._order_models_with_groq_pool(models, now=100.0)
+    third = analyzer_mod._order_models_with_groq_pool(models, now=100.0)
+    assert [first[0], second[0], third[0]] == models[:3]
+    assert first[-1] == second[-1] == third[-1] == "ollama/qwen3.8:27b"
+
+    # Cooled-down Groq model moves behind ready Groq models, still ahead of Ollama
+    analyzer_mod._record_groq_model_cooldown("groq/qwen/qwen3.8-27b", 20.0, now=100.0)
+    ordered = analyzer_mod._order_models_with_groq_pool(models, now=105.0)
+    assert ordered[-2:] == ["groq/qwen/qwen3.8-27b", "ollama/qwen3.8:27b"]
+    assert analyzer_mod._get_min_groq_cooldown_remaining(models[:3], now=105.0) == 0.0
+
+    analyzer_mod._record_groq_model_cooldown("groq/openai/gpt-oss-120b", 10.0, now=100.0)
+    analyzer_mod._record_groq_model_cooldown("groq/openai/gpt-oss-20b", 15.0, now=100.0)
+    assert analyzer_mod._get_min_groq_cooldown_remaining(models[:3], now=105.0) == 6.0
+
+    with analyzer_mod._GROQ_POOL_LOCK:
+        analyzer_mod._GROQ_MODEL_COOLDOWN_UNTIL.clear()
+
+
+# ---------------------------------------------------------------------------
+# 6. TWSE/TPEx/Yahoo Batch Fetcher & Strata Primary + Groq Hybrid Scheduler
+# ---------------------------------------------------------------------------
+
+
+def test_tw_exchange_batch_fetcher_mis_valuation_mops_and_yahoo_rss():
+    import data_provider.tw_exchange_batch_fetcher as tw_batch
+
+    links = tw_batch.build_tw_external_links("6488.TWO")
+    assert links["yahoo_url"] == "https://tw.stock.yahoo.com/quote/6488.TWO"
+    assert links["twse_url"] == "https://mis.twse.com.tw/stock/fibest.jsp?stock=6488"
+    assert "mops.twse.com.tw" in links["mops_url"]
+
+    assert tw_batch._parse_roc_date("1151202") == "2026-12-02"
+    assert tw_batch._parse_roc_date("20261202") == "2026-12-02"
+
+    captured_params = {}
+
+    def _fake_get_json(url, *, params=None, timeout=10.0):
+        if "getStockInfo.jsp" in url:
+            captured_params["ex_ch"] = (params or {}).get("ex_ch", "")
+            return {
+                "msgArray": [
+                    {
+                        "c": "2330",
+                        "ex": "tse",
+                        "n": "台積電",
+                        "z": "2310.00",
+                        "y": "2280.00",
+                        "o": "2290.00",
+                        "h": "2320.00",
+                        "l": "2285.00",
+                        "v": "32500",
+                        "t": "13:30:00",
+                        "d": "20261202",
+                    },
+                    {
+                        "c": "6488",
+                        "ex": "otc",
+                        "n": "環球晶",
+                        "z": "565.00",
+                        "y": "618.00",
+                        "o": "600.00",
+                        "h": "605.00",
+                        "l": "560.00",
+                        "v": "8120",
+                        "t": "13:30:00",
+                        "d": "20261202",
+                    },
+                ]
+            }
+        if "BWIBBU_ALL" in url:
+            return [{"Code": "2330", "PEratio": "23.21", "PBratio": "9.10", "DividendYield": "1.25", "Date": "1151202"}]
+        if "tpex_mainboard_peratio_analysis" in url:
+            return [{"SecuritiesCompanyCode": "6488", "PriceEarningRatio": "28.5", "PriceBookRatio": "3.2", "YieldRatio": "2.1", "Date": "1151202"}]
+        if "t187ap04_L" in url:
+            return [{"公司代號": "2330", "主旨 ": "公告本公司董事會決議現金股利", "發言日期": "1151202", "說明": "配發每股4.5元"}]
+        if "mopsfin_t187ap04_O" in url:
+            return [{"SecuritiesCompanyCode": "6488", "主旨": "公告本公司月營收", "發言日期": "1151202", "說明": "年增12%"}]
+        return []
+
+    rss_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>台積電先進製程產能滿載</title>
+        <link>https://tw.stock.yahoo.com/news/tsmc-123</link>
+        <description>台積電 2 奈米需求強勁</description>
+        <pubDate>Wed, 02 Dec 2026 01:30:00 GMT</pubDate>
+      </item>
+    </channel></rss>"""
+
+    class _FakeResp:
+        text = rss_xml
+
+        def raise_for_status(self):
+            return None
+
+    with patch.object(tw_batch, "_http_get_json", side_effect=_fake_get_json):
+        quotes = tw_batch.fetch_tw_mis_realtime_batch(["2330.TW", "6488.TWO"], force_refresh=True)
+        # Verify TWSE MIS always uses `.tw` suffix even for TPEx (`otc_6488.tw`)
+        assert "tse_2330.tw" in captured_params["ex_ch"]
+        assert "otc_6488.tw" in captured_params["ex_ch"]
+        assert quotes["2330.TW"]["price"] == 2310.0
+        assert quotes["2330.TW"]["change_pct"] == 1.32
+        assert quotes["6488.TWO"]["price"] == 565.0
+        assert quotes["6488.TWO"]["volume_lots"] == 8120
+
+        val = tw_batch.get_tw_valuation_table(force_refresh=True)
+        assert val["2330"]["pe_ratio"] == 23.21
+        assert val["6488"]["dividend_yield"] == 2.1
+
+        mops = tw_batch.get_tw_mops_announcements_table(force_refresh=True)
+        assert mops["2330"][0]["title"] == "公告本公司董事會決議現金股利"
+        assert mops["2330"][0]["published_date"] == "2026-12-02"
+        assert mops["6488"][0]["source"] == "TPEx 重大訊息"
+
+    with patch("data_provider.tw_exchange_batch_fetcher.requests.get", return_value=_FakeResp()):
+        rss_items = tw_batch.fetch_yahoo_tw_rss_news("2330.TW", max_results=3)
+        assert len(rss_items) == 1
+        assert rss_items[0]["source"] == "Yahoo奇摩股市"
+        assert rss_items[0]["published_date"] == "2026-12-02"
+
+
+def test_strata_primary_concurrency_gate_unreachable_bypass_and_groq_overflow(monkeypatch):
+    import src.analyzer as analyzer_mod
+
+    monkeypatch.setenv("LLM_STRATA_BASE_URL", "http://127.0.0.1:8080/v1")
+    monkeypatch.setenv("LLM_STRATA_MAX_CONCURRENCY", "1")
+    monkeypatch.setenv("LLM_STRATA_GROQ_OVERFLOW_ENABLED", "true")
+
+    cfg = Config(
+        litellm_model="openai/qwen3.8-flash-Q3",
+        litellm_fallback_models=["groq/qwen/qwen3.8-27b", "ollama/qwen3.8:27b"],
+        llm_model_list=[
+            {
+                "model_name": "openai/qwen3.8-flash-Q3",
+                "litellm_params": {
+                    "model": "openai/qwen3.8-flash-Q3",
+                    "api_base": "http://127.0.0.1:8080/v1",
+                },
+                "model_info": {"dsa_channel_protocol": "openai"},
+            },
+            {
+                "model_name": "groq/qwen/qwen3.8-27b",
+                "litellm_params": {
+                    "model": "groq/qwen/qwen3.8-27b",
+                    "api_key": "test-key",
+                },
+                "model_info": {"dsa_channel_protocol": "groq"},
+            },
+            {
+                "model_name": "ollama/qwen3.8:27b",
+                "litellm_params": {
+                    "model": "ollama/qwen3.8:27b",
+                    "api_base": "http://localhost:11434",
+                },
+                "model_info": {"dsa_channel_protocol": "ollama"},
+            },
+        ],
+    )
+
+    assert analyzer_mod._is_local_strata_route("openai/qwen3.8-flash-Q3", cfg) is True
+    assert analyzer_mod._is_local_strata_route("groq/qwen/qwen3.8-27b", cfg) is False
+    assert analyzer_mod._is_local_strata_route("ollama/qwen3.8:27b", cfg) is False
+
+    # Reset state cleanly
+    with analyzer_mod._STRATA_COND:
+        analyzer_mod._STRATA_INFLIGHT = 0
+        analyzer_mod._STRATA_UNREACHABLE_UNTIL = 0.0
+
+    # Slot concurrency limit = 1
+    assert analyzer_mod._try_acquire_strata_slot(now=100.0) is True
+    assert analyzer_mod._try_acquire_strata_slot(now=100.0) is False
+    analyzer_mod._release_strata_slot()
+    assert analyzer_mod._try_acquire_strata_slot(now=100.0) is True
+    analyzer_mod._release_strata_slot()
+
+    # Unreachable bypass cooldown
+    assert analyzer_mod._is_strata_connection_error(ConnectionRefusedError("WinError 10061"), "Connection refused") is True
+    analyzer_mod._mark_strata_unreachable(30.0, now=200.0)
+    assert analyzer_mod._is_strata_reachable(now=210.0) is False
+    assert analyzer_mod._try_acquire_strata_slot(now=210.0) is False
+    assert analyzer_mod._is_strata_reachable(now=231.0) is True
+    analyzer_mod._mark_strata_reachable()
+
+    # End-to-end _call_litellm_impl: when Strata slot is busy, overflow immediately to Groq in parallel!
+    analyzer = GeminiAnalyzer(config=cfg)
+    dispatched: list[str] = []
+
+    class _FakeChoice:
+        class message:
+            content = '{"ok": true}'
+
+    class _FakeResp:
+        choices = [_FakeChoice()]
+        model = "groq/qwen/qwen3.8-27b"
+        usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+
+    def _fake_dispatch(model, kwargs, **rest):
+        dispatched.append(model)
+        return _FakeResp()
+
+    with analyzer_mod._GROQ_POOL_LOCK:
+        analyzer_mod._GROQ_MODEL_COOLDOWN_UNTIL.clear()
+
+    # Hold the 1 Strata slot artificially -> caller must overflow to Groq immediately
+    assert analyzer_mod._try_acquire_strata_slot() is True
+    try:
+        with patch.object(analyzer, "_dispatch_litellm_completion", side_effect=_fake_dispatch):
+            text, model_used, _ = analyzer._call_litellm_impl("test prompt", {}, stream=False)
+        assert text == '{"ok": true}'
+        assert dispatched == ["groq/qwen/qwen3.8-27b"]
+    finally:
+        analyzer_mod._release_strata_slot()
+
+    # When Strata is free and raises ConnectionRefusedError -> marks Strata unreachable and falls back to Groq!
+    dispatched.clear()
+
+    def _fake_strata_down_then_groq(model, kwargs, **rest):
+        dispatched.append(model)
+        if model == "openai/qwen3.8-flash-Q3":
+            raise ConnectionRefusedError("[WinError 10061] Connection refused")
+        return _FakeResp()
+
+    with patch.object(analyzer, "_dispatch_litellm_completion", side_effect=_fake_strata_down_then_groq):
+        text, _, _ = analyzer._call_litellm_impl("test prompt", {}, stream=False)
+    assert text == '{"ok": true}'
+    assert dispatched == ["openai/qwen3.8-flash-Q3", "groq/qwen/qwen3.8-27b"]
+    assert analyzer_mod._is_strata_reachable() is False
+
+    # Next call skips Strata completely while in unreachable cooldown!
+    dispatched.clear()
+    with patch.object(analyzer, "_dispatch_litellm_completion", side_effect=_fake_strata_down_then_groq):
+        text, _, _ = analyzer._call_litellm_impl("test prompt", {}, stream=False)
+    assert text == '{"ok": true}'
+    assert dispatched == ["groq/qwen/qwen3.8-27b"]
+
+    # Clean up global state
+    analyzer_mod._mark_strata_reachable()
+    with analyzer_mod._STRATA_COND:
+        analyzer_mod._STRATA_INFLIGHT = 0
+
+
+def test_smart_import_messy_taiwan_text_slang_english_and_ai_grounding():
+    from src.services.smart_import_service import smart_extract_tw_stocks
+
+    messy = (
+        "2026/12/02 LINE群強勢股：護國神山買在2310元、發哥、海公公、"
+        "6488環球晶、00407A主動凱基、00631L正2、還有宜鼎跟群聯5289漲5.2%成交1200張，"
+        "以及Phison跟Wistron"
+    )
+    res = smart_extract_tw_stocks(text=messy, use_ai=False, watchlist_codes=["2330.TW"])
+    codes = {item["stock_code"] for item in res["items"]}
+
+    assert "2330.TW" in codes   # 護國神山
+    assert "2454.TW" in codes   # 發哥
+    assert "2317.TW" in codes   # 海公公
+    assert "6488.TWO" in codes  # 6488 + 環球晶
+    assert "00407A.TW" in codes
+    assert "00631L.TW" in codes
+    assert "5289.TWO" in codes  # 宜鼎
+    assert "8299.TWO" in codes  # 群聯 / Phison
+    assert "3231.TW" in codes   # Wistron glued to Chinese '跟Wistron'
+    # Noise numbers (year 2026, price 2310元, 1200張) must NOT be misclassified
+    assert "2026.TW" not in codes
+    assert "1200.TW" not in codes
+    assert res["existing_count"] == 1
+    assert res["new_count"] == len(codes) - 1
+
+    # AI semantic boost must strictly ground-truth against official 2,797-security index (reject hallucinated 99999)
+    fake_llm_reply = '[{"code": "3017", "name": "奇鋐", "source_text": "散熱雙雄"}, {"code": "99999", "name": "不存在公司", "source_text": "幻覺"}]'
+    with patch("src.analyzer.GeminiAnalyzer.generate_text", return_value=fake_llm_reply):
+        res_ai = smart_extract_tw_stocks(text="散熱雙雄看多", use_ai=True, watchlist_codes=[])
+    ai_codes = {item["stock_code"] for item in res_ai["items"]}
+    assert ai_codes == {"3017.TW"}
+    assert res_ai["ai_used"] is True
+
+
+# ---------------------------------------------------------------------------
+# 7. Dual-Engine Cross-Comparison (tw_stock_radar x DSA) & T+N Accuracy Showdown
+# ---------------------------------------------------------------------------
+
+
+def _make_memory_db():
+    """Create an isolated in-memory SQLite DatabaseManager-compatible harness."""
+    from contextlib import contextmanager
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+    from src.storage import Base
+
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    session_factory = sessionmaker(bind=engine)
+
+    class _MemoryDb:
+        def __init__(self):
+            self._engine = engine
+
+        @contextmanager
+        def session_scope(self):
+            session = session_factory()
+            try:
+                yield session
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+            finally:
+                session.close()
+
+    return _MemoryDb()
+
+
+def test_dual_engine_normalization_and_scoring_rules():
+    from src.services.radar_compare_service import (
+        compute_dual_engine_metrics,
+        normalize_radar_import_csv,
+        normalize_radar_import_json,
+    )
+
+    # 1. Native radar_dsa_bridge.v1 JSON
+    v1_raw = {
+        "schema_version": "radar_dsa_bridge.v1",
+        "trade_date": "2026-12-01",
+        "universe_scanned": 1953,
+        "passed_liquidity": 420,
+        "disposal_codes": ["3450"],
+        "notice_codes": ["2330"],
+        "picks": [
+            {"rank": 1, "code": "2330", "name": "台積電", "score": 82.5, "close": 1080.0, "industry": "半導體業"},
+            {"rank": 2, "code": "3450", "name": "聯鈞", "score": 78.0, "close": 210.0, "industry": "通信網路業"},
+        ],
+    }
+    norm_v1 = normalize_radar_import_json(v1_raw)
+    assert norm_v1["trade_date"] == "2026-12-01"
+    assert len(norm_v1["picks"]) == 2
+    assert norm_v1["picks"][0]["stock_code"] == "2330.TW"
+    assert norm_v1["picks"][0]["is_notice"] is True
+    assert norm_v1["picks"][0]["is_disposal"] is False
+    assert norm_v1["picks"][1]["is_disposal"] is True
+
+    # 2. Legacy tw_stock_radar audit_*.json
+    audit_raw = {
+        "generated_at": "2026-11-29T18:00:00+08:00",
+        "screener": {
+            "generated_at": "2026-11-29T18:00:00+08:00",
+            "universe_scanned": 1953,
+            "passed_liquidity": 427,
+            "add_picks": [{"code": "6488", "market": "TWO", "name": "環球晶", "score": 74.0, "close": 520.0}],
+            "hold_picks": [{"code": "2454", "market": "TW", "name": "聯發科", "score": 68.0, "close": 1300.0}],
+            "disposal_list": [{"code": "9999", "market": "TW", "is_active": True}],
+        },
+    }
+    norm_audit = normalize_radar_import_json(audit_raw)
+    assert norm_audit["trade_date"] == "2026-11-29"
+    assert [p["stock_code"] for p in norm_audit["picks"]] == ["6488.TWO", "2454.TW"]
+    assert "9999.TW" in norm_audit["disposal_codes"]
+
+    # 3. UTF-8 BOM Traditional Chinese CSV
+    csv_text = (
+        "\ufeff排名,股票代號,名稱,官方產業,初篩分級,雷達分數,收盤,初篩理由\n"
+        "1,2330.TW,台積電,半導體業,進場名單,81.2,1080,外資連買；月營收成長\n"
+    )
+    norm_csv = normalize_radar_import_csv(csv_text)
+    assert norm_csv["picks"][0]["stock_code"] == "2330.TW"
+    assert norm_csv["picks"][0]["reasons"] == ["外資連買", "月營收成長"]
+
+    # 4. Deterministic scoring rules (synergy bonus, weight slider, overheat penalty, disposal veto, zero fabrication)
+    score_s, tier_s, _ = compute_dual_engine_metrics(
+        radar_score=80.0, dsa_score=70, dsa_action="buy", bias_ma5=2.1, is_disposal=False, radar_weight=0.5
+    )
+    assert tier_s == "s_consensus"
+    assert score_s == 80.0  # 0.5*80 + 0.5*70 + 5.0 synergy = 80.0
+
+    score_w70, _, _ = compute_dual_engine_metrics(
+        radar_score=80.0, dsa_score=60, dsa_action="buy", bias_ma5=1.0, is_disposal=False, radar_weight=0.7
+    )
+    assert score_w70 == 79.0  # 0.7*80 + 0.3*60 + 5.0 = 79.0
+
+    score_hot, tier_hot, _ = compute_dual_engine_metrics(
+        radar_score=80.0, dsa_score=70, dsa_action="buy", bias_ma5=7.5, is_disposal=False, radar_weight=0.5
+    )
+    assert tier_hot == "radar_strong_overheated"
+    assert score_hot == 69.0  # 75.0 - 6.0 overheat penalty, no synergy
+
+    score_disp, tier_disp, _ = compute_dual_engine_metrics(
+        radar_score=95.0, dsa_score=90, dsa_action="buy", bias_ma5=1.0, is_disposal=True, radar_weight=0.5
+    )
+    assert tier_disp == "veto_disposal"
+    assert score_disp <= 35.0
+
+    score_pend, tier_pend, _ = compute_dual_engine_metrics(
+        radar_score=78.0, dsa_score=None, dsa_action=None, bias_ma5=None, is_disposal=False, radar_weight=0.5
+    )
+    assert tier_pend == "pending_dsa"
+    assert score_pend is None  # Zero fabrication when DSA score is absent
+
+
+def test_dual_engine_comparison_three_way_accuracy_and_api_routes():
+    from datetime import date, datetime, timedelta
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api.v1.endpoints.stocks import router as stocks_router
+    from api.deps import get_system_config_service
+    from src.storage import AnalysisHistory, StockDaily
+    import src.services.radar_compare_service as rcs
+
+    mem_db = _make_memory_db()
+    snap_date = date(2026, 11, 20)
+
+    # Seed DSA AnalysisHistory + 6 real trading days after snap_date (enough for T+5, NOT for T+10/T+20!)
+    with mem_db.session_scope() as session:
+        session.add_all([
+            AnalysisHistory(
+                query_id="q1", code="2330.TW", name="台積電", sentiment_score=76,
+                operation_advice="買進", analysis_summary="基本面強勁", created_at=datetime(2026, 11, 20, 18, 0),
+            ),
+            AnalysisHistory(
+                query_id="q2", code="2317.TW", name="鴻海", sentiment_score=45,
+                operation_advice="觀望", analysis_summary="短線偏弱", created_at=datetime(2026, 11, 20, 18, 0),
+            ),
+            AnalysisHistory(
+                query_id="q3", code="2454.TW", name="聯發科", sentiment_score=80,
+                operation_advice="買進", analysis_summary="自選強勢", created_at=datetime(2026, 11, 20, 18, 0),
+            ),
+        ])
+        # Entry day + 6 trading days: 2330 (+10% at T+5), 2317 (-10% at T+5)
+        for offset in range(0, 7):
+            d = snap_date + timedelta(days=offset)
+            session.add(StockDaily(code="2330.TW", date=d, close=100.0 + offset * 2.0, ma5=100.0))
+            session.add(StockDaily(code="2317.TW", date=d, close=100.0 - offset * 2.0, ma5=100.0))
+
+    bridge_payload = {
+        "schema_version": "radar_dsa_bridge.v1",
+        "trade_date": "2026-11-20",
+        "universe_scanned": 1900,
+        "passed_liquidity": 400,
+        "disposal_codes": ["3450.TW"],
+        "picks": [
+            {"rank": 1, "stock_code": "2330.TW", "name": "台積電", "score": 84.0, "close": 100.0, "industry": "半導體業"},
+            {"rank": 2, "stock_code": "2317.TW", "name": "鴻海", "score": 79.0, "close": 100.0, "industry": "其他電子業"},
+            {"rank": 3, "stock_code": "3450.TW", "name": "聯鈞", "score": 88.0, "close": 200.0, "industry": "通信網路業"},
+            {"rank": 4, "stock_code": "6488.TWO", "name": "環球晶", "score": 73.0, "close": 500.0, "industry": "半導體業"},
+        ],
+    }
+
+    class _FakeCfgSvc:
+        def get_watchlist_snapshot(self):
+            return ["2330.TW", "2454.TW"], "v1"
+
+    app = FastAPI()
+    app.include_router(stocks_router, prefix="/api/v1/stocks")
+    app.dependency_overrides[get_system_config_service] = lambda: _FakeCfgSvc()
+    client = TestClient(app)
+
+    with (
+        patch("src.services.radar_compare_service.get_db", return_value=mem_db),
+        patch("src.services.watchlist_board_service.get_db", return_value=mem_db),
+        patch("src.services.radar_compare_service.fetch_tw_mis_realtime_batch", return_value={}),
+        patch(
+            "src.services.radar_compare_service.get_tw_institutional_streaks",
+            return_value={
+                "2330.TW": {"total_streak": 4, "streak_label": "連4", "foreign_5d_lots": 5000, "trust_5d_lots": 800},
+                "2317.TW": {"total_streak": -3, "streak_label": "跑3", "foreign_5d_lots": -2000, "trust_5d_lots": -300},
+            },
+        ),
+        patch("src.services.radar_compare_service.find_latest_local_radar_file", return_value=None),
+    ):
+        # Empty state before any import
+        empty_res = client.get("/api/v1/stocks/radar-compare")
+        assert empty_res.status_code == 200
+        assert empty_res.json()["has_snapshot"] is False
+
+        # Import v1 JSON via API
+        imp_res = client.post("/api/v1/stocks/radar-compare/import", json=bridge_payload)
+        assert imp_res.status_code == 200
+        imp_body = imp_res.json()
+        assert imp_body["pick_count"] == 4
+        assert imp_body["disposal_count"] == 1
+
+        # Re-importing same trade_date + scope + source upserts cleanly (still 1 snapshot)
+        imp_res2 = client.post("/api/v1/stocks/radar-compare/import", json=bridge_payload)
+        assert imp_res2.status_code == 200
+        assert imp_res2.json()["snapshot_id"] == imp_body["snapshot_id"]
+
+        # Compare endpoint verifies top35 excludes disposal & pending, surfaces DSA-only 2454.TW
+        cmp_res = client.get("/api/v1/stocks/radar-compare?radar_weight=0.5")
+        assert cmp_res.status_code == 200
+        cmp_body = cmp_res.json()
+        assert cmp_body["has_snapshot"] is True
+        top35_codes = [item["stock_code"] for item in cmp_body["top35"]]
+        assert "2330.TW" in top35_codes
+        assert "2317.TW" in top35_codes
+        assert "3450.TW" not in top35_codes  # Hard regulatory disposal veto
+        assert "6488.TWO" not in top35_codes  # Pending DSA (not fabricated)
+        assert cmp_body["pending_radar_top35_codes"] == ["3450.TW", "6488.TWO"]
+        tiers_by_code = {item["stock_code"]: item["consensus_tier"] for item in cmp_body["all_items"]}
+        assert tiers_by_code["2330.TW"] == "s_consensus"
+        assert tiers_by_code["3450.TW"] == "veto_disposal"
+        assert tiers_by_code["6488.TWO"] == "pending_dsa"
+        assert tiers_by_code["2454.TW"] == "dsa_strong_only"
+
+        # Three-way accuracy showdown: T+5 evaluated strictly from real StockDaily bars; T+10/T+20 stay pending!
+        acc_res = client.get("/api/v1/stocks/radar-compare/accuracy?radar_weight=0.5")
+        assert acc_res.status_code == 200
+        acc_body = acc_res.json()
+        assert acc_body["snapshots_total"] == 1
+        cons_t5 = acc_body["engines"]["consensus_top35"]["by_horizon"]["5"]
+        assert cons_t5["evaluated_count"] == 2
+        assert cons_t5["win_rate_pct"] == 50.0
+        assert cons_t5["avg_return_pct"] == 0.0
+        assert cons_t5["best_return_pct"] == 10.0
+        assert cons_t5["worst_return_pct"] == -10.0
+        # T+10 & T+20 have only 6 bars -> MUST remain pending with None metrics (zero fabrication)
+        cons_t10 = acc_body["engines"]["consensus_top35"]["by_horizon"]["10"]
+        assert cons_t10["evaluated_count"] == 0
+        assert cons_t10["pending_count"] == 2
+        assert cons_t10["win_rate_pct"] is None
+        assert cons_t10["avg_return_pct"] is None
+
+        # Top 100 accuracy toggle returns top_n=100 and dynamic Top 100 labels
+        acc_100 = client.get("/api/v1/stocks/radar-compare/accuracy?radar_weight=0.5&top_n=100")
+        assert acc_100.status_code == 200
+        acc_100_body = acc_100.json()
+        assert acc_100_body["top_n"] == 100
+        assert acc_100_body["engines"]["consensus_top35"]["label"] == "雙引擎比對超精選 Top 100"
+
+        # Verify institutional streak labels propagate into compare response
+        by_code = {item["stock_code"]: item for item in cmp_body["all_items"]}
+        assert by_code["2330.TW"]["inst_streak_label"] == "連4"
+        assert by_code["2317.TW"]["inst_streak_label"] == "跑3"
+        assert cmp_body["summary"]["top100_count"] == 2
+
+
+def test_inst_streaks_price_streaks_risk_reward_and_orange_breakthrough():
+    from datetime import date, timedelta
+    import data_provider.tw_exchange_batch_fetcher as tw_batch
+    from src.services.radar_compare_service import (
+        compute_price_up_streak,
+        compute_risk_reward_and_distance,
+        evaluate_orange_breakthrough,
+    )
+    from src.storage import StockDaily
+
+    # 1. Exact Taiwan streak labels: 連2..連6, 連6+, 跑2..跑6, 跑6+
+    assert tw_batch.format_inst_streak_label(None) is None
+    assert tw_batch.format_inst_streak_label(0) is None
+    assert tw_batch.format_inst_streak_label(1) is None
+    assert tw_batch.format_inst_streak_label(-1) is None
+    assert [tw_batch.format_inst_streak_label(n) for n in (2, 3, 4, 5, 6, 7)] == [
+        "連2", "連3", "連4", "連5", "連6", "連6+"
+    ]
+    assert [tw_batch.format_inst_streak_label(n) for n in (-2, -3, -4, -5, -6, -8)] == [
+        "跑2", "跑3", "跑4", "跑5", "跑6", "跑6+"
+    ]
+
+    # 2. Pure TWSE T86 & TPEx 24-col RWD parsers
+    t86 = tw_batch._parse_twse_t86_day({
+        "stat": "OK",
+        "fields": ["證券代號", "外陸資買賣超股數(不含外資自營商)", "投信買賣超股數", "自營商買賣超股數", "三大法人買賣超股數"],
+        "data": [["2330", "1,500,000", "300,000", "-100,000", "1,700,000"]],
+    })
+    assert t86["2330"] == [1500, 300, -100, 1700]
+
+    tpex_fields = ["代號", "名稱"] + ["買進股數", "賣出股數", "買賣超股數"] * 7 + ["三大法人買賣超股數合計"]
+    tpex_row = ["6488", "環球晶"] + ["0"] * 22
+    tpex_row[10] = "500,000"   # foreign total
+    tpex_row[13] = "200,000"   # trust
+    tpex_row[22] = "-100,000"  # dealer total
+    tpex_row[23] = "600,000"   # grand total (500+200-100 = 600)
+    tpex = tw_batch._parse_tpex_rwd_day({"tables": [{"fields": tpex_fields, "data": [tpex_row]}]})
+    assert tpex["6488"] == [500, 200, -100, 600]
+
+    # 3. Price consecutive up days
+    base_d = date(2026, 11, 25)
+    bars = [
+        StockDaily(code="2330.TW", date=base_d, close=100.0, pct_chg=-0.5),
+        StockDaily(code="2330.TW", date=base_d + timedelta(days=1), close=102.0, pct_chg=2.0),
+        StockDaily(code="2330.TW", date=base_d + timedelta(days=2), close=105.0, pct_chg=2.94),
+    ]
+    assert compute_price_up_streak(bars) == 2
+    # Live next day gain makes it 3 consecutive up days!
+    assert compute_price_up_streak(bars, live_change_pct=1.5, live_date=(base_d + timedelta(days=3)).isoformat()) == 3
+    # Live down day breaks the streak back to 0
+    assert compute_price_up_streak(bars, live_change_pct=-0.8, live_date=(base_d + timedelta(days=3)).isoformat()) == 0
+
+    # 4. Risk/Reward ratio & distance to ideal buy
+    rr, dist = compute_risk_reward_and_distance(price=100.0, ideal_buy=98.0, stop_loss=95.0, take_profit=112.0)
+    assert rr == 2.4
+    assert dist == 2.04
+    rr_missing, _ = compute_risk_reward_and_distance(price=100.0, ideal_buy=98.0, stop_loss=95.0, take_profit=None)
+    assert rr_missing is None
+
+    # 5. Orange Breakthrough 5-criteria highlight
+    full_hit = evaluate_orange_breakthrough(
+        price_up_streak=3, radar_score=82.0, is_disposal=False,
+        risk_reward_ratio=1.8, rev_yoy=35.2, rev_cum_yoy=24.0,
+    )
+    assert full_hit["orange_highlight"] is True
+    assert full_hit["orange_score"] == 5
+
+    near_hit = evaluate_orange_breakthrough(
+        price_up_streak=3, radar_score=82.0, is_disposal=False,
+        risk_reward_ratio=1.8, rev_yoy=35.2, rev_cum_yoy=15.0,
+    )
+    assert near_hit["orange_highlight"] is False
+    assert near_hit["orange_score"] == 4
+    assert near_hit["orange_checks"]["rev_cum_yoy_twenty"] is False
+
+    disposal_veto = evaluate_orange_breakthrough(
+        price_up_streak=4, radar_score=90.0, is_disposal=True,
+        risk_reward_ratio=2.5, rev_yoy=50.0, rev_cum_yoy=40.0,
+    )
+    assert disposal_veto["orange_highlight"] is False
+    assert disposal_veto["orange_checks"]["healthy_quality"] is False

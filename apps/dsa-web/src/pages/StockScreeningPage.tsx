@@ -26,6 +26,7 @@ import {
   Stethoscope,
   Trees,
   Utensils,
+  Wand2,
   Wrench,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -64,6 +65,7 @@ import {
 } from '../utils/screeningQuant';
 import { AppPage, Button, InlineAlert, Select } from '../components/common';
 import { Tooltip } from '../components/common/Tooltip';
+import { SmartWatchlistImportModal } from '../components/watchlist/SmartWatchlistImportModal';
 
 const MARKET_IDS = ['cn'];
 const SCREEN_TASK_STORAGE_KEY = 'dsa.screening.activeScreenTask.v1';
@@ -932,6 +934,8 @@ const StockScreeningPage: React.FC = () => {
   const [hotspotsUpdatedAt, setHotspotsUpdatedAt] = useState<string | null>(null);
   const [hotspotsExpanded, setHotspotsExpanded] = useState(false);
   const [selectedHotspotTopic, setSelectedHotspotTopic] = useState<string | null>(null);
+  const [smartImportOpen, setSmartImportOpen] = useState(false);
+  const [smartImportBanner, setSmartImportBanner] = useState<string | null>(null);
   const selectedHotspotTopicRef = useRef<string | null>(null);
   const hotspotDetailRequestIdRef = useRef(0);
   const hotspotDetailsByTopicRef = useRef<Record<string, ScreeningHotspotDetail>>({});
@@ -1619,6 +1623,17 @@ const StockScreeningPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="home-action-ai"
+            size="sm"
+            className="h-10 gap-2 rounded-2xl px-4 text-sm font-bold shadow-soft-card"
+            onClick={() => setSmartImportOpen(true)}
+          >
+            <Wand2 className="h-4 w-4" aria-hidden="true" />
+            <span>{language === 'en' ? 'AI Smart Import' : 'AI 聰明匯入自選'}</span>
+          </Button>
+
           <Tooltip content={copy.alphaSiftTooltip} side="bottom">
             <a
               href={
@@ -1643,6 +1658,18 @@ const StockScreeningPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {smartImportBanner ? (
+        <InlineAlert
+          variant="success"
+          message={smartImportBanner}
+          action={
+            <Button size="sm" onClick={() => navigate('/watchlist')}>
+              {language === 'en' ? 'Open Watchlist Cockpit' : '前往自選戰情室'}
+            </Button>
+          }
+        />
+      ) : null}
 
       {statusState === 'loading' ? (
         <InlineAlert variant="info" message={copy.loadingConfig} />
@@ -2430,6 +2457,18 @@ const StockScreeningPage: React.FC = () => {
           </div>
         )}
       </section>
+
+      <SmartWatchlistImportModal
+        open={smartImportOpen}
+        onClose={() => setSmartImportOpen(false)}
+        onImported={(addedCodes, startedAnalysis) => {
+          setSmartImportBanner(
+            language === 'en'
+              ? `Imported ${addedCodes.length} Taiwan stock(s) into Watchlist${startedAnalysis ? ' and started parallel AI analysis.' : '.'}`
+              : `已透過 AI 聰明匯入加入 ${addedCodes.length} 檔台股至自選清單${startedAnalysis ? '，並已於背景啟動並行 AI 分析！' : '！'}`,
+          );
+        }}
+      />
     </AppPage>
   );
 };
