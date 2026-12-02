@@ -1218,8 +1218,83 @@ class ScreeningService:
     ) -> Dict[str, Any]:
         _ensure_screening_enabled(self.config)
         _ensure_screening_available_for_use()
-        _ensure_supported_market(market)
+        market_norm = str(market or "tw").strip().lower()
+        _ensure_supported_market(market_norm)
         _ensure_supported_strategy(strategy)
+
+        # Native Taiwan full-market quantitative screener (TWSE + TPEx OpenAPI + 8D institutional streaks)
+        if market_norm == "tw":
+            from src.services.tw_screening_engine import run_tw_stock_screen
+
+            strategy_factor_weights = _strategy_factor_weights(strategy)
+            try:
+                raw_tw = run_tw_stock_screen(
+                    strategy_id=strategy,
+                    max_results=max_results,
+                    factor_weights=strategy_factor_weights or None,
+                    progress_callback=progress_callback,
+                )
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=424,
+                    detail={"error": "screening_screen_failed", "message": f"台股選股運行失敗：{exc}"},
+                ) from exc
+
+            raw_candidates = list(raw_tw.get("candidates") or [])[:max_results]
+            tw_candidates = _normalize_candidates(
+                {"candidates": raw_candidates},
+                factor_weights=strategy_factor_weights or raw_tw.get("effective_factor_weights"),
+            )
+            for idx, normalized_item in enumerate(tw_candidates):
+                src_item = raw_candidates[idx] if idx < len(raw_candidates) else {}
+                if isinstance(src_item, dict):
+                    if src_item.get("why_selected"):
+                        normalized_item["why_selected"] = src_item["why_selected"]
+                    if src_item.get("why_now"):
+                        normalized_item["why_now"] = src_item["why_now"]
+                    if src_item.get("explanation_quality"):
+                        normalized_item["explanation_quality"] = src_item["explanation_quality"]
+            response = {
+                "enabled": True,
+                "candidates": tw_candidates,
+                "candidate_count": len(tw_candidates),
+                "run_id": raw_tw.get("run_id") or uuid.uuid4().hex,
+                "strategy": raw_tw.get("strategy") or strategy,
+                "strategy_version": raw_tw.get("strategy_version") or "tw-1.0",
+                "strategy_category": raw_tw.get("strategy_category") or "",
+                "effective_factor_weights": _valid_nonnegative_factor_weights(raw_tw.get("effective_factor_weights")),
+                "market": "tw",
+                "snapshot_count": raw_tw.get("snapshot_count"),
+                "snapshot_source": raw_tw.get("snapshot_source") or "twse_tpex_openapi",
+                "after_filter_count": raw_tw.get("after_filter_count"),
+                "llm_ranked": False,
+                "llm_market_view": "",
+                "llm_selection_logic": "",
+                "llm_portfolio_risk": "",
+                "llm_coverage": None,
+                "llm_parse_errors": [],
+                "llm_model_used": "",
+                "llm_attempted_models": [],
+                "llm_failure_reason": "",
+                "ranking_mode": "factor",
+                "degradation": [],
+                "warnings": list(raw_tw.get("warnings") or []),
+                "source_errors": [],
+                "dsa_enrichment": None,
+                "deep_analysis_requested": False,
+                "post_analyzers": [],
+                "daily_enriched": False,
+                "daily_enrich_count": 0,
+                "risk_enabled": True,
+                "portfolio_diversity_enabled": False,
+                "portfolio_concentration_notes": [],
+                "result_variant_applied": False,
+                "result_variant_pool_size": 0,
+                "result_variant_rotated_slots": 0,
+            }
+            if self.db_manager is not None:
+                self.db_manager.save_screening_run(response)
+            return response
 
         candidate_context_cache: Dict[str, Dict[str, Any]] = {}
         try:
@@ -1622,12 +1697,14 @@ def _list_strategies() -> List[Dict[str, Any]]:
             detail={"error": "screening_invalid_result", "message": "選股策略清單結構非法。"},
         )
 
+    from src.services.tw_screening_engine import localize_strategy_for_tw
+
     normalized: List[Dict[str, Any]] = []
     for item in raw:
         strategy = _normalize_strategy(item)
         if not strategy.get("id"):
             continue
-        normalized.append(strategy)
+        normalized.append(localize_strategy_for_tw(strategy))
     return normalized
 
 
@@ -3960,6 +4037,8 @@ def _build_dsa_analysis_summary(
 
 
 def _ensure_supported_market(market: str) -> None:
+    if str(market or "").strip().lower() == "tw":
+        return
     status = _call_screening_status()
     supported_markets = status.get("supported_markets") or status.get("markets") or status.get("market")
     if not supported_markets:

@@ -1,6 +1,7 @@
 import { formatUiText, type UiLanguage, type UiTextParams } from '../i18n/uiText';
 
 const zh = {
+  marketTw: "台股",
   marketA: "A 股",
   framework: "綜合",
   income: "收益",
@@ -254,6 +255,7 @@ const zh = {
 };
 
 const en: Record<keyof typeof zh, string> = {
+  marketTw: "Taiwan",
   marketA: "A-shares",
   framework: "Combined",
   income: "Income",

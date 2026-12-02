@@ -7,15 +7,20 @@ import {
   CircleAlert,
   Clock3,
   ExternalLink,
+  FolderPlus,
   LayoutGrid,
   Loader2,
   Play,
   Plus,
   RefreshCw,
   Star,
+  Tag,
   Trash2,
   Wand2,
+  X,
 } from 'lucide-react';
+import { analysisApi } from '../../api/analysis';
+import { stocksApi, type WatchlistGroupItem } from '../../api/stocks';
 import { Badge, Button, InlineAlert, ScrollArea, StatusDot } from '../common';
 import { StockAutocomplete } from '../StockAutocomplete';
 import { SmartWatchlistImportModal } from './SmartWatchlistImportModal';
@@ -243,15 +248,37 @@ function getYahooTwQuoteUrl(code: string): string | null {
   return null;
 }
 
+const GROUP_COLOR_CLASSES: Record<string, string> = {
+  sky: 'border-sky-500/40 bg-sky-500/12 text-sky-600 dark:text-sky-300',
+  rose: 'border-rose-500/40 bg-rose-500/12 text-rose-600 dark:text-rose-300',
+  amber: 'border-amber-500/40 bg-amber-500/12 text-amber-700 dark:text-amber-300',
+  violet: 'border-violet-500/40 bg-violet-500/12 text-violet-600 dark:text-violet-300',
+  green: 'border-green-500/40 bg-green-500/12 text-green-600 dark:text-green-400',
+  cyan: 'border-cyan-500/40 bg-cyan-500/12 text-cyan-600 dark:text-cyan-300',
+  orange: 'border-orange-500/40 bg-orange-500/12 text-orange-600 dark:text-orange-300',
+};
+
+const GROUP_COLOR_CHOICES = ['sky', 'rose', 'amber', 'violet', 'green', 'orange'] as const;
+
+function getStockGroupIds(code: string, stockGroupMap: Record<string, number[]>): number[] {
+  const upper = code.trim().toUpperCase();
+  const base = upper.includes('.') ? upper.split('.')[0] : upper;
+  return stockGroupMap[upper] ?? stockGroupMap[base] ?? [];
+}
+
 const WatchlistRowItem: React.FC<{
   row: HomeWatchlistRow;
   onRemove: (code: string) => Promise<void>;
   onOpenDetail: (row: HomeWatchlistRow) => void;
   disabled: boolean;
   selected: boolean;
-}> = ({ row, onRemove, onOpenDetail, disabled, selected }) => {
+  groups: WatchlistGroupItem[];
+  assignedGroupIds: number[];
+  onToggleGroup: (code: string, groupId: number) => Promise<void>;
+}> = ({ row, onRemove, onOpenDetail, disabled, selected, groups, assignedGroupIds, onToggleGroup }) => {
   const { t } = useUiLanguage();
   const signalDescriptionId = useId();
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const taskLabel = getTaskStatusLabel(row.activeTask, t);
   const isLatestDetailLoading = Boolean(row.isTodayStatusLoading);
   const isLatestDetailUnavailable = !isLatestDetailLoading && Boolean(row.isTodayStatusUnknown);
@@ -259,6 +286,7 @@ const WatchlistRowItem: React.FC<{
   const stockName = row.latestItem?.stockName || row.code;
   const canOpenDetail = typeof item?.id === 'number';
   const yahooUrl = getYahooTwQuoteUrl(row.code);
+  const assignedGroups = groups.filter((g) => assignedGroupIds.includes(g.id));
   const signals = buildWatchlistRowSignals({
     row,
     canOpenDetail,
@@ -275,89 +303,142 @@ const WatchlistRowItem: React.FC<{
 
   return (
     <div
-      className={`home-subpanel group grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 px-2.5 py-2 text-left transition-colors ${
+      className={`home-subpanel group flex min-w-0 flex-col gap-1.5 px-2.5 py-2 text-left transition-colors ${
         selected
           ? 'border-primary/40 bg-primary/10'
           : 'hover:border-subtle-hover hover:bg-base/65'
       }`}
       data-testid={`watchlist-row-${row.code}`}
     >
-      <button
-        type="button"
-        aria-pressed={selected}
-        aria-label={canOpenDetail
-          ? t('watchlist.openLatestDetailAria', { code: row.code })
-          : isLatestDetailLoading
-            ? t('watchlist.latestDetailLoadingAria', { code: row.code })
-            : isLatestDetailUnavailable
-              ? t('watchlist.latestDetailUnavailableAria', { code: row.code })
-            : t('watchlist.noLatestDetailAria', { code: row.code })}
-        aria-describedby={signalDescriptionId}
-        className="min-w-0 cursor-pointer rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/30"
-        onClick={handleOpenDetail}
-      >
-        <span id={signalDescriptionId} className="sr-only">
-          {signalDescription}
-        </span>
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-[13px] font-semibold text-foreground">
-            {truncateStockName(stockName)}
-          </span>
-          {row.activeTask ? (
-            <StatusDot
-              tone={row.activeTask.status === 'processing' ? 'info' : 'neutral'}
-              pulse={row.activeTask.status === 'processing'}
-              className="h-1.5 w-1.5 shrink-0"
-            />
-          ) : row.isTodayStatusLoading ? (
-            <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-text" aria-label={t('watchlist.todayStatusLoading')} />
-          ) : row.isTodayStatusUnknown ? (
-            <CircleAlert className="h-3 w-3 shrink-0 text-warning" aria-label={t('watchlist.todayStatusUnavailable')} />
-          ) : row.analyzedToday ? (
-            <CheckCircle2 className="h-3 w-3 shrink-0 text-success" aria-label={t('watchlist.analyzedToday')} />
-          ) : (
-            <Clock3 className="h-3 w-3 shrink-0 text-muted-text" aria-label={t('watchlist.notAnalyzedToday')} />
-          )}
-        </div>
-        <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-secondary-text">
-          <span className="shrink-0 font-mono">{row.code}</span>
-          {row.activeTask ? (
-            <span className="truncate text-primary">{t('watchlist.taskRunning', { status: taskLabel })}</span>
-          ) : item?.lastAnalysisTime ? (
-            <span className="truncate text-muted-text">{formatDateTime(item.lastAnalysisTime)}</span>
-          ) : (
-            <span className={`truncate ${isLatestDetailLoading ? 'text-muted-text' : 'text-warning'}`}>
-              {signals.state.value}
-            </span>
-          )}
-        </div>
-      </button>
-      <div className="flex shrink-0 items-center gap-1">
-        <ScoreBadge item={item} />
-        {yahooUrl ? (
-          <a
-            href={yahooUrl}
-            target="_blank"
-            rel="noreferrer"
-            title="Yahoo 奇摩股市"
-            aria-label={`Yahoo 奇摩股市 ${row.code}`}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-text transition-colors hover:bg-hover hover:text-violet-500"
-          >
-            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-          </a>
-        ) : null}
-        <Button
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
+        <button
           type="button"
-          variant="ghost"
-          size="xsm"
-          className="h-6 w-6 px-0"
-          disabled={disabled}
-          aria-label={t('watchlist.removeAria', { code: row.code })}
-          onClick={() => void onRemove(row.code)}
+          aria-pressed={selected}
+          aria-label={canOpenDetail
+            ? t('watchlist.openLatestDetailAria', { code: row.code })
+            : isLatestDetailLoading
+              ? t('watchlist.latestDetailLoadingAria', { code: row.code })
+              : isLatestDetailUnavailable
+                ? t('watchlist.latestDetailUnavailableAria', { code: row.code })
+              : t('watchlist.noLatestDetailAria', { code: row.code })}
+          aria-describedby={signalDescriptionId}
+          className="min-w-0 cursor-pointer rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan/30"
+          onClick={handleOpenDetail}
         >
-          <Trash2 className="h-3 w-3 text-danger" aria-hidden="true" />
-        </Button>
+          <span id={signalDescriptionId} className="sr-only">
+            {signalDescription}
+          </span>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-[13px] font-semibold text-foreground">
+              {truncateStockName(stockName)}
+            </span>
+            {row.activeTask ? (
+              <StatusDot
+                tone={row.activeTask.status === 'processing' ? 'info' : 'neutral'}
+                pulse={row.activeTask.status === 'processing'}
+                className="h-1.5 w-1.5 shrink-0"
+              />
+            ) : row.isTodayStatusLoading ? (
+              <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-text" aria-label={t('watchlist.todayStatusLoading')} />
+            ) : row.isTodayStatusUnknown ? (
+              <CircleAlert className="h-3 w-3 shrink-0 text-warning" aria-label={t('watchlist.todayStatusUnavailable')} />
+            ) : row.analyzedToday ? (
+              <CheckCircle2 className="h-3 w-3 shrink-0 text-success" aria-label={t('watchlist.analyzedToday')} />
+            ) : (
+              <Clock3 className="h-3 w-3 shrink-0 text-muted-text" aria-label={t('watchlist.notAnalyzedToday')} />
+            )}
+          </div>
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-secondary-text">
+            <span className="shrink-0 font-mono">{row.code}</span>
+            {row.activeTask ? (
+              <span className="truncate text-primary">{t('watchlist.taskRunning', { status: taskLabel })}</span>
+            ) : item?.lastAnalysisTime ? (
+              <span className="truncate text-muted-text">{formatDateTime(item.lastAnalysisTime)}</span>
+            ) : (
+              <span className={`truncate ${isLatestDetailLoading ? 'text-muted-text' : 'text-warning'}`}>
+                {signals.state.value}
+              </span>
+            )}
+          </div>
+        </button>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <ScoreBadge item={item} />
+          <button
+            type="button"
+            title="設定自選分類"
+            aria-label={`分類 ${row.code}`}
+            onClick={() => setTagPickerOpen((prev) => !prev)}
+            className={`inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors ${
+              tagPickerOpen || assignedGroups.length > 0
+                ? 'bg-primary/12 text-primary'
+                : 'text-muted-text hover:bg-hover hover:text-foreground'
+            }`}
+          >
+            <Tag className="h-3 w-3" aria-hidden="true" />
+          </button>
+          {yahooUrl ? (
+            <a
+              href={yahooUrl}
+              target="_blank"
+              rel="noreferrer"
+              title="Yahoo 奇摩股市"
+              aria-label={`Yahoo 奇摩股市 ${row.code}`}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-text transition-colors hover:bg-hover hover:text-violet-500"
+            >
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="xsm"
+            className="h-6 w-6 px-0"
+            disabled={disabled}
+            aria-label={t('watchlist.removeAria', { code: row.code })}
+            onClick={() => void onRemove(row.code)}
+          >
+            <Trash2 className="h-3 w-3 text-danger" aria-hidden="true" />
+          </Button>
+        </div>
       </div>
+
+      {assignedGroups.length > 0 && !tagPickerOpen ? (
+        <div className="flex flex-wrap gap-1">
+          {assignedGroups.map((g) => (
+            <span
+              key={g.id}
+              className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+                GROUP_COLOR_CLASSES[g.color] ?? GROUP_COLOR_CLASSES.sky
+              }`}
+            >
+              {g.name}
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      {tagPickerOpen && groups.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1 border-t border-subtle/70 pt-1.5">
+          {groups.map((g) => {
+            const active = assignedGroupIds.includes(g.id);
+            return (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => void onToggleGroup(row.code, g.id)}
+                className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                  active
+                    ? (GROUP_COLOR_CLASSES[g.color] ?? GROUP_COLOR_CLASSES.sky)
+                    : 'border-subtle bg-base/50 text-muted-text hover:text-foreground'
+                }`}
+              >
+                <span>{active ? '✓' : '+'}</span>
+                <span>{g.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 };
@@ -415,7 +496,106 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
   const { t } = useUiLanguage();
   const [draftCode, setDraftCode] = useState('');
   const [smartImportOpen, setSmartImportOpen] = useState(false);
+  const [groups, setGroups] = useState<WatchlistGroupItem[]>([]);
+  const [stockGroupMap, setStockGroupMap] = useState<Record<string, number[]>>({});
+  const [activeGroupFilter, setActiveGroupFilter] = useState<'all' | 'ungrouped' | number>('all');
+  const [addingGroup, setAddingGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [newGroupColor, setNewGroupColor] = useState<(typeof GROUP_COLOR_CHOICES)[number]>('sky');
+  const [groupFeedback, setGroupFeedback] = useState<string | null>(null);
+  const [analyzingGroup, setAnalyzingGroup] = useState(false);
   const watchlistViewportRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    stocksApi.getWatchlistGroups()
+      .then((res) => {
+        if (!active) return;
+        setGroups(res.groups);
+        setStockGroupMap(res.stockGroupMap);
+      })
+      .catch(() => {
+        // Best-effort; sidebar still works even if groups API is unavailable.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggleStockGroup = async (code: string, groupId: number) => {
+    try {
+      const res = await stocksApi.assignWatchlistStockGroups({
+        stockCode: code,
+        toggleGroupId: groupId,
+      });
+      setGroups(res.groups);
+      setStockGroupMap(res.stockGroupMap);
+    } catch {
+      setGroupFeedback('更新分類失敗，請重試');
+    }
+  };
+
+  const handleCreateGroup = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const clean = newGroupName.trim();
+    if (!clean) return;
+    try {
+      const res = await stocksApi.createWatchlistGroup(clean, newGroupColor);
+      setGroups(res.groups);
+      setStockGroupMap(res.stockGroupMap);
+      setNewGroupName('');
+      setAddingGroup(false);
+      if (res.createdId) setActiveGroupFilter(res.createdId);
+      setGroupFeedback(`已新增分類「${clean}」`);
+    } catch {
+      setGroupFeedback('新增分類失敗（名稱可能已存在）');
+    }
+  };
+
+  const handleDeleteActiveGroup = async (groupId: number, groupName: string) => {
+    try {
+      const res = await stocksApi.deleteWatchlistGroup(groupId);
+      setGroups(res.groups);
+      setStockGroupMap(res.stockGroupMap);
+      if (activeGroupFilter === groupId) setActiveGroupFilter('all');
+      setGroupFeedback(`已刪除分類「${groupName}」（自選股本體未移除）`);
+    } catch {
+      setGroupFeedback('刪除分類失敗');
+    }
+  };
+
+  const visibleWatchlistRows = useMemo(() => {
+    if (activeGroupFilter === 'all') return watchlistRows;
+    if (activeGroupFilter === 'ungrouped') {
+      return watchlistRows.filter((r) => getStockGroupIds(r.code, stockGroupMap).length === 0);
+    }
+    return watchlistRows.filter((r) => getStockGroupIds(r.code, stockGroupMap).includes(activeGroupFilter));
+  }, [activeGroupFilter, stockGroupMap, watchlistRows]);
+
+  const ungroupedCount = useMemo(
+    () => watchlistRows.filter((r) => getStockGroupIds(r.code, stockGroupMap).length === 0).length,
+    [stockGroupMap, watchlistRows],
+  );
+
+  const handleAnalyzeActiveGroup = async () => {
+    const codes = visibleWatchlistRows.map((r) => r.code);
+    if (!codes.length || analyzingGroup) return;
+    setAnalyzingGroup(true);
+    try {
+      await analysisApi.analyzeAsync({
+        stockCodes: codes.slice(0, 50),
+        reportType: 'detailed',
+        forceRefresh: false,
+        selectionSource: 'manual',
+      });
+      setGroupFeedback(`已送出本分類 ${codes.length} 檔分析任務`);
+      await onRefreshWatchlist();
+    } catch {
+      setGroupFeedback('送出本分類分析失敗');
+    } finally {
+      setAnalyzingGroup(false);
+    }
+  };
   const pendingScrollToBottomRef = useRef(false);
   // PR #2312: the notice carries the *triggering row's own* identity
   // (code + assetType). Reusing the candidate row's assetType for the notice
@@ -549,58 +729,171 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
 
         {activeTab === 'watchlist' ? (
           <>
-            <DashboardPanelHeader
-              className="mb-0"
-              title={t('watchlist.title')}
-              titleClassName="text-sm font-medium"
-              leading={<Star className="h-4 w-4 text-primary" aria-hidden="true" />}
-              actions={(
-                <div className="flex items-center gap-1">
-                  <span className="text-[11px] text-muted-text">{t('common.itemsCount', { count: watchlistRows.length })}</span>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Star className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="whitespace-nowrap text-sm font-semibold text-foreground">{t('watchlist.title')}</span>
+                  <span className="whitespace-nowrap text-[11px] font-mono text-muted-text">
+                    {t('common.itemsCount', { count: watchlistRows.length })}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xsm"
+                  className="h-7 w-7 shrink-0 px-0"
+                  disabled={watchlistLoading}
+                  onClick={() => {
+                    setWorkspaceNotice(null);
+                    void onRefreshWatchlist();
+                  }}
+                  aria-label={t('watchlist.refreshAria')}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSmartImportOpen(true)}
+                  className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-violet-500/35 bg-violet-500/10 px-2 text-[11px] font-semibold text-violet-600 transition-colors hover:bg-violet-500/20 dark:text-violet-300"
+                  title="AI 聰明匯入（散亂文字／截圖／檔案）"
+                >
+                  <Wand2 className="h-3 w-3" aria-hidden="true" />
+                  AI匯入
+                </button>
+                {onOpenCockpit ? (
                   <button
                     type="button"
-                    onClick={() => setSmartImportOpen(true)}
-                    className="inline-flex h-6 items-center gap-1 rounded-lg border border-violet-500/35 bg-violet-500/10 px-1.5 text-[11px] font-semibold text-violet-600 transition-colors hover:bg-violet-500/20 dark:text-violet-300"
-                    title="AI 聰明匯入（散亂文字／截圖／檔案）"
+                    onClick={onOpenCockpit}
+                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-primary/35 bg-primary/10 px-2 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
                   >
-                    <Wand2 className="h-3 w-3" aria-hidden="true" />
-                    AI匯入
+                    <LayoutGrid className="h-3 w-3" aria-hidden="true" />
+                    戰情室
                   </button>
-                  {onOpenCockpit ? (
+                ) : (
+                  <a
+                    href="/watchlist"
+                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-primary/35 bg-primary/10 px-2 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
+                  >
+                    <LayoutGrid className="h-3 w-3" aria-hidden="true" />
+                    戰情室
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAddingGroup((prev) => !prev)}
+                  className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-subtle bg-base/55 px-2 text-[11px] font-semibold text-secondary-text transition-colors hover:border-primary/40 hover:text-foreground"
+                >
+                  <FolderPlus className="h-3 w-3" aria-hidden="true" />
+                  新增分類
+                </button>
+              </div>
+            </div>
+
+            {/* Watchlist Category Filter Strip */}
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setActiveGroupFilter('all')}
+                className={`inline-flex h-6 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
+                  activeGroupFilter === 'all'
+                    ? 'border-primary/50 bg-primary/15 text-primary'
+                    : 'border-subtle bg-base/45 text-secondary-text hover:text-foreground'
+                }`}
+              >
+                <span>全部</span>
+                <span className="font-mono text-[10px] opacity-80">{watchlistRows.length}</span>
+              </button>
+              {groups.map((g) => {
+                const count = watchlistRows.filter((r) => getStockGroupIds(r.code, stockGroupMap).includes(g.id)).length;
+                const active = activeGroupFilter === g.id;
+                return (
+                  <span key={g.id} className="inline-flex items-center">
                     <button
                       type="button"
-                      onClick={onOpenCockpit}
-                      className="inline-flex h-6 items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
+                      onClick={() => setActiveGroupFilter(g.id)}
+                      className={`inline-flex h-6 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
+                        active
+                          ? (GROUP_COLOR_CLASSES[g.color] ?? GROUP_COLOR_CLASSES.sky)
+                          : 'border-subtle bg-base/45 text-secondary-text hover:text-foreground'
+                      }`}
                     >
-                      <LayoutGrid className="h-3 w-3" aria-hidden="true" />
-                      戰情室
+                      <span>{g.name}</span>
+                      <span className="font-mono text-[10px] opacity-80">{count}</span>
                     </button>
-                  ) : (
-                    <a
-                      href="/watchlist"
-                      className="inline-flex h-6 items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
-                    >
-                      <LayoutGrid className="h-3 w-3" aria-hidden="true" />
-                      戰情室
-                    </a>
-                  )}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xsm"
-                    className="h-7 w-7 px-0"
-                    disabled={watchlistLoading}
-                    onClick={() => {
-                      setWorkspaceNotice(null);
-                      void onRefreshWatchlist();
-                    }}
-                    aria-label={t('watchlist.refreshAria')}
+                    {active ? (
+                      <button
+                        type="button"
+                        title={`刪除分類「${g.name}」`}
+                        onClick={() => void handleDeleteActiveGroup(g.id, g.name)}
+                        className="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded text-muted-text hover:text-danger"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    ) : null}
+                  </span>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setActiveGroupFilter('ungrouped')}
+                className={`inline-flex h-6 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
+                  activeGroupFilter === 'ungrouped'
+                    ? 'border-primary/50 bg-primary/15 text-primary'
+                    : 'border-subtle bg-base/45 text-secondary-text hover:text-foreground'
+                }`}
+              >
+                <span>未分類</span>
+                <span className="font-mono text-[10px] opacity-80">{ungroupedCount}</span>
+              </button>
+            </div>
+
+            {addingGroup ? (
+              <form onSubmit={(e) => void handleCreateGroup(e)} className="space-y-1.5 rounded-xl border border-subtle bg-base/55 p-2">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newGroupName}
+                    onChange={(e) => setNewGroupName(e.target.value)}
+                    placeholder="分類名稱，如 AI半導體"
+                    maxLength={24}
+                    className="h-7 min-w-0 flex-1 rounded-lg border border-subtle bg-card px-2 text-xs text-foreground focus:border-primary/50 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="h-7 rounded-lg bg-primary px-2.5 text-xs font-bold text-primary-foreground"
                   >
-                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Button>
+                    建立
+                  </button>
                 </div>
-              )}
-            />
+                <div className="flex items-center gap-1.5">
+                  {GROUP_COLOR_CHOICES.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setNewGroupColor(c)}
+                      className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                        GROUP_COLOR_CLASSES[c]
+                      } ${newGroupColor === c ? 'ring-2 ring-primary/50' : 'opacity-65'}`}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              </form>
+            ) : null}
+
+            {groupFeedback ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1 text-[11px] text-primary">
+                <span className="truncate">{groupFeedback}</span>
+                <button type="button" onClick={() => setGroupFeedback(null)}>
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            ) : null}
+
             <div className="flex flex-wrap gap-1.5">
               <Badge variant="default" className="gap-1 shadow-none text-[11px]">
                 {t('watchlist.todayCoverage')} {watchlistAnalyzedTodayCount}/{watchlistRows.length}
@@ -608,6 +901,17 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
               <Badge variant="default" className="gap-1 shadow-none text-[11px]">
                 {t('watchlist.pendingToday')} {pendingWatchlistCount}
               </Badge>
+              {activeGroupFilter !== 'all' && visibleWatchlistRows.length > 0 ? (
+                <button
+                  type="button"
+                  disabled={analyzingGroup}
+                  onClick={() => void handleAnalyzeActiveGroup()}
+                  className="inline-flex items-center gap-1 rounded-md border border-primary/40 bg-primary/12 px-2 py-0.5 text-[11px] font-bold text-primary hover:bg-primary/20"
+                >
+                  <Play className="h-3 w-3" />
+                  分析本分類 ({visibleWatchlistRows.length})
+                </button>
+              ) : null}
             </div>
             <div className="flex flex-wrap gap-2">
               <Button
@@ -718,28 +1022,37 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
                 <ArrowDownWideNarrow className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('watchlist.listHint')}
               </div>
-              {watchlistRows.map((row) => (
-                <WatchlistRowItem
-                  key={row.code}
-                  row={row}
-                  onRemove={async (code) => {
-                    setWorkspaceNotice(null);
-                    await onRemoveFromWatchlist(code);
-                  }}
-                  onOpenDetail={handleWatchlistRowOpen}
-                  disabled={watchlistActioning}
-                  selected={
-                    (typeof selectedRecordId === 'number' && selectedRecordId === row.latestItem?.id)
-                    || (
-                      Boolean(selectedStockCode)
-                      && (
-                        rowHasSelectedIdentity(row, selectedStockCode, selectedAssetType)
-                        || areAssetAwareCodesEquivalent(selectedStockCode ?? '', selectedAssetType, row.latestItem?.stockCode ?? '', row.latestItem?.assetType)
+              {visibleWatchlistRows.length === 0 ? (
+                <div className="rounded-xl border border-subtle bg-base/40 px-3 py-5 text-center text-xs text-secondary-text">
+                  此分類目前尚無個股，點擊各股右側「🏷️」即可快速歸類到此分類。
+                </div>
+              ) : (
+                visibleWatchlistRows.map((row) => (
+                  <WatchlistRowItem
+                    key={row.code}
+                    row={row}
+                    groups={groups}
+                    assignedGroupIds={getStockGroupIds(row.code, stockGroupMap)}
+                    onToggleGroup={handleToggleStockGroup}
+                    onRemove={async (code) => {
+                      setWorkspaceNotice(null);
+                      await onRemoveFromWatchlist(code);
+                    }}
+                    onOpenDetail={handleWatchlistRowOpen}
+                    disabled={watchlistActioning}
+                    selected={
+                      (typeof selectedRecordId === 'number' && selectedRecordId === row.latestItem?.id)
+                      || (
+                        Boolean(selectedStockCode)
+                        && (
+                          rowHasSelectedIdentity(row, selectedStockCode, selectedAssetType)
+                          || areAssetAwareCodesEquivalent(selectedStockCode ?? '', selectedAssetType, row.latestItem?.stockCode ?? '', row.latestItem?.assetType)
+                        )
                       )
-                    )
-                  }
-                />
-              ))}
+                    }
+                  />
+                ))
+              )}
             </div>
           )
         ) : isLoadingTodayItems ? (

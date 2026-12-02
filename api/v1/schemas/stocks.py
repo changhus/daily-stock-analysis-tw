@@ -491,3 +491,38 @@ class RadarAccuracyShowdownResponse(BaseModel):
     engines: Dict[str, AccuracyEngineSummary] = Field(default_factory=dict)
     recent_trades: List[AccuracyTradeRow] = Field(default_factory=list)
     note: str = ""
+
+
+class WatchlistGroupItem(BaseModel):
+    """自選股分類項目"""
+
+    id: int
+    name: str
+    color: str = "sky"
+    sort_order: int = 0
+    stock_codes: List[str] = Field(default_factory=list)
+    stock_count: int = 0
+
+
+class WatchlistGroupsResponse(BaseModel):
+    """自選股全部分類與個股歸屬映射"""
+
+    groups: List[WatchlistGroupItem] = Field(default_factory=list)
+    stock_group_map: Dict[str, List[int]] = Field(default_factory=dict)
+    created_id: Optional[int] = None
+
+
+class WatchlistGroupCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=24, description="分類名稱")
+    color: str = Field("sky", max_length=24, description="分類色系")
+
+
+class WatchlistGroupUpdateRequest(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=24, description="新分類名稱")
+    color: Optional[str] = Field(None, max_length=24, description="新分類色系")
+
+
+class WatchlistGroupAssignRequest(BaseModel):
+    stock_code: str = Field(..., min_length=1, max_length=32, description="股票代號")
+    group_ids: Optional[List[int]] = Field(None, description="設定該股歸屬的完整分類 ID 清單")
+    toggle_group_id: Optional[int] = Field(None, description="切換單一分類歸屬的分類 ID")

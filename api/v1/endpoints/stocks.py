@@ -34,6 +34,10 @@ from api.v1.schemas.stocks import (
     StockProfileResponse,
     StockQuote,
     WatchlistBoardResponse,
+    WatchlistGroupAssignRequest,
+    WatchlistGroupCreateRequest,
+    WatchlistGroupsResponse,
+    WatchlistGroupUpdateRequest,
 )
 from api.v1.schemas.history import WatchlistRequest, WatchlistResponse
 from api.v1.schemas.common import ErrorResponse
@@ -696,6 +700,120 @@ def get_watchlist(
             status_code=500,
             detail={"error": "internal_error", "message": f"獲取自選佇列失敗: {str(e)}"},
         )
+
+
+@router.get(
+    "/watchlist/groups",
+    response_model=WatchlistGroupsResponse,
+    summary="取得自選股多分類與個股歸屬",
+    description="回傳所有自選股分類（核心持股、短線波段、存股高息、觀察雷達及自訂分類）與各股所屬分類映射。",
+)
+def get_watchlist_groups() -> WatchlistGroupsResponse:
+    from src.services.watchlist_groups_service import list_watchlist_groups
+
+    try:
+        return WatchlistGroupsResponse(**list_watchlist_groups())
+    except Exception as exc:
+        logger.error("Failed to list watchlist groups: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "internal_error", "message": f"載入自選分類失敗: {exc}"},
+        ) from exc
+
+
+@router.post(
+    "/watchlist/groups",
+    response_model=WatchlistGroupsResponse,
+    summary="新增自選股分類",
+)
+def create_watchlist_group_endpoint(request: WatchlistGroupCreateRequest) -> WatchlistGroupsResponse:
+    from src.services.watchlist_groups_service import create_watchlist_group
+
+    try:
+        return WatchlistGroupsResponse(**create_watchlist_group(request.name, color=request.color))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"error": "bad_request", "message": str(exc)}) from exc
+    except Exception as exc:
+        logger.error("Failed to create watchlist group: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "internal_error", "message": f"新增自選分類失敗: {exc}"},
+        ) from exc
+
+
+@router.patch(
+    "/watchlist/groups/{group_id}",
+    response_model=WatchlistGroupsResponse,
+    summary="重新命名或更新自選股分類",
+)
+def update_watchlist_group_endpoint(
+    group_id: int,
+    request: WatchlistGroupUpdateRequest,
+) -> WatchlistGroupsResponse:
+    from src.services.watchlist_groups_service import update_watchlist_group
+
+    try:
+        return WatchlistGroupsResponse(
+            **update_watchlist_group(group_id, name=request.name, color=request.color)
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"error": "not_found", "message": str(exc)}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"error": "bad_request", "message": str(exc)}) from exc
+    except Exception as exc:
+        logger.error("Failed to update watchlist group: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "internal_error", "message": f"更新自選分類失敗: {exc}"},
+        ) from exc
+
+
+@router.delete(
+    "/watchlist/groups/{group_id}",
+    response_model=WatchlistGroupsResponse,
+    summary="刪除自選股分類（不移除自選股本身）",
+)
+def delete_watchlist_group_endpoint(group_id: int) -> WatchlistGroupsResponse:
+    from src.services.watchlist_groups_service import delete_watchlist_group
+
+    try:
+        return WatchlistGroupsResponse(**delete_watchlist_group(group_id))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"error": "not_found", "message": str(exc)}) from exc
+    except Exception as exc:
+        logger.error("Failed to delete watchlist group: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "internal_error", "message": f"刪除自選分類失敗: {exc}"},
+        ) from exc
+
+
+@router.post(
+    "/watchlist/groups/assign",
+    response_model=WatchlistGroupsResponse,
+    summary="設定或切換個股的自選股分類歸屬",
+)
+def assign_watchlist_group_endpoint(request: WatchlistGroupAssignRequest) -> WatchlistGroupsResponse:
+    from src.services.watchlist_groups_service import assign_stock_to_groups
+
+    try:
+        return WatchlistGroupsResponse(
+            **assign_stock_to_groups(
+                stock_code=request.stock_code,
+                group_ids=request.group_ids,
+                toggle_group_id=request.toggle_group_id,
+            )
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"error": "not_found", "message": str(exc)}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"error": "bad_request", "message": str(exc)}) from exc
+    except Exception as exc:
+        logger.error("Failed to assign watchlist group: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "internal_error", "message": f"更新個股分類失敗: {exc}"},
+        ) from exc
 
 
 @router.get(

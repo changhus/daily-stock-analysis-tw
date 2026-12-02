@@ -31,8 +31,8 @@ except Exception:  # pragma: no cover - optional dependency path
     yf = None
 
 EPS = 1e-8
-VALID_MARKETS = {"cn", "hk", "us", "jp", "kr", "tw", "au"}
-PARTIAL_VALUATION_MARKETS = {"jp", "kr", "tw", "au"}
+VALID_MARKETS = {"tw", "cn", "hk", "us", "jp", "kr", "au"}
+PARTIAL_VALUATION_MARKETS = {"jp", "kr", "au"}
 VALID_COST_METHODS = {"fifo", "avg"}
 VALID_SIDES = {"buy", "sell"}
 VALID_CASH_DIRECTIONS = {"in", "out"}
@@ -211,7 +211,7 @@ class PortfolioService:
             raise ValueError("quantity and price must be > 0")
         if fee < 0 or tax < 0:
             raise ValueError("fee and tax must be >= 0")
-        symbol_norm = self._normalize_symbol_for_storage(symbol)
+        symbol_norm = self._normalize_symbol_for_storage(symbol, market=market)
         if not symbol_norm:
             raise ValueError("symbol is required")
         trade_uid_norm = (trade_uid or "").strip() or None
@@ -220,6 +220,7 @@ class PortfolioService:
             with self.repo.portfolio_write_session() as session:
                 account = self._require_active_account_in_session(session=session, account_id=account_id)
                 market_norm = self._normalize_market(market or account.market)
+                symbol_norm = self._normalize_symbol_for_storage(symbol, market=market_norm)
                 currency_norm = self._normalize_currency(currency or self._default_currency_for_market(market_norm))
                 self._validate_trade_identity(
                     account_id=account_id,
@@ -498,7 +499,25 @@ class PortfolioService:
             account_rows = self.repo.list_accounts(include_inactive=False)
 
         accounts_payload: List[Dict[str, Any]] = []
-        aggregate_currency = "CNY"
+        all_active_rows = (
+            account_rows
+            if account_id is None
+            else self.repo.list_accounts(include_inactive=False)
+        )
+        all_active_currencies = {
+            str(acc.base_currency or "").strip().upper()
+            for acc in all_active_rows
+            if str(acc.base_currency or "").strip()
+        }
+        default_market = str(getattr(get_config(), "default_market", "") or "").strip().lower()
+        if "TWD" in all_active_currencies:
+            aggregate_currency = "TWD"
+        elif "CNY" in all_active_currencies:
+            aggregate_currency = "CNY"
+        elif default_market == "tw":
+            aggregate_currency = "TWD"
+        else:
+            aggregate_currency = "CNY"
         aggregate = {
             "total_cash": 0.0,
             "total_market_value": 0.0,
@@ -1222,11 +1241,33 @@ class PortfolioService:
             return {symbol: self._fetch_realtime_position_price(symbol)}
 
         results: Dict[str, Tuple[Optional[float], Optional[str]]] = {}
-        max_workers = min(PORTFOLIO_REALTIME_QUOTE_MAX_WORKERS, len(unique_symbols))
+        # Fast path: batch-fetch all Taiwan (.TW / .TWO) symbols via TWSE MIS in one HTTP call.
+        tw_symbols = [s for s in unique_symbols if s.upper().endswith((".TW", ".TWO"))]
+        remaining_symbols = [s for s in unique_symbols if s not in tw_symbols]
+        if tw_symbols:
+            try:
+                from data_provider.tw_exchange_batch_fetcher import fetch_tw_mis_realtime_batch
+
+                tw_quotes = fetch_tw_mis_realtime_batch(tw_symbols, timeout=6.0)
+                for sym in tw_symbols:
+                    q = tw_quotes.get(sym.upper())
+                    price_val = q.get("price") if isinstance(q, dict) else None
+                    if isinstance(price_val, (int, float)) and price_val > 0:
+                        results[sym] = (float(price_val), str(q.get("source") or "twse_mis"))
+                    else:
+                        remaining_symbols.append(sym)
+            except Exception as exc:
+                logger.debug("TWSE MIS batch prefetch fallback for portfolio: %s", exc)
+                remaining_symbols.extend(tw_symbols)
+
+        if not remaining_symbols:
+            return results
+
+        max_workers = min(PORTFOLIO_REALTIME_QUOTE_MAX_WORKERS, len(remaining_symbols))
         with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="portfolio-quote") as executor:
             futures = {
                 executor.submit(self._fetch_realtime_position_price, symbol): symbol
-                for symbol in unique_symbols
+                for symbol in remaining_symbols
             }
             for future in as_completed(futures):
                 symbol = futures[future]
@@ -1240,6 +1281,18 @@ class PortfolioService:
 
     @staticmethod
     def _fetch_realtime_position_price(symbol: str) -> Tuple[Optional[float], Optional[str]]:
+        if str(symbol or "").strip().upper().endswith((".TW", ".TWO")):
+            try:
+                from data_provider.tw_exchange_batch_fetcher import fetch_tw_mis_realtime_batch
+
+                upper = symbol.strip().upper()
+                tw_quotes = fetch_tw_mis_realtime_batch([upper], timeout=5.0)
+                q = tw_quotes.get(upper)
+                price_val = q.get("price") if isinstance(q, dict) else None
+                if isinstance(price_val, (int, float)) and price_val > 0:
+                    return float(price_val), str(q.get("source") or "twse_mis")
+            except Exception:
+                pass
         try:
             from data_provider.base import DataFetcherManager
 
@@ -1266,8 +1319,21 @@ class PortfolioService:
         return numeric_price, provider
 
     @staticmethod
-    def _normalize_symbol_for_storage(symbol: str) -> str:
-        return canonical_stock_code(symbol)
+    def _normalize_symbol_for_storage(symbol: str, market: Optional[str] = None) -> str:
+        raw = str(symbol or "").strip().upper()
+        if not raw:
+            return ""
+        if (market or "").strip().lower() == "tw" and not raw.endswith((".TW", ".TWO")):
+            try:
+                from src.data.stock_index_loader import resolve_tw_stock_code
+
+                resolved = resolve_tw_stock_code(raw)
+                if resolved:
+                    return resolved.upper()
+            except Exception:
+                pass
+            return f"{raw}.TW"
+        return canonical_stock_code(raw)
 
     @staticmethod
     def _normalize_symbol_for_position(symbol: str) -> str:
@@ -1756,10 +1822,16 @@ class PortfolioService:
 
     @staticmethod
     def _default_currency_for_market(market: str) -> str:
+        if market == "tw":
+            return "TWD"
         if market == "au":
             return "AUD"
         if market == "hk":
             return "HKD"
         if market == "us":
             return "USD"
+        if market == "jp":
+            return "JPY"
+        if market == "kr":
+            return "KRW"
         return "CNY"

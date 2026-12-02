@@ -315,6 +315,21 @@ export type RadarAccuracyShowdownResponse = {
   note: string;
 };
 
+export type WatchlistGroupItem = {
+  id: number;
+  name: string;
+  color: string;
+  sortOrder: number;
+  stockCodes: string[];
+  stockCount: number;
+};
+
+export type WatchlistGroupsResponse = {
+  groups: WatchlistGroupItem[];
+  stockGroupMap: Record<string, number[]>;
+  createdId?: number | null;
+};
+
 export const stocksApi = {
   async extractFromImage(file: File): Promise<ExtractFromImageResponse> {
     const formData = new FormData();
@@ -473,5 +488,46 @@ export const stocksApi = {
       },
     );
     return toCamelCase<RadarAccuracyShowdownResponse>(response.data);
+  },
+
+  async getWatchlistGroups(): Promise<WatchlistGroupsResponse> {
+    const response = await apiClient.get<Record<string, unknown>>('/api/v1/stocks/watchlist/groups');
+    return toCamelCase<WatchlistGroupsResponse>(response.data);
+  },
+
+  async createWatchlistGroup(name: string, color = 'sky'): Promise<WatchlistGroupsResponse> {
+    const response = await apiClient.post<Record<string, unknown>>('/api/v1/stocks/watchlist/groups', {
+      name,
+      color,
+    });
+    return toCamelCase<WatchlistGroupsResponse>(response.data);
+  },
+
+  async updateWatchlistGroup(groupId: number, payload: { name?: string; color?: string }): Promise<WatchlistGroupsResponse> {
+    const response = await apiClient.patch<Record<string, unknown>>(
+      `/api/v1/stocks/watchlist/groups/${groupId}`,
+      payload,
+    );
+    return toCamelCase<WatchlistGroupsResponse>(response.data);
+  },
+
+  async deleteWatchlistGroup(groupId: number): Promise<WatchlistGroupsResponse> {
+    const response = await apiClient.delete<Record<string, unknown>>(
+      `/api/v1/stocks/watchlist/groups/${groupId}`,
+    );
+    return toCamelCase<WatchlistGroupsResponse>(response.data);
+  },
+
+  async assignWatchlistStockGroups(payload: {
+    stockCode: string;
+    groupIds?: number[];
+    toggleGroupId?: number;
+  }): Promise<WatchlistGroupsResponse> {
+    const response = await apiClient.post<Record<string, unknown>>('/api/v1/stocks/watchlist/groups/assign', {
+      stock_code: payload.stockCode,
+      ...(payload.groupIds !== undefined ? { group_ids: payload.groupIds } : {}),
+      ...(payload.toggleGroupId !== undefined ? { toggle_group_id: payload.toggleGroupId } : {}),
+    });
+    return toCamelCase<WatchlistGroupsResponse>(response.data);
   },
 };

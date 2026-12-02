@@ -204,7 +204,7 @@ const QuantSubPanelTooltip: React.FC<{
             {d.macdHist != null ? (
               <div className="flex justify-between gap-3">
                 <span>HIST</span>
-                <span className={d.macdHist >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                <span className={d.macdHist >= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-green-600 dark:text-green-400'}>
                   {d.macdHist.toFixed(3)}
                 </span>
               </div>
@@ -309,7 +309,7 @@ export const ReportPriceLevelsChart: React.FC<ReportPriceLevelsChartProps> = ({
       candidates.push({
         y: takeProfit,
         tag: text.takeProfitLine,
-        stroke: '#10b981',
+        stroke: '#ef4444',
         strokeDasharray: '4 4',
         position: 'insideTopRight',
         priority: 3,
@@ -339,7 +339,7 @@ export const ReportPriceLevelsChart: React.FC<ReportPriceLevelsChartProps> = ({
       candidates.push({
         y: stopLoss,
         tag: text.stopLossLine,
-        stroke: '#f43f5e',
+        stroke: '#22c55e',
         strokeDasharray: '5 3',
         position: 'insideBottomRight',
         priority: 4,
@@ -480,9 +480,9 @@ export const ReportPriceLevelsChart: React.FC<ReportPriceLevelsChartProps> = ({
 
   const rsiToneClass =
     telemetry.rsiRegime === 'oversold'
-      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+      ? 'border-green-500/30 bg-green-500/10 text-green-600 dark:text-green-400'
       : telemetry.rsiRegime === 'overbought'
-        ? 'border-rose-500/30 bg-rose-500/10 text-rose-400'
+        ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
         : 'border-border/60 bg-background/40 text-secondary-text';
 
   const rsiRegimeText =
@@ -507,9 +507,9 @@ export const ReportPriceLevelsChart: React.FC<ReportPriceLevelsChartProps> = ({
 
   const macdToneClass =
     telemetry.macdSignal === 'bullish_cross' || telemetry.macdSignal === 'bullish'
-      ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-400'
+      ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
       : telemetry.macdSignal === 'bearish_cross' || telemetry.macdSignal === 'bearish'
-        ? 'border-rose-500/25 bg-rose-500/10 text-rose-400'
+        ? 'border-green-500/30 bg-green-500/10 text-green-600 dark:text-green-400'
         : 'border-border/60 bg-background/40 text-secondary-text';
 
   const syncId = `quant-${gradientId}`;
@@ -550,15 +550,15 @@ export const ReportPriceLevelsChart: React.FC<ReportPriceLevelsChartProps> = ({
             </span>
           ) : null}
           {stopLoss != null ? (
-            <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-rose-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+            <span className="inline-flex items-center gap-1 rounded-md border border-green-500/30 bg-green-500/10 px-2 py-0.5 text-green-600 dark:text-green-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
               <span>{text.stopLoss}:</span>
               <strong className="font-mono">{stopLoss}</strong>
             </span>
           ) : null}
           {takeProfit != null ? (
-            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-emerald-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-rose-600 dark:text-rose-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
               <span>{text.takeProfit}:</span>
               <strong className="font-mono">{takeProfit}</strong>
             </span>
@@ -641,7 +641,7 @@ export const ReportPriceLevelsChart: React.FC<ReportPriceLevelsChartProps> = ({
           className="mb-2.5 flex flex-wrap items-center gap-1.5 text-[10px]"
         >
           {telemetry.riskRewardRatio != null ? (
-            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-emerald-400">
+            <span className="inline-flex items-center gap-1 rounded-md border border-orange-500/30 bg-orange-500/10 px-1.5 py-0.5 font-mono text-orange-600 dark:text-orange-400">
               <span>{qText.riskReward}:</span>
               <strong>1:{telemetry.riskRewardRatio.toFixed(1)}</strong>
               {telemetry.upsidePct != null && telemetry.downsidePct != null ? (
@@ -680,7 +680,7 @@ export const ReportPriceLevelsChart: React.FC<ReportPriceLevelsChartProps> = ({
           {telemetry.ma20BiasPct != null ? (
             <span className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-background/40 px-1.5 py-0.5 font-mono text-secondary-text">
               <span>{qText.ma20Bias}:</span>
-              <strong className={telemetry.ma20BiasPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+              <strong className={telemetry.ma20BiasPct >= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-green-600 dark:text-green-400'}>
                 {formatSignedPct(telemetry.ma20BiasPct)}
               </strong>
             </span>
@@ -694,7 +694,7 @@ export const ReportPriceLevelsChart: React.FC<ReportPriceLevelsChartProps> = ({
           {telemetry.maxDrawdownPct != null ? (
             <span className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-background/40 px-1.5 py-0.5 font-mono text-secondary-text">
               <span>{qText.maxDrawdown}:</span>
-              <strong className="text-rose-400">{telemetry.maxDrawdownPct.toFixed(1)}%</strong>
+              <strong className="text-green-600 dark:text-green-400">{telemetry.maxDrawdownPct.toFixed(1)}%</strong>
             </span>
           ) : null}
           {telemetry.atrPct != null ? (
@@ -923,7 +923,7 @@ export const ReportPriceLevelsChart: React.FC<ReportPriceLevelsChartProps> = ({
                       {data.map((entry) => (
                         <Cell
                           key={entry.date}
-                          fill={(entry.macdHist ?? 0) >= 0 ? 'rgba(16, 185, 129, 0.65)' : 'rgba(244, 63, 94, 0.65)'}
+                          fill={(entry.macdHist ?? 0) >= 0 ? '#ef4444' : '#22c55e'}
                         />
                       ))}
                     </Bar>

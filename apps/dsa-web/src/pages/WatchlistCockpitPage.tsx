@@ -16,6 +16,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  FolderPlus,
   LayoutGrid,
   Loader2,
   Play,
@@ -24,6 +25,7 @@ import {
   Search,
   Sparkles,
   Table2,
+  Tag,
   Target,
   Trash2,
   TrendingDown,
@@ -37,6 +39,7 @@ import {
   stocksApi,
   type WatchlistBoardItem,
   type WatchlistBoardResponse,
+  type WatchlistGroupItem,
 } from '../api/stocks';
 import { systemConfigApi } from '../api/systemConfig';
 import { ApiErrorAlert, Badge, Button, InlineAlert, ScoreGauge } from '../components/common';
@@ -44,6 +47,22 @@ import { StockAutocomplete } from '../components/StockAutocomplete';
 import { SmartWatchlistImportModal } from '../components/watchlist/SmartWatchlistImportModal';
 import { useUiLanguage } from '../contexts/UiLanguageContext';
 import { getSentimentLabel } from '../types/analysis';
+
+const COCKPIT_GROUP_COLORS: Record<string, string> = {
+  sky: 'border-sky-500/45 bg-sky-500/15 text-sky-700 dark:text-sky-300',
+  rose: 'border-rose-500/45 bg-rose-500/15 text-rose-600 dark:text-rose-300',
+  amber: 'border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-300',
+  violet: 'border-violet-500/45 bg-violet-500/15 text-violet-700 dark:text-violet-300',
+  green: 'border-green-500/45 bg-green-500/15 text-green-600 dark:text-green-400',
+  cyan: 'border-cyan-500/45 bg-cyan-500/15 text-cyan-600 dark:text-cyan-300',
+  orange: 'border-orange-500/45 bg-orange-500/15 text-orange-600 dark:text-orange-300',
+};
+
+function cockpitStockGroupIds(code: string, stockGroupMap: Record<string, number[]>): number[] {
+  const upper = code.trim().toUpperCase();
+  const base = upper.includes('.') ? upper.split('.')[0] : upper;
+  return stockGroupMap[upper] ?? stockGroupMap[base] ?? [];
+}
 
 type CockpitViewMode = 'heatmap' | 'table' | 'kanban' | 'scatter';
 type FilterMode = 'all' | 'buy' | 'hold' | 'sell' | 'pending' | 'rising' | 'falling' | 'mops';
@@ -137,7 +156,7 @@ function twChangeTextClass(pct?: number | null): string {
   if (pct === null || pct === undefined || Number.isNaN(pct) || pct === 0) {
     return 'text-secondary-text';
   }
-  return pct > 0 ? 'text-rose-500 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400';
+  return pct > 0 ? 'text-rose-500 dark:text-rose-400' : 'text-green-600 dark:text-green-400';
 }
 
 function twHeatTileStyle(pct?: number | null): React.CSSProperties {
@@ -444,6 +463,11 @@ export const WatchlistCockpitPage: React.FC = () => {
   const [draftCode, setDraftCode] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [smartImportOpen, setSmartImportOpen] = useState(false);
+  const [groups, setGroups] = useState<WatchlistGroupItem[]>([]);
+  const [stockGroupMap, setStockGroupMap] = useState<Record<string, number[]>>({});
+  const [activeGroupFilter, setActiveGroupFilter] = useState<'all' | 'ungrouped' | number>('all');
+  const [addingGroup, setAddingGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
   const [notice, setNotice] = useState<{ variant: 'success' | 'warning' | 'danger'; text: string } | null>(null);
   const [submittingBatch, setSubmittingBatch] = useState(false);
   const [submittingCode, setSubmittingCode] = useState<string | null>(null);
@@ -478,9 +502,21 @@ export const WatchlistCockpitPage: React.FC = () => {
     }
   }, [board]);
 
+  const loadGroups = useCallback(async () => {
+    try {
+      const res = await stocksApi.getWatchlistGroups();
+      if (!mountedRef.current) return;
+      setGroups(res.groups);
+      setStockGroupMap(res.stockGroupMap);
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
   useEffect(() => {
     mountedRef.current = true;
     void loadBoard(false, false);
+    void loadGroups();
     return () => {
       mountedRef.current = false;
     };
@@ -635,12 +671,72 @@ export const WatchlistCockpitPage: React.FC = () => {
     [isEn, loadBoard, showTempNotice],
   );
 
+  const handleToggleStockGroup = useCallback(
+    async (stockCode: string, groupId: number) => {
+      try {
+        const res = await stocksApi.assignWatchlistStockGroups({
+          stockCode,
+          toggleGroupId: groupId,
+        });
+        setGroups(res.groups);
+        setStockGroupMap(res.stockGroupMap);
+      } catch (err) {
+        showTempNotice('danger', getParsedApiError(err).message || '更新分類失敗');
+      }
+    },
+    [showTempNotice],
+  );
+
+  const handleCreateGroup = useCallback(
+    async (event: React.FormEvent) => {
+      event.preventDefault();
+      const clean = newGroupName.trim();
+      if (!clean) return;
+      try {
+        const res = await stocksApi.createWatchlistGroup(clean, 'sky');
+        setGroups(res.groups);
+        setStockGroupMap(res.stockGroupMap);
+        setNewGroupName('');
+        setAddingGroup(false);
+        if (res.createdId) setActiveGroupFilter(res.createdId);
+        showTempNotice('success', `已新增分類「${clean}」`);
+      } catch (err) {
+        showTempNotice('danger', getParsedApiError(err).message || '新增分類失敗');
+      }
+    },
+    [newGroupName, showTempNotice],
+  );
+
+  const handleDeleteGroup = useCallback(
+    async (groupId: number, groupName: string) => {
+      try {
+        const res = await stocksApi.deleteWatchlistGroup(groupId);
+        setGroups(res.groups);
+        setStockGroupMap(res.stockGroupMap);
+        if (activeGroupFilter === groupId) setActiveGroupFilter('all');
+        showTempNotice('warning', `已刪除分類「${groupName}」（不移除自選股）`);
+      } catch (err) {
+        showTempNotice('danger', getParsedApiError(err).message || '刪除分類失敗');
+      }
+    },
+    [activeGroupFilter, showTempNotice],
+  );
+
   const items = useMemo(() => board?.items ?? [], [board]);
   const mopsTotal = useMemo(() => items.filter((item) => item.mopsCount > 0).length, [items]);
+  const ungroupedTotal = useMemo(
+    () => items.filter((item) => cockpitStockGroupIds(item.stockCode, stockGroupMap).length === 0).length,
+    [items, stockGroupMap],
+  );
 
   const filteredItems = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase();
     const list = items.filter((item) => {
+      if (activeGroupFilter === 'ungrouped') {
+        if (cockpitStockGroupIds(item.stockCode, stockGroupMap).length > 0) return false;
+      } else if (typeof activeGroupFilter === 'number') {
+        if (!cockpitStockGroupIds(item.stockCode, stockGroupMap).includes(activeGroupFilter)) return false;
+      }
       if (filterMode === 'buy' && item.action !== 'buy') return false;
       if (filterMode === 'hold' && item.action !== 'hold') return false;
       if (filterMode === 'sell' && item.action !== 'sell') return false;
@@ -677,7 +773,7 @@ export const WatchlistCockpitPage: React.FC = () => {
       return sortAsc ? aNum - bNum : bNum - aNum;
     });
     return sorted;
-  }, [items, filterMode, searchTerm, sortField, sortAsc]);
+  }, [items, activeGroupFilter, stockGroupMap, filterMode, searchTerm, sortField, sortAsc]);
 
   const selectedItem = useMemo(
     () => items.find((item) => item.stockCode === selectedCode) ?? filteredItems[0] ?? null,
@@ -919,6 +1015,105 @@ export const WatchlistCockpitPage: React.FC = () => {
               CSV
             </Button>
           </div>
+        </div>
+
+        {/* Custom Watchlist Category Bar */}
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-subtle/80 pt-3">
+          <span className="inline-flex items-center gap-1 pr-1 text-xs font-bold text-secondary-text">
+            <Tag className="h-3.5 w-3.5 text-primary" />
+            自選分類：
+          </span>
+          <button
+            type="button"
+            onClick={() => setActiveGroupFilter('all')}
+            className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+              activeGroupFilter === 'all'
+                ? 'border-primary/50 bg-primary/15 text-primary'
+                : 'border-subtle bg-base/55 text-secondary-text hover:text-foreground'
+            }`}
+          >
+            <span>全部分類</span>
+            <span className="font-mono opacity-80">{items.length}</span>
+          </button>
+          {groups.map((g) => {
+            const count = items.filter((item) => cockpitStockGroupIds(item.stockCode, stockGroupMap).includes(g.id)).length;
+            const active = activeGroupFilter === g.id;
+            return (
+              <span key={g.id} className="inline-flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setActiveGroupFilter(g.id)}
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                    active
+                      ? (COCKPIT_GROUP_COLORS[g.color] ?? COCKPIT_GROUP_COLORS.sky)
+                      : 'border-subtle bg-base/55 text-secondary-text hover:text-foreground'
+                  }`}
+                >
+                  <span>{g.name}</span>
+                  <span className="font-mono opacity-80">{count}</span>
+                </button>
+                {active ? (
+                  <button
+                    type="button"
+                    title={`刪除分類「${g.name}」`}
+                    onClick={() => void handleDeleteGroup(g.id, g.name)}
+                    className="ml-0.5 inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-text hover:text-danger"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+              </span>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setActiveGroupFilter('ungrouped')}
+            className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+              activeGroupFilter === 'ungrouped'
+                ? 'border-primary/50 bg-primary/15 text-primary'
+                : 'border-subtle bg-base/55 text-secondary-text hover:text-foreground'
+            }`}
+          >
+            <span>未分類</span>
+            <span className="font-mono opacity-80">{ungroupedTotal}</span>
+          </button>
+          {addingGroup ? (
+            <form onSubmit={(e) => void handleCreateGroup(e)} className="inline-flex items-center gap-1">
+              <input
+                type="text"
+                value={newGroupName}
+                onChange={(e) => setNewGroupName(e.target.value)}
+                placeholder="新分類名稱（如 AI半導體）"
+                maxLength={24}
+                className="h-7 w-44 rounded-lg border border-primary/50 bg-card px-2.5 text-xs text-foreground focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="h-7 rounded-lg bg-primary px-2.5 text-xs font-bold text-primary-foreground"
+              >
+                建立
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddingGroup(false);
+                  setNewGroupName('');
+                }}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-subtle text-muted-text hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAddingGroup(true)}
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-dashed border-primary/45 bg-primary/5 px-2.5 text-xs font-bold text-primary hover:bg-primary/15"
+            >
+              <FolderPlus className="h-3.5 w-3.5" />
+              新增分類
+            </button>
+          )}
         </div>
 
         {/* Second Row: KPI Filters + Universal Sort + Search + Quick Add + 4-View Switcher */}
@@ -1195,7 +1390,7 @@ export const WatchlistCockpitPage: React.FC = () => {
                           item.instTotalLots && item.instTotalLots > 0
                             ? 'text-rose-500 dark:text-rose-400'
                             : item.instTotalLots && item.instTotalLots < 0
-                              ? 'text-emerald-600 dark:text-emerald-400'
+                              ? 'text-green-600 dark:text-green-400'
                               : 'text-muted-text'
                         }`}
                         title={isEn ? 'Three-Institutional Net (Lots)' : '三大法人合計買賣超（張）'}
@@ -1312,7 +1507,7 @@ export const WatchlistCockpitPage: React.FC = () => {
                                   biasHigh
                                     ? 'rounded bg-amber-500/15 px-1.5 py-0.5 font-bold text-amber-700 dark:text-amber-300'
                                     : item.biasMa5 <= 3 && item.biasMa5 >= -2
-                                      ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                                      ? 'font-semibold text-green-600 dark:text-green-400'
                                       : 'text-secondary-text'
                                 }
                               >
@@ -1327,7 +1522,7 @@ export const WatchlistCockpitPage: React.FC = () => {
                               item.instTotalLots && item.instTotalLots > 0
                                 ? 'text-rose-500 dark:text-rose-400'
                                 : item.instTotalLots && item.instTotalLots < 0
-                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  ? 'text-green-600 dark:text-green-400'
                                   : 'text-muted-text'
                             }`}
                           >
@@ -1342,7 +1537,7 @@ export const WatchlistCockpitPage: React.FC = () => {
                             </div>
                           </td>
                           <td className="px-2.5 py-2.5 text-right font-mono text-xs font-semibold tabular-nums">
-                            <div className="text-emerald-600 dark:text-emerald-400">{fmtPrice(item.idealBuy)}</div>
+                            <div className="text-green-600 dark:text-green-400">{fmtPrice(item.idealBuy)}</div>
                             <div className="text-rose-500 dark:text-rose-400">{fmtPrice(item.stopLoss)}</div>
                           </td>
                           <td className="whitespace-nowrap px-3.5 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
@@ -1720,6 +1915,34 @@ export const WatchlistCockpitPage: React.FC = () => {
                   </div>
                 </div>
 
+                {/* One-Click Watchlist Category Assignment */}
+                {groups.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-subtle bg-base/45 px-2.5 py-2">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-secondary-text">
+                      <Tag className="h-3 w-3 text-primary" />
+                      歸類：
+                    </span>
+                    {groups.map((g) => {
+                      const active = cockpitStockGroupIds(selectedItem.stockCode, stockGroupMap).includes(g.id);
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => void handleToggleStockGroup(selectedItem.stockCode, g.id)}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs font-bold transition-colors ${
+                            active
+                              ? (COCKPIT_GROUP_COLORS[g.color] ?? COCKPIT_GROUP_COLORS.sky)
+                              : 'border-subtle bg-card/70 text-muted-text hover:text-foreground'
+                          }`}
+                        >
+                          <span>{active ? '✓' : '+'}</span>
+                          <span>{g.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
                 {/* One-Click External Exchange & Yahoo Links */}
                 <div className="grid grid-cols-3 gap-2">
                   <a
@@ -1760,7 +1983,7 @@ export const WatchlistCockpitPage: React.FC = () => {
                   </div>
                   <div>
                     <div className="text-[11px] text-muted-text">最低</div>
-                    <div className="mt-0.5 text-sm font-bold text-emerald-600 dark:text-emerald-400">{fmtPrice(selectedItem.low)}</div>
+                    <div className="mt-0.5 text-sm font-bold text-green-600 dark:text-green-400">{fmtPrice(selectedItem.low)}</div>
                   </div>
                   <div>
                     <div className="text-[11px] text-muted-text">成交量</div>
@@ -1802,12 +2025,12 @@ export const WatchlistCockpitPage: React.FC = () => {
                       <div className="flex items-center justify-between text-[11px] text-muted-text">
                         <span>理想買點</span>
                         {selectedBuyGap !== null ? (
-                          <span className={selectedBuyGap <= 1.5 ? 'font-bold text-emerald-600 dark:text-emerald-400' : ''}>
+                          <span className={selectedBuyGap <= 1.5 ? 'font-bold text-green-600 dark:text-green-400' : ''}>
                             {selectedBuyGap <= 1.5 ? '🎯買區' : `${selectedBuyGap > 0 ? '+' : ''}${selectedBuyGap.toFixed(1)}%`}
                           </span>
                         ) : null}
                       </div>
-                      <div className="mt-0.5 text-base font-extrabold text-emerald-600 dark:text-emerald-400">
+                      <div className="mt-0.5 text-base font-extrabold text-green-600 dark:text-green-400">
                         {fmtPrice(selectedItem.idealBuy)}
                       </div>
                     </div>
@@ -1878,7 +2101,7 @@ export const WatchlistCockpitPage: React.FC = () => {
                             entry.val && entry.val > 0
                               ? 'text-rose-500'
                               : entry.val && entry.val < 0
-                                ? 'text-emerald-600 dark:text-emerald-400'
+                                ? 'text-green-600 dark:text-green-400'
                                 : 'text-secondary-text'
                           }`}
                         >

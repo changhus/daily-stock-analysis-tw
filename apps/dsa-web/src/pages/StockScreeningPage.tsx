@@ -67,7 +67,7 @@ import { AppPage, Button, InlineAlert, Select } from '../components/common';
 import { Tooltip } from '../components/common/Tooltip';
 import { SmartWatchlistImportModal } from '../components/watchlist/SmartWatchlistImportModal';
 
-const MARKET_IDS = ['cn'];
+const MARKET_IDS = ['tw', 'cn'];
 const SCREEN_TASK_STORAGE_KEY = 'dsa.screening.activeScreenTask.v1';
 const SCREEN_TASK_POLL_INTERVAL_MS = 2000;
 const CUSTOM_STRATEGY_OPTION_VALUE = '__custom_strategy__';
@@ -109,7 +109,7 @@ const formatRunCreatedAt = (language: UiLanguage, value: string | null | undefin
   if (Number.isNaN(parsed.getTime())) {
     return value;
   }
-  return parsed.toLocaleString(language === 'en' ? 'en-US' : 'zh-CN', {
+  return parsed.toLocaleString(language === 'en' ? 'en-US' : 'zh-TW', {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
@@ -124,8 +124,11 @@ const formatHistoryStrategyName = (language: UiLanguage, strategyId: string, str
   return matched?.name || matched?.title || strategyId || SCREENING_TEXT[language].unknownStrategy;
 };
 
-const formatHistoryMarketLabel = (language: UiLanguage, marketId: string | null | undefined): string =>
-  marketId === 'cn' ? SCREENING_TEXT[language].marketA : marketId || 'cn';
+const formatHistoryMarketLabel = (language: UiLanguage, marketId: string | null | undefined): string => {
+  if (marketId === 'tw' || !marketId) return SCREENING_TEXT[language].marketTw;
+  if (marketId === 'cn') return SCREENING_TEXT[language].marketA;
+  return marketId;
+};
 
 const readPersistedScreenTask = (): PersistedScreenTask | null => {
   if (typeof window === 'undefined') {
@@ -144,9 +147,9 @@ const readPersistedScreenTask = (): PersistedScreenTask | null => {
     return {
       taskId: parsed.taskId,
       runId: typeof parsed.runId === 'string' && parsed.runId.trim() ? parsed.runId : undefined,
-      market: typeof parsed.market === 'string' && parsed.market.trim() ? parsed.market : 'cn',
+      market: typeof parsed.market === 'string' && parsed.market.trim() ? parsed.market : 'tw',
       strategy: typeof parsed.strategy === 'string' && parsed.strategy.trim() ? parsed.strategy : 'dual_low',
-      maxResults: Number.isFinite(restoredMaxResults) ? Math.min(100, Math.max(1, restoredMaxResults)) : 3,
+      maxResults: Number.isFinite(restoredMaxResults) ? Math.min(100, Math.max(1, restoredMaxResults)) : 10,
     };
   } catch {
     return null;
@@ -296,7 +299,10 @@ const getCandidateReason = (language: UiLanguage, item: ScreeningCandidate) => {
 };
 
 const getSignal = (language: UiLanguage, item: ScreeningCandidate) => {
-  const rawSignal = item.raw.action ?? item.raw.signal ?? item.raw.recommendation;
+  const rawObj = (item.raw && typeof item.raw === 'object'
+    ? item.raw
+    : (item as unknown as Record<string, unknown>)) || {};
+  const rawSignal = rawObj.action ?? rawObj.signal ?? rawObj.recommendation;
   return typeof rawSignal === 'string' && rawSignal.trim() ? rawSignal : SCREENING_TEXT[language].watch;
 };
 
@@ -328,14 +334,21 @@ const ExplanationItems = ({ items, emptyText }: { items?: ScreeningExplanationIt
   if (!items?.length) return <p className="mt-1 text-sm leading-6 text-foreground">{emptyText}</p>;
   return (
     <ul className="mt-2 space-y-2">
-      {items.map((item, index) => (
-        <li key={`${item.code}-${item.source}-${index}`} className="rounded-lg border border-border/50 bg-background/30 p-2">
-          <p className="text-sm leading-6 text-foreground">{item.text}</p>
-          <p className="mt-1 text-xs text-secondary-text">
-            {SCREENING_TEXT[language].sourceLabel}{item.source || 'unknown'} {SCREENING_TEXT[language].qualityLabel}{item.quality || 'unknown'}
-          </p>
-        </li>
-      ))}
+      {items.map((item, index) => {
+        const legacy = item as unknown as { label?: string; detail?: string };
+        const text =
+          (typeof item.text === 'string' && item.text.trim())
+            ? item.text
+            : [legacy.label, legacy.detail].filter(Boolean).join('：');
+        return (
+          <li key={`${item.code || legacy.label || 'exp'}-${item.source || 'src'}-${index}`} className="rounded-lg border border-border/50 bg-background/30 p-2">
+            <p className="text-sm leading-6 text-foreground">{text || emptyText}</p>
+            <p className="mt-1 text-xs text-secondary-text">
+              {SCREENING_TEXT[language].sourceLabel}{item.source || 'twse_tpex_openapi'} {SCREENING_TEXT[language].qualityLabel}{item.quality || 'observed'}
+            </p>
+          </li>
+        );
+      })}
     </ul>
   );
 };
@@ -343,7 +356,7 @@ const ExplanationItems = ({ items, emptyText }: { items?: ScreeningExplanationIt
 const toMessageList = (values: string[] | undefined) =>
   Array.isArray(values) ? values.map((value) => String(value).trim()).filter(Boolean) : [];
 
-const KNOWN_SNAPSHOT_SOURCES = new Set(['tushare', 'sina', 'efinance', 'akshare_em', 'em_datacenter', 'baostock']);
+const KNOWN_SNAPSHOT_SOURCES = new Set(['tushare', 'sina', 'efinance', 'akshare_em', 'em_datacenter', 'baostock', 'twse_tpex_openapi']);
 const MAX_MESSAGE_DETAIL_LENGTH = 96;
 
 const truncateMessageDetail = (value: string, maxLength = MAX_MESSAGE_DETAIL_LENGTH) => {
@@ -925,10 +938,10 @@ const StockScreeningPage: React.FC = () => {
   const [statusAttempt, setStatusAttempt] = useState(0);
   const [enabled, setEnabled] = useState(false);
   const [available, setAvailable] = useState(false);
-  const [market, setMarket] = useState(restoredTask?.market || 'cn');
+  const [market, setMarket] = useState(restoredTask?.market || 'tw');
   const [strategy, setStrategy] = useState(restoredTask?.strategy || 'dual_low');
   const [strategies, setStrategies] = useState<ScreeningStrategy[]>([]);
-  const [maxResults, setMaxResults] = useState(restoredTask?.maxResults || 3);
+  const [maxResults, setMaxResults] = useState(restoredTask?.maxResults || 10);
   const [candidates, setCandidates] = useState<ScreeningCandidate[]>([]);
   const [hotspots, setHotspots] = useState<ScreeningHotspot[]>([]);
   const [hotspotsUpdatedAt, setHotspotsUpdatedAt] = useState<string | null>(null);
@@ -2205,7 +2218,18 @@ const StockScreeningPage: React.FC = () => {
                         <td className="px-4 py-3 font-semibold text-foreground">{item.name || '-'}</td>
                         <td className="px-4 py-3 text-secondary-text">{item.industry || '-'}</td>
                         <td className="px-4 py-3 text-secondary-text">{formatNumber(item.price)}</td>
-                        <td className="px-4 py-3 text-secondary-text">{formatNumber(item.changePct)}%</td>
+                        <td
+                          className={`px-4 py-3 font-medium ${
+                            typeof item.changePct === 'number' && item.changePct > 0
+                              ? 'text-red-500'
+                              : typeof item.changePct === 'number' && item.changePct < 0
+                                ? 'text-green-600 dark:text-green-400'
+                                : 'text-secondary-text'
+                          }`}
+                        >
+                          {typeof item.changePct === 'number' && item.changePct > 0 ? '+' : ''}
+                          {formatNumber(item.changePct)}%
+                        </td>
                         <td className="px-4 py-3 font-bold text-cyan">
                           <div>{formatScore(item.score)}</div>
                           {explicitFactorScore != null ? (

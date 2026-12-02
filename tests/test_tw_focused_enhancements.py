@@ -1166,3 +1166,134 @@ def test_inst_streaks_price_streaks_risk_reward_and_orange_breakthrough():
     )
     assert disposal_veto["orange_highlight"] is False
     assert disposal_veto["orange_checks"]["healthy_quality"] is False
+
+
+# ---------------------------------------------------------------------------
+# 8. Watchlist Multi-Category Groups, Taiwan Portfolio Defaults & TW Screener
+# ---------------------------------------------------------------------------
+
+
+def test_watchlist_groups_crud_and_api_routes():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api.v1.endpoints.stocks import router as stocks_router
+
+    mem_db = _make_memory_db()
+    app = FastAPI()
+    app.include_router(stocks_router, prefix="/api/v1/stocks")
+    client = TestClient(app)
+
+    with patch("src.services.watchlist_groups_service.get_db", return_value=mem_db):
+        # 1. Auto-seeds 4 default Taiwan categories
+        res = client.get("/api/v1/stocks/watchlist/groups")
+        assert res.status_code == 200
+        body = res.json()
+        names = [g["name"] for g in body["groups"]]
+        assert names == ["核心持股", "短線波段", "存股高息", "觀察雷達"]
+
+        # 2. Create custom category
+        c_res = client.post("/api/v1/stocks/watchlist/groups", json={"name": "AI半導體", "color": "orange"})
+        assert c_res.status_code == 200
+        created_id = c_res.json()["created_id"]
+        assert any(g["name"] == "AI半導體" for g in c_res.json()["groups"])
+
+        # 3. Assign bare Taiwan code '2330' -> canonicalized '2330.TW'
+        a_res = client.post(
+            "/api/v1/stocks/watchlist/groups/assign",
+            json={"stock_code": "2330", "toggle_group_id": created_id},
+        )
+        assert a_res.status_code == 200
+        assert created_id in a_res.json()["stock_group_map"]["2330.TW"]
+
+        # 4. Toggle again removes membership cleanly
+        a_res2 = client.post(
+            "/api/v1/stocks/watchlist/groups/assign",
+            json={"stock_code": "2330.TW", "toggle_group_id": created_id},
+        )
+        assert a_res2.status_code == 200
+        assert "2330.TW" not in a_res2.json()["stock_group_map"]
+
+        # 5. Delete custom group
+        d_res = client.delete(f"/api/v1/stocks/watchlist/groups/{created_id}")
+        assert d_res.status_code == 200
+        assert all(g["id"] != created_id for g in d_res.json()["groups"])
+
+
+def test_taiwan_portfolio_defaults_and_tw_screening_engine():
+    from api.v1.schemas.portfolio import PortfolioAccountCreateRequest
+    from api.v1.endpoints.screening import ScreeningScreenRequest
+    from src.services.portfolio_import_service import PortfolioImportService
+    from src.services.portfolio_service import PortfolioService
+    from src.services.tw_screening_engine import localize_strategy_for_tw, run_tw_stock_screen
+
+    # 1. Portfolio Taiwan defaults
+    req = PortfolioAccountCreateRequest(name="台股主帳戶")
+    assert req.market == "tw"
+    assert req.base_currency == "TWD"
+    assert PortfolioService._default_currency_for_market("tw") == "TWD"
+    assert PortfolioService._normalize_symbol_for_storage("2330", market="tw") == "2330.TW"
+    assert PortfolioService._normalize_symbol_for_storage("6488", market="tw") == "6488.TWO"
+
+    import_svc = PortfolioImportService(portfolio_service=MagicMock(), repo=MagicMock())
+    brokers = import_svc.list_supported_brokers()
+    broker_codes = [b["broker"] for b in brokers]
+    assert broker_codes[:3] == ["yuanta", "fubon", "cathay"]
+
+    tw_csv = (
+        "成交日期,股票代號,買賣別,成交股數,成交單價,手續費,交易稅,委託書號\n"
+        "2026-12-01,2330,現股買進,1000,1080,1539,0,YU001\n"
+        "2026-12-02,2330,現股賣出,1000,1100,1567,3300,YU002\n"
+    ).encode("utf-8-sig")
+    parsed_tw = import_svc.parse_trade_csv(broker="yuanta", content=tw_csv)
+    assert parsed_tw["record_count"] == 2
+    assert parsed_tw["records"][0]["side"] == "buy"
+    assert parsed_tw["records"][1]["side"] == "sell"
+    assert parsed_tw["records"][1]["tax"] == 3300.0
+
+    # 2. Screening Taiwan defaults & Traditional Chinese localization
+    s_req = ScreeningScreenRequest()
+    assert s_req.market == "tw"
+
+    loc = localize_strategy_for_tw({
+        "id": "dual_low",
+        "name": "双低选股",
+        "market_scope": ["cn"],
+        "style": {"ui_badge": "价值"},
+    })
+    assert loc["name"] == "雙低選股"
+    assert loc["market_scope"][0] == "tw"
+    assert loc["style"]["ui_badge"] == "價值"
+
+    # 3. Native Taiwan screening engine ranking
+    fake_snap = {
+        "2501.TW": {"code": "2501.TW", "name": "國建", "price": 21.25, "change_pct": 1.2, "high": 21.5, "low": 21.0, "amount": 180_000_000.0},
+        "2330.TW": {"code": "2330.TW", "name": "台積電", "price": 1080.0, "change_pct": 1.5, "high": 1090.0, "low": 1070.0, "amount": 35_000_000_000.0},
+        "0050.TW": {"code": "0050.TW", "name": "元大台灣50", "price": 97.3, "change_pct": 0.5, "high": 98.0, "low": 97.0, "amount": 5_000_000_000.0},
+    }
+    fake_val = {
+        "2501": {"pe_ratio": 5.7, "pb_ratio": 0.72, "dividend_yield": 5.6},
+        "2330": {"pe_ratio": 22.0, "pb_ratio": 7.5, "dividend_yield": 1.4},
+    }
+    fake_inst = {
+        "2501.TW": {"total_streak": 3, "streak_label": "連3", "foreign_5d_lots": 1852, "trust_5d_lots": 0, "total_5d_lots": 1852},
+    }
+    with (
+        patch("src.services.tw_screening_engine.get_tw_daily_snapshot_table", return_value=fake_snap),
+        patch("src.services.tw_screening_engine.get_tw_valuation_table", return_value=fake_val),
+        patch("src.services.tw_screening_engine.get_tw_institutional_streaks", return_value=fake_inst),
+    ):
+        res = run_tw_stock_screen(strategy_id="dual_low", max_results=5)
+
+    assert res["market"] == "tw"
+    assert res["snapshot_source"] == "twse_tpex_openapi"
+    assert len(res["candidates"]) >= 1
+    top = res["candidates"][0]
+    assert top["code"] == "2501.TW"
+    assert top["rank"] == 1
+    assert top["inst_streak_label"] == "連3"
+    assert isinstance(top["raw"], dict) and top["raw"].get("action") and top["raw"].get("signal")
+    assert top["reason"]
+    assert top["why_selected"] and "text" in top["why_selected"][0]
+    assert top["why_now"] and "text" in top["why_now"][0]
+    # ETFs (0050.TW) are excluded from common stock screening universe
+    assert all(c["code"] != "0050.TW" for c in res["candidates"])

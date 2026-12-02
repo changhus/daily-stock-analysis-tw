@@ -366,6 +366,20 @@ class RadarCompareSnapshot(Base):
     )
 
 
+class WatchlistGroup(Base):
+    """User-defined watchlist category folders for organizing personal stocks."""
+
+    __tablename__ = 'watchlist_groups'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(64), nullable=False, unique=True, index=True)
+    color = Column(String(24), nullable=False, default='sky')
+    sort_order = Column(Integer, nullable=False, default=0)
+    stock_codes_json = Column(Text, nullable=False, default='[]')
+    created_at = Column(DateTime, default=datetime.now, nullable=False)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now, nullable=False)
+
+
 class AnalysisHistory(Base):
     """
     分析结果历史记录模型

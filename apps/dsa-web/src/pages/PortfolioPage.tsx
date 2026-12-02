@@ -59,12 +59,14 @@ const UNCLASSIFIED_SECTOR = 'UNCLASSIFIED';
 const DEFAULT_PAGE_SIZE = 20;
 const PORTFOLIO_SIGNAL_LOOKUP_CONCURRENCY = 6;
 const FALLBACK_BROKERS: PortfolioImportBrokerItem[] = [
-  { broker: 'huatai', aliases: [], displayName: '華泰' },
-  { broker: 'citic', aliases: ['zhongxin'], displayName: '中信' },
-  { broker: 'cmb', aliases: ['cmbchina', 'zhaoshang'], displayName: '招商' },
+  { broker: 'yuanta', aliases: ['元大'], displayName: '元大證券' },
+  { broker: 'fubon', aliases: ['富邦'], displayName: '富邦證券' },
+  { broker: 'cathay', aliases: ['國泰'], displayName: '國泰證券' },
+  { broker: 'kgi', aliases: ['凱基'], displayName: '凱基證券' },
+  { broker: 'sinopac', aliases: ['永豐'], displayName: '永豐金證券' },
 ];
 
-/** 收益/收益率沿用 A 股習慣：紅漲綠跌，0 保持中性。 */
+/** 收益/收益率沿用台股習慣：紅漲綠跌，0 保持中性。 */
 function getPnlToneClass(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value) || value === 0) {
     return '';
@@ -393,7 +395,7 @@ function buildExposureRows(
   const accounts = snapshot.accounts || [];
   const totalMarketValue = Number(snapshot.totalMarketValue || 0);
   if (!Number.isFinite(totalMarketValue) || totalMarketValue <= 0) return [];
-  const snapshotCurrency = String(snapshot.currency || 'CNY').toUpperCase();
+  const snapshotCurrency = String(snapshot.currency || 'TWD').toUpperCase();
   const rawPortfolioValue = accounts.reduce(
     (sum, account) => sum + sumPositionMarketValue(account.positions || []),
     0,
@@ -589,21 +591,21 @@ const PortfolioExposureList: React.FC<{
   </div>
 );
 
-const DECISION_SIGNAL_MARKETS = new Set<DecisionSignalMarket>(['cn', 'hk', 'us', 'jp', 'kr', 'tw', 'au']);
-type PortfolioAccountMarket = 'cn' | 'hk' | 'us' | 'jp' | 'kr' | 'tw' | 'au';
+const DECISION_SIGNAL_MARKETS = new Set<DecisionSignalMarket>(['tw', 'cn', 'hk', 'us', 'jp', 'kr', 'au']);
+type PortfolioAccountMarket = 'tw' | 'cn' | 'hk' | 'us' | 'jp' | 'kr' | 'au';
 
-const ACCOUNT_MARKETS: Array<{ code: PortfolioAccountMarket; label: 'marketCn' | 'marketHk' | 'marketUs' | 'marketJp' | 'marketKr' | 'marketTw' | 'marketAu'; currency: string }> = [
-  { code: 'cn', label: 'marketCn', currency: 'CNY' },
-  { code: 'hk', label: 'marketHk', currency: 'HKD' },
+const ACCOUNT_MARKETS: Array<{ code: PortfolioAccountMarket; label: 'marketTw' | 'marketCn' | 'marketHk' | 'marketUs' | 'marketJp' | 'marketKr' | 'marketAu'; currency: string }> = [
+  { code: 'tw', label: 'marketTw', currency: 'TWD' },
   { code: 'us', label: 'marketUs', currency: 'USD' },
+  { code: 'hk', label: 'marketHk', currency: 'HKD' },
   { code: 'jp', label: 'marketJp', currency: 'JPY' },
   { code: 'kr', label: 'marketKr', currency: 'KRW' },
-  { code: 'tw', label: 'marketTw', currency: 'TWD' },
   { code: 'au', label: 'marketAu', currency: 'AUD' },
+  { code: 'cn', label: 'marketCn', currency: 'CNY' },
 ];
 
 function defaultCurrencyForMarket(market: PortfolioAccountMarket): string {
-  return ACCOUNT_MARKETS.find((item) => item.code === market)?.currency ?? 'CNY';
+  return ACCOUNT_MARKETS.find((item) => item.code === market)?.currency ?? 'TWD';
 }
 
 function toDecisionSignalMarket(value: string | null | undefined): DecisionSignalMarket | undefined {
@@ -668,9 +670,9 @@ const PortfolioPage: React.FC = () => {
   const [accountCreateSuccess, setAccountCreateSuccess] = useState<string | null>(null);
   const [accountForm, setAccountForm] = useState({
     name: '',
-    broker: 'Demo',
-    market: 'cn' as PortfolioAccountMarket,
-    baseCurrency: 'CNY',
+    broker: '元大證券',
+    market: 'tw' as PortfolioAccountMarket,
+    baseCurrency: 'TWD',
   });
   const [costMethod, setCostMethod] = useState<PortfolioCostMethod>('fifo');
   const [snapshot, setSnapshot] = useState<PortfolioSnapshotResponse | null>(null);
@@ -689,7 +691,7 @@ const PortfolioPage: React.FC = () => {
   const [positionAnalysisMessage, setPositionAnalysisMessage] = useState<string | null>(null);
 
   const [brokers, setBrokers] = useState<PortfolioImportBrokerItem[]>([]);
-  const [selectedBroker, setSelectedBroker] = useState('huatai');
+  const [selectedBroker, setSelectedBroker] = useState('yuanta');
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [csvDryRun, setCsvDryRun] = useState(true);
   const [csvParsing, setCsvParsing] = useState(false);
@@ -1670,7 +1672,7 @@ const PortfolioPage: React.FC = () => {
       setWriteWarning(null);
       setAccountForm({
         name: '',
-        broker: 'Demo',
+        broker: '元大證券',
         market: accountForm.market,
         baseCurrency: accountForm.baseCurrency,
       });
@@ -2028,15 +2030,15 @@ const PortfolioPage: React.FC = () => {
       <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
         <Card variant="gradient" padding="md">
           <p className="text-xs text-secondary">{text.totalEquity}</p>
-          <p className="mt-1 text-xl font-semibold text-foreground">{formatMoney(snapshot?.totalEquity, snapshot?.currency || 'CNY')}</p>
+          <p className="mt-1 text-xl font-semibold text-foreground">{formatMoney(snapshot?.totalEquity, snapshot?.currency || 'TWD')}</p>
         </Card>
         <Card variant="gradient" padding="md">
           <p className="text-xs text-secondary">{text.totalMarketValue}</p>
-          <p className="mt-1 text-xl font-semibold text-foreground">{formatMoney(snapshot?.totalMarketValue, snapshot?.currency || 'CNY')}</p>
+          <p className="mt-1 text-xl font-semibold text-foreground">{formatMoney(snapshot?.totalMarketValue, snapshot?.currency || 'TWD')}</p>
         </Card>
         <Card variant="gradient" padding="md">
           <p className="text-xs text-secondary">{text.totalCash}</p>
-          <p className="mt-1 text-xl font-semibold text-foreground">{formatMoney(snapshot?.totalCash, snapshot?.currency || 'CNY')}</p>
+          <p className="mt-1 text-xl font-semibold text-foreground">{formatMoney(snapshot?.totalCash, snapshot?.currency || 'TWD')}</p>
         </Card>
         <Card variant="gradient" padding="md">
           <div className="flex items-start justify-between gap-3">
@@ -2075,7 +2077,7 @@ const PortfolioPage: React.FC = () => {
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
               <span>{riskDashboardText.positions}: {positionCount}</span>
-              <span>{text.totalMarketValue}: {formatMoney(exposureTotal, snapshot?.currency || 'CNY')}</span>
+              <span>{text.totalMarketValue}: {formatMoney(exposureTotal, snapshot?.currency || 'TWD')}</span>
             </div>
           </div>
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
@@ -2098,14 +2100,14 @@ const PortfolioPage: React.FC = () => {
               <PortfolioExposureList
                 title={riskDashboardText.marketExposure}
                 rows={marketExposureRows}
-                currency={snapshot?.currency || 'CNY'}
+                currency={snapshot?.currency || 'TWD'}
                 emptyLabel={exposureEmptyLabel}
                 positionLabel={riskDashboardText.positions}
               />
               <PortfolioExposureList
                 title={riskDashboardText.currencyExposure}
                 rows={currencyExposureRows}
-                currency={snapshot?.currency || 'CNY'}
+                currency={snapshot?.currency || 'TWD'}
                 emptyLabel={exposureEmptyLabel}
                 positionLabel={riskDashboardText.positions}
               />
@@ -2405,7 +2407,7 @@ const PortfolioPage: React.FC = () => {
                 {brokers.length > 0 ? (
                   brokers.map((item) => <option key={item.broker} value={item.broker}>{formatBrokerLabel(item.broker, item.displayName)}</option>)
                 ) : (
-                  <option value="huatai">huatai（華泰）</option>
+                  <option value="yuanta">yuanta（元大證券）</option>
                 )}
               </select>
               <label className={PORTFOLIO_FILE_PICKER_CLASS}>

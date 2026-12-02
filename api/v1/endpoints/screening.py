@@ -25,14 +25,14 @@ router = APIRouter()
 
 
 class ScreeningScreenRequest(BaseModel):
-    market: str = Field("cn", min_length=1, max_length=16)
+    market: str = Field("tw", min_length=1, max_length=16)
     strategy: str = Field("dual_low", min_length=1, max_length=64)
     max_results: int = Field(20, ge=1, le=100)
     variant_seed: str = Field("", max_length=128)
 
 
 class ScreeningCheckRequest(BaseModel):
-    market: Literal["cn", "us"] = "cn"
+    market: Literal["tw", "cn", "us"] = "tw"
     strategy: str = Field("dual_low", min_length=1, max_length=64)
     snapshot: Dict[str, Any] = Field(description="One supplied row; no live data is fetched")
 
@@ -59,7 +59,7 @@ class ScreeningConditionCheck(BaseModel):
 class ScreeningCheckResponse(BaseModel):
     strategy: str
     strategy_version: str
-    market: Literal["cn", "us"]
+    market: Literal["tw", "cn", "us"]
     provenance: Literal["supplied_snapshot"] = "supplied_snapshot"
     passed: bool
     checks: List[ScreeningConditionCheck]
@@ -226,7 +226,7 @@ def screening_start_screen_task(
         task_queue.update_task_progress(
             task_id,
             98,
-            f"選股已完成，正在整理 {result.get('candidate_count', 0)} 条候选",
+            f"選股已完成，正在整理 {result.get('candidate_count', 0)} 檔候選",
         )
         return result
 
