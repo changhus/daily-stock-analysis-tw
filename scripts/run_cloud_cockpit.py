@@ -55,10 +55,10 @@ DEFAULT_TW_CLOUD_WATCHLIST: tuple[str, ...] = (
     "0056.TW",
 )
 
-DEFAULT_GROQ_PRIMARY_MODEL = "groq/llama-3.3-70b-versatile"
+DEFAULT_GROQ_PRIMARY_MODEL = "groq/qwen/qwen3.8-27b"
 DEFAULT_GROQ_FALLBACK_MODELS: tuple[str, ...] = (
-    "groq/llama-3.1-8b-instant",
-    "groq/qwen/qwen3-32b",
+    "groq/openai/gpt-oss-120b",
+    "groq/openai/gpt-oss-20b",
 )
 DEFAULT_GEMINI_PRIMARY_MODEL = "gemini/gemini-2.5-flash"
 DEFAULT_GEMINI_FALLBACK_MODELS: tuple[str, ...] = ("gemini/gemini-2.0-flash",)
