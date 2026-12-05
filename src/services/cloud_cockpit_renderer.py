@@ -597,9 +597,53 @@ def render_cloud_cockpit_html(
     gap: 6px;
     font-size: 0.72rem;
   }}
-  .ext-links {{ display: inline-flex; gap: 8px; }}
+  .ext-links {{ display: inline-flex; gap: 8px; align-items: center; }}
   .ext-links a {{ color: var(--muted); font-weight: 600; }}
   .ext-links a:hover {{ color: var(--accent); }}
+  .mini-btn {{
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-2);
+    border-radius: 7px;
+    padding: 2px 7px;
+    font-size: 0.71rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.14s ease;
+    white-space: nowrap;
+  }}
+  .mini-btn:hover {{ border-color: var(--accent); color: var(--accent); }}
+  .mini-btn.starred {{ background: rgba(167, 139, 250, 0.18); border-color: rgba(167, 139, 250, 0.5); color: #c4b5fd; }}
+  .mini-btn.danger:hover {{ border-color: var(--tw-up); color: var(--tw-up-text); }}
+  .wl-add-bar {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding-top: 8px;
+    margin-top: 2px;
+    border-top: 1px dashed var(--border);
+  }}
+  .toast-msg {{
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    z-index: 90;
+    background: var(--surface-solid);
+    border: 1px solid var(--accent);
+    color: var(--text);
+    padding: 9px 14px;
+    border-radius: 10px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px);
+    transition: all 0.18s ease;
+  }}
+  .toast-msg.show {{ opacity: 1; transform: translateY(0); }}
 
   /* Table view */
   .table-wrap {{
@@ -750,13 +794,19 @@ def render_cloud_cockpit_html(
       <div>資料來源：TWSE / TPEx / MOPS / tw_stock_radar / DSA 雲端引擎（僅供研究參考，不構成投資建議）</div>
     </footer>
   </main>
+  <div id="cloud-toast" class="toast-msg" role="status" aria-live="polite"></div>
 
 <script>
 (function() {{
   var DATA = {payload_json};
   var LS_DISPLAY_KEY = "dsa_cloud_display_mode_v1";
   var LS_THEME_KEY = "dsa_cloud_theme_v1";
+  var LS_WL_ADDED_KEY = "dsa_cloud_wl_added_v1";
+  var LS_WL_REMOVED_KEY = "dsa_cloud_wl_removed_v1";
   var LIVE_QUOTE_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/";
+  var INITIAL_CLOUD_WL = Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items.slice() : [];
+  var localWlAdded = [];
+  var localWlRemoved = [];
 
   var state = {{
     tab: "dual",
@@ -907,6 +957,242 @@ def render_cloud_cockpit_html(
     btn.textContent = isLight ? "🌙 暗色" : "☀️ 亮色";
   }}
 
+  /* === In-Page Watchlist Add / Remove (persisted in localStorage) === */
+  function showToast(msg) {{
+    var t = document.getElementById("cloud-toast");
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function() {{ t.classList.remove("show"); }}, 2800);
+  }}
+
+  function normBaseCode(raw) {{
+    return String(raw || "").trim().toUpperCase().replace(/\\.(TWO|TW)$/i, "");
+  }}
+
+  function normFullTwCode(raw) {{
+    var s = String(raw || "").trim().toUpperCase();
+    if (!s) return "";
+    if (/\\.(TW|TWO)$/.test(s)) return s;
+    return s + ".TW";
+  }}
+
+  function saveLocalWatchlistState() {{
+    try {{ localStorage.setItem(LS_WL_ADDED_KEY, JSON.stringify(localWlAdded)); }} catch (e) {{}}
+    try {{ localStorage.setItem(LS_WL_REMOVED_KEY, JSON.stringify(localWlRemoved)); }} catch (e) {{}}
+  }}
+
+  function loadLocalWatchlistState() {{
+    try {{
+      var a = JSON.parse(localStorage.getItem(LS_WL_ADDED_KEY) || "[]");
+      localWlAdded = Array.isArray(a) ? a.filter(function(x) {{ return x && x.stock_code; }}) : [];
+    }} catch (e) {{ localWlAdded = []; }}
+    try {{
+      var r = JSON.parse(localStorage.getItem(LS_WL_REMOVED_KEY) || "[]");
+      localWlRemoved = Array.isArray(r) ? r.map(normBaseCode).filter(Boolean) : [];
+    }} catch (e) {{ localWlRemoved = []; }}
+  }}
+
+  function findDualItemByBase(base) {{
+    var b = normBaseCode(base);
+    var all = Array.isArray(DATA.all_items) ? DATA.all_items : [];
+    for (var i = 0; i < all.length; i++) {{
+      if (normBaseCode(all[i].base_code || all[i].stock_code) === b) return all[i];
+    }}
+    return null;
+  }}
+
+  function buildWatchlistEntryFromCode(rawCode, nameHint) {{
+    var full = normFullTwCode(rawCode);
+    var base = normBaseCode(full);
+    var dual = findDualItemByBase(base);
+    if (dual) {{
+      return {{
+        stock_code: dual.stock_code,
+        base_code: dual.base_code || base,
+        stock_name: dual.stock_name || nameHint || base,
+        market_badge: dual.market_badge || (full.endsWith(".TWO") ? "上櫃" : "上市"),
+        price: dual.price,
+        change_pct: dual.change_pct,
+        sparkline: dual.sparkline || [],
+        pe_ratio: dual.radar_pe,
+        dividend_yield: dual.radar_yield,
+        foreign_net_lots: dual.radar_foreign_5d != null ? Math.round(dual.radar_foreign_5d / 5) : null,
+        trust_net_lots: dual.radar_trust_5d != null ? Math.round(dual.radar_trust_5d / 5) : null,
+        inst_total_lots: (dual.radar_foreign_5d != null || dual.radar_trust_5d != null)
+          ? Math.round(((dual.radar_foreign_5d || 0) + (dual.radar_trust_5d || 0)) / 5) : null,
+        bias_ma5: dual.dsa_bias_ma5,
+        sentiment_score: dual.dsa_score,
+        action: dual.dsa_action,
+        action_label: dual.dsa_action_label,
+        trend_prediction: dual.consensus_label || "雙引擎名單",
+        confidence_level: "中",
+        ideal_buy: dual.dsa_ideal_buy,
+        stop_loss: dual.dsa_stop_loss,
+        take_profit: dual.dsa_take_profit,
+        one_sentence: dual.dsa_one_sentence || "已從雙引擎名單加入網頁自選追蹤。",
+        mops_count: 0,
+        mops_latest_title: null,
+        model_used: "網頁自選(已帶入雙引擎)",
+        yahoo_url: dual.yahoo_url || ("https://tw.stock.yahoo.com/quote/" + full),
+        twse_url: dual.twse_url || "https://mis.twse.com.tw/",
+        mops_url: dual.mops_url || "https://mops.twse.com.tw/",
+        is_local_added: true
+      }};
+    }}
+    return {{
+      stock_code: full,
+      base_code: base,
+      stock_name: nameHint || base,
+      market_badge: full.endsWith(".TWO") ? "上櫃" : "上市",
+      price: null,
+      change_pct: null,
+      sparkline: [],
+      pe_ratio: null,
+      dividend_yield: null,
+      foreign_net_lots: null,
+      trust_net_lots: null,
+      inst_total_lots: null,
+      bias_ma5: null,
+      sentiment_score: null,
+      action: null,
+      action_label: "即時追蹤",
+      trend_prediction: "網頁新增自選",
+      confidence_level: "--",
+      ideal_buy: null,
+      stop_loss: null,
+      take_profit: null,
+      one_sentence: "網頁即時新增追蹤；點上方「複製 STOCK_LIST」可同步到雲端 AI 排程。",
+      mops_count: 0,
+      mops_latest_title: null,
+      model_used: "網頁自選(CNYES即時)",
+      yahoo_url: "https://tw.stock.yahoo.com/quote/" + full,
+      twse_url: "https://mis.twse.com.tw/",
+      mops_url: "https://mops.twse.com.tw/",
+      is_local_added: true
+    }};
+  }}
+
+  function rebuildWatchlistAndFlags() {{
+    var removedSet = {{}};
+    localWlRemoved.forEach(function(b) {{ removedSet[b] = true; }});
+    var merged = [];
+    var seen = {{}};
+
+    INITIAL_CLOUD_WL.forEach(function(it) {{
+      var b = normBaseCode(it.base_code || it.stock_code);
+      if (!b || removedSet[b] || seen[b]) return;
+      seen[b] = true;
+      merged.push(it);
+    }});
+
+    localWlAdded.forEach(function(rec) {{
+      var b = normBaseCode(rec.base_code || rec.stock_code);
+      if (!b || removedSet[b] || seen[b]) return;
+      seen[b] = true;
+      var entry = buildWatchlistEntryFromCode(rec.stock_code, rec.stock_name);
+      if (rec.price != null) entry.price = rec.price;
+      if (rec.change_pct != null) entry.change_pct = rec.change_pct;
+      if (rec.stock_name && entry.stock_name === b) entry.stock_name = rec.stock_name;
+      merged.push(entry);
+    }});
+
+    DATA.watchlist_items = merged;
+    DATA.watchlist_summary = {{
+      analyzed_today: merged.filter(function(x) {{ return x.sentiment_score != null; }}).length,
+      buy_count: merged.filter(function(x) {{ return x.action === "buy"; }}).length,
+      hold_count: merged.filter(function(x) {{ return x.action === "hold"; }}).length,
+      sell_count: merged.filter(function(x) {{ return x.action === "sell"; }}).length,
+      rising_count: merged.filter(function(x) {{ return (num(x.change_pct) || 0) > 0; }}).length,
+      falling_count: merged.filter(function(x) {{ return (num(x.change_pct) || 0) < 0; }}).length
+    }};
+
+    function syncFlag(arr) {{
+      if (!Array.isArray(arr)) return;
+      arr.forEach(function(it) {{
+        var b = normBaseCode(it.base_code || it.stock_code);
+        it.in_personal_watchlist = !!seen[b];
+      }});
+    }}
+    syncFlag(DATA.top35);
+    syncFlag(DATA.top100);
+    syncFlag(DATA.all_items);
+  }}
+
+  function addWatchlistCodesFromInput(rawInput) {{
+    var tokens = String(rawInput || "").split(/[,;\\s、]+/).map(function(s) {{ return s.trim(); }}).filter(Boolean);
+    if (!tokens.length) {{
+      showToast("請輸入台股代號（例如 2330 或 00878）");
+      return;
+    }}
+    var addedNow = [];
+    tokens.forEach(function(tok) {{
+      var full = normFullTwCode(tok);
+      var base = normBaseCode(full);
+      if (!/^[0-9A-Z]{4,6}$/.test(base)) return;
+      localWlRemoved = localWlRemoved.filter(function(x) {{ return x !== base; }});
+      var inCloud = INITIAL_CLOUD_WL.some(function(x) {{ return normBaseCode(x.base_code || x.stock_code) === base; }});
+      var inAdded = localWlAdded.some(function(x) {{ return normBaseCode(x.base_code || x.stock_code) === base; }});
+      if (!inCloud && !inAdded) {{
+        var dual = findDualItemByBase(base);
+        localWlAdded.push({{
+          stock_code: dual ? dual.stock_code : full,
+          base_code: base,
+          stock_name: dual ? dual.stock_name : base
+        }});
+      }}
+      addedNow.push(base);
+    }});
+    if (!addedNow.length) {{
+      showToast("未辨識到有效台股代號（請輸入 4~6 碼代號）");
+      return;
+    }}
+    saveLocalWatchlistState();
+    rebuildWatchlistAndFlags();
+    renderAll();
+    showToast("✓ 已加入自選：" + addedNow.join(", ") + "，正在同步即時報價…");
+    refreshLiveQuotes(true);
+  }}
+
+  function removeWatchlistCode(rawCode) {{
+    var base = normBaseCode(rawCode);
+    if (!base) return;
+    localWlAdded = localWlAdded.filter(function(x) {{ return normBaseCode(x.base_code || x.stock_code) !== base; }});
+    var inCloud = INITIAL_CLOUD_WL.some(function(x) {{ return normBaseCode(x.base_code || x.stock_code) === base; }});
+    if (inCloud && localWlRemoved.indexOf(base) < 0) {{
+      localWlRemoved.push(base);
+    }}
+    saveLocalWatchlistState();
+    rebuildWatchlistAndFlags();
+    renderAll();
+    showToast("已從網頁自選移除 " + base);
+  }}
+
+  function toggleWatchlistCode(rawCode) {{
+    var base = normBaseCode(rawCode);
+    var exists = (DATA.watchlist_items || []).some(function(x) {{ return normBaseCode(x.base_code || x.stock_code) === base; }});
+    if (exists) {{
+      removeWatchlistCode(rawCode);
+    }} else {{
+      addWatchlistCodesFromInput(rawCode);
+    }}
+  }}
+
+  function copyWatchlistStockList() {{
+    var codes = (DATA.watchlist_items || []).map(function(x) {{ return x.stock_code; }}).filter(Boolean);
+    var text = codes.join(",");
+    if (navigator.clipboard && navigator.clipboard.writeText) {{
+      navigator.clipboard.writeText(text).then(function() {{
+        showToast("📋 已複製 " + codes.length + " 檔 STOCK_LIST，可直接貼到 GitHub Variables！");
+      }}).catch(function() {{
+        window.prompt("請複製以下 STOCK_LIST：", text);
+      }});
+    }} else {{
+      window.prompt("請複製以下 STOCK_LIST：", text);
+    }}
+  }}
+
   /* === Filtering & Sorting === */
   function getDualBaseList() {{
     if (state.dualScope === "top35") return Array.isArray(DATA.top35) ? DATA.top35 : [];
@@ -1048,6 +1334,7 @@ def render_cloud_cockpit_html(
       bindDualToolbar();
       return;
     }}
+    var hasLocalDiff = localWlAdded.length > 0 || localWlRemoved.length > 0;
     el.innerHTML =
       '<div class="chip-group">' +
         chipBtn("wlFilter", "all", "全部自選") +
@@ -1064,6 +1351,12 @@ def render_cloud_cockpit_html(
           '<button type="button" class="seg-btn' + (state.wlView === "cards" ? ' active' : '') + '" data-wview="cards">卡片</button>' +
           '<button type="button" class="seg-btn' + (state.wlView === "table" ? ' active' : '') + '" data-wview="table">表格</button>' +
         '</div>' +
+      '</div>' +
+      '<div class="wl-add-bar">' +
+        '<input type="text" class="input" id="inp-wl-add" style="min-width:240px;flex:1;max-width:360px;" placeholder="輸入台股代號直接新增自選（如 2330, 00878, 3231）" />' +
+        '<button type="button" class="btn" id="btn-wl-add">＋ 加入自選</button>' +
+        '<button type="button" class="btn" id="btn-wl-copy" title="複製目前自選清單，貼到 GitHub Variables STOCK_LIST 即可讓雲端排程永久分析">📋 複製 STOCK_LIST</button>' +
+        (hasLocalDiff ? '<button type="button" class="btn" id="btn-wl-reset">↺ 還原雲端預設</button>' : '') +
       '</div>';
     bindWatchlistToolbar();
   }}
@@ -1104,6 +1397,32 @@ def render_cloud_cockpit_html(
     }});
     var srchEl = document.getElementById("inp-wl-search");
     if (srchEl) srchEl.addEventListener("input", function() {{ state.wlSearch = srchEl.value; renderContent(); }});
+    var addInp = document.getElementById("inp-wl-add");
+    var addBtn = document.getElementById("btn-wl-add");
+    if (addBtn && addInp) {{
+      addBtn.addEventListener("click", function() {{
+        addWatchlistCodesFromInput(addInp.value);
+        addInp.value = "";
+      }});
+      addInp.addEventListener("keydown", function(ev) {{
+        if (ev.key === "Enter") {{
+          ev.preventDefault();
+          addWatchlistCodesFromInput(addInp.value);
+          addInp.value = "";
+        }}
+      }});
+    }}
+    var copyBtn = document.getElementById("btn-wl-copy");
+    if (copyBtn) copyBtn.addEventListener("click", copyWatchlistStockList);
+    var resetBtn = document.getElementById("btn-wl-reset");
+    if (resetBtn) resetBtn.addEventListener("click", function() {{
+      localWlAdded = [];
+      localWlRemoved = [];
+      saveLocalWatchlistState();
+      rebuildWatchlistAndFlags();
+      renderAll();
+      showToast("已還原為雲端預設自選股清單");
+    }});
   }}
 
   /* === Render Cards & Tables === */
@@ -1199,6 +1518,9 @@ def render_cloud_cockpit_html(
       '<div class="card-foot">' +
         '<span class="muted">' + escHtml(it.consensus_label || "") + '</span>' +
         '<span class="ext-links">' +
+          '<button type="button" class="mini-btn' + (it.in_personal_watchlist ? ' starred' : '') + '" data-toggle-wl="' + escHtml(it.stock_code) + '">' +
+            (it.in_personal_watchlist ? '⭐ 已自選' : '☆ 加自選') +
+          '</button>' +
           '<a href="' + escHtml(it.yahoo_url || "#") + '" target="_blank" rel="noopener">Yahoo</a>' +
           '<a href="' + escHtml(it.twse_url || "#") + '" target="_blank" rel="noopener">證交所</a>' +
           '<a href="' + escHtml(it.mops_url || "#") + '" target="_blank" rel="noopener">重訊</a>' +
@@ -1254,6 +1576,7 @@ def render_cloud_cockpit_html(
           '<div class="badges-row" style="margin-top:5px;">' +
             '<span class="badge b-muted">' + escHtml(it.market_badge || "上市") + '</span>' +
             renderActionBadge(it.action, it.action_label) +
+            (it.is_local_added ? '<span class="badge b-purple">📌 網頁新增</span>' : '') +
             (it.mops_count > 0 ? '<span class="badge b-amber">📢 重訊 ' + it.mops_count + '</span>' : '') +
           '</div>' +
         '</div>' +
@@ -1296,6 +1619,7 @@ def render_cloud_cockpit_html(
       '<div class="card-foot">' +
         '<span class="muted">' + escHtml(it.model_used || "量化/雲端模型") + '</span>' +
         '<span class="ext-links">' +
+          '<button type="button" class="mini-btn danger" data-remove-wl="' + escHtml(it.stock_code) + '" title="從網頁自選移除">✕ 移除</button>' +
           '<a href="' + escHtml(it.yahoo_url || "#") + '" target="_blank" rel="noopener">Yahoo</a>' +
           '<a href="' + escHtml(it.twse_url || "#") + '" target="_blank" rel="noopener">證交所</a>' +
           '<a href="' + escHtml(it.mops_url || "#") + '" target="_blank" rel="noopener">重訊</a>' +
@@ -1421,6 +1745,9 @@ def render_cloud_cockpit_html(
         if (!q || !(q.price > 0)) return;
         it.price = q.price;
         it.change_pct = q.pct;
+        if (q.name && (!it.stock_name || it.stock_name === base)) {{
+          it.stock_name = q.name;
+        }}
         updated++;
       }});
     }}
@@ -1428,6 +1755,15 @@ def render_cloud_cockpit_html(
     patchList(DATA.top100);
     patchList(DATA.all_items);
     patchList(DATA.watchlist_items);
+    localWlAdded.forEach(function(rec) {{
+      var b = normBaseCode(rec.base_code || rec.stock_code);
+      var q = quoteByBase[b];
+      if (!q) return;
+      rec.price = q.price;
+      rec.change_pct = q.pct;
+      if (q.name && (!rec.stock_name || rec.stock_name === b)) rec.stock_name = q.name;
+    }});
+    if (localWlAdded.length) saveLocalWatchlistState();
     return updated;
   }}
 
@@ -1456,10 +1792,12 @@ def render_cloud_cockpit_html(
           var base = parts.length >= 2 ? parts[1] : "";
           var price = Number(row["6"]);
           var pct = Number(row["56"]);
+          var nm = String(row["200009"] || row["200024"] || "").trim();
           if (base && Number.isFinite(price) && price > 0) {{
             quoteByBase[base] = {{
               price: Number(price.toFixed(2)),
-              pct: Number.isFinite(pct) ? Number(pct.toFixed(2)) : 0
+              pct: Number.isFinite(pct) ? Number(pct.toFixed(2)) : 0,
+              name: nm
             }};
           }}
         }});
@@ -1500,9 +1838,26 @@ def render_cloud_cockpit_html(
     }});
   }});
 
+  var contentEl = document.getElementById("content-area");
+  if (contentEl) {{
+    contentEl.addEventListener("click", function(ev) {{
+      var toggleBtn = ev.target && ev.target.closest ? ev.target.closest("[data-toggle-wl]") : null;
+      if (toggleBtn) {{
+        toggleWatchlistCode(toggleBtn.getAttribute("data-toggle-wl"));
+        return;
+      }}
+      var remBtn = ev.target && ev.target.closest ? ev.target.closest("[data-remove-wl]") : null;
+      if (remBtn) {{
+        removeWatchlistCode(remBtn.getAttribute("data-remove-wl"));
+      }}
+    }});
+  }}
+
   var liveBtn = document.getElementById("btn-live-refresh");
   if (liveBtn) liveBtn.addEventListener("click", function() {{ refreshLiveQuotes(true); }});
 
+  loadLocalWatchlistState();
+  rebuildWatchlistAndFlags();
   initDisplayAndTheme();
   renderAll();
 

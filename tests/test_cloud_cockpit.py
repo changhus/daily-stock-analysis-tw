@@ -242,6 +242,10 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertIn('data-pref="1080p"', html_text)
         self.assertIn('data-pref="4k"', html_text)
         self.assertIn("ws.api.cnyes.com", html_text)
+        self.assertIn("dsa_cloud_wl_added_v1", html_text)
+        self.assertIn("btn-wl-add", html_text)
+        self.assertIn("btn-wl-copy", html_text)
+        self.assertIn("data-toggle-wl", html_text)
 
         with tempfile.TemporaryDirectory() as tmp:
             meta = write_cloud_cockpit_pages(
