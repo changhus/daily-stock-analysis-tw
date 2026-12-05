@@ -526,7 +526,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         analyzed_count += fallback_saved
 
     # 4. Aggregate Watchlist Cockpit + Dual-Engine Comparison & write static Pages.
-    watchlist_board = build_watchlist_board(watchlist_codes, force_refresh_quotes=True)
+    watchlist_board = build_watchlist_board(watchlist_codes, force_refresh=True)
     comparison = build_dual_engine_comparison(
         watchlist_codes=watchlist_codes,
         radar_weight=0.5,
