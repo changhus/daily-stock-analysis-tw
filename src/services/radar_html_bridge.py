@@ -51,6 +51,189 @@ def extract_js_json_var(html_text: str, var_name: str) -> Any:
         return None
 
 
+def _safe_float_opt(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        num = float(str(value).replace(",", "").replace("%", "").strip())
+        return num if num == num else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _canonical_tw_code_bridge(raw_code: Any, market_hint: Any = None) -> str:
+    code = str(raw_code or "").strip().upper()
+    if not code:
+        return ""
+    if code.endswith((".TW", ".TWO")):
+        return code
+    mkt = str(market_hint or "").strip().upper()
+    suffix = "TWO" if mkt == "TWO" else "TW"
+    return f"{code}.{suffix}"
+
+
+def _extract_ohlc_closes(entry: Dict[str, Any]) -> List[float]:
+    """Extract ordered close prices from a Radar STOCK_SERIES entry."""
+    ohlc = entry.get("ohlc")
+    closes: List[float] = []
+    if isinstance(ohlc, list):
+        for bar in ohlc:
+            val = None
+            if isinstance(bar, dict):
+                val = _safe_float_opt(bar.get("c") if "c" in bar else bar.get("close"))
+            elif isinstance(bar, (list, tuple)):
+                # Common formats: [o, h, l, c] or [date, o, h, l, c]
+                if len(bar) >= 5 and _safe_float_opt(bar[4]) is not None:
+                    val = _safe_float_opt(bar[4])
+                elif len(bar) >= 4 and _safe_float_opt(bar[3]) is not None:
+                    val = _safe_float_opt(bar[3])
+            if val is not None and val > 0:
+                closes.append(val)
+    return closes
+
+
+def extract_radar_watchlist_groups(html_text: str) -> Dict[str, Any]:
+    """Extract INITIAL_WATCHLIST, INITIAL_HOLDINGS, and DEFAULT_OWNERS from Radar HTML."""
+    owners_raw = extract_js_json_var(html_text, "DEFAULT_OWNERS")
+    groups_order: List[str] = []
+    if isinstance(owners_raw, list):
+        for g in owners_raw:
+            gs = str(g or "").strip()
+            if gs and gs not in groups_order:
+                groups_order.append(gs)
+
+    wl_raw = extract_js_json_var(html_text, "INITIAL_WATCHLIST")
+    holdings_raw = extract_js_json_var(html_text, "INITIAL_HOLDINGS")
+
+    by_code: Dict[str, Dict[str, Any]] = {}
+
+    def _merge_entry(raw: Any, fallback_group: str = "") -> None:
+        if not isinstance(raw, dict):
+            return
+        full_code = _canonical_tw_code_bridge(raw.get("code") or raw.get("stock_code"), raw.get("market"))
+        if not full_code:
+            return
+        base_code = full_code.rsplit(".", 1)[0]
+        name = str(raw.get("name") or "").strip() or base_code
+        market = "TWO" if full_code.endswith(".TWO") else "TW"
+
+        item_groups: List[str] = []
+        raw_groups = raw.get("groups")
+        if isinstance(raw_groups, list):
+            for g in raw_groups:
+                gs = str(g or "").strip()
+                if gs and gs not in item_groups:
+                    item_groups.append(gs)
+        for single_key in ("group", "owner"):
+            gs = str(raw.get(single_key) or "").strip()
+            if gs and gs not in item_groups:
+                item_groups.append(gs)
+        if not item_groups and fallback_group:
+            item_groups.append(fallback_group)
+
+        for gs in item_groups:
+            if gs not in groups_order:
+                groups_order.append(gs)
+
+        existing = by_code.get(full_code)
+        if existing is None:
+            by_code[full_code] = {
+                "stock_code": full_code,
+                "base_code": base_code,
+                "name": name,
+                "market": market,
+                "groups": item_groups,
+            }
+        else:
+            if existing["name"] == base_code and name != base_code:
+                existing["name"] = name
+            for gs in item_groups:
+                if gs not in existing["groups"]:
+                    existing["groups"].append(gs)
+
+    if isinstance(wl_raw, list):
+        for row in wl_raw:
+            _merge_entry(row)
+    if isinstance(holdings_raw, list):
+        for row in holdings_raw:
+            _merge_entry(row, fallback_group="持股部位")
+
+    return {
+        "watchlist_groups": groups_order,
+        "radar_watchlist": list(by_code.values()),
+    }
+
+
+def extract_radar_series_summary(html_text: str) -> Dict[str, Dict[str, Any]]:
+    """Extract compact technical/factor telemetry per stock from Radar STOCK_SERIES."""
+    raw_series = extract_js_json_var(html_text, "STOCK_SERIES")
+    if not isinstance(raw_series, dict):
+        return {}
+    out: Dict[str, Dict[str, Any]] = {}
+    for raw_key, entry in raw_series.items():
+        if not isinstance(entry, dict):
+            continue
+        full_code = _canonical_tw_code_bridge(raw_key, entry.get("market"))
+        if not full_code:
+            continue
+        closes = _extract_ohlc_closes(entry)
+        close_val = _safe_float_opt(entry.get("close")) or (closes[-1] if closes else None)
+        pct_val = _safe_float_opt(entry.get("pct"))
+        if pct_val is None and len(closes) >= 2 and closes[-2] > 0:
+            pct_val = round(((closes[-1] - closes[-2]) / closes[-2]) * 100.0, 2)
+
+        ma5 = round(sum(closes[-5:]) / 5.0, 2) if len(closes) >= 5 else None
+        bias_ma5 = (
+            round(((close_val - ma5) / ma5) * 100.0, 2)
+            if (close_val is not None and ma5 is not None and ma5 > 0)
+            else None
+        )
+        ret_5d_pct = (
+            round(((closes[-1] - closes[-6]) / closes[-6]) * 100.0, 2)
+            if len(closes) >= 6 and closes[-6] > 0
+            else None
+        )
+        down_streak = 0
+        up_streak = 0
+        if len(closes) >= 2:
+            for i in range(len(closes) - 1, 0, -1):
+                if closes[i] < closes[i - 1]:
+                    if up_streak > 0:
+                        break
+                    down_streak += 1
+                elif closes[i] > closes[i - 1]:
+                    if down_streak > 0:
+                        break
+                    up_streak += 1
+                else:
+                    break
+
+        factors = entry.get("factors") if isinstance(entry.get("factors"), dict) else {}
+        out[full_code] = {
+            "stock_code": full_code,
+            "base_code": full_code.rsplit(".", 1)[0],
+            "name": str(entry.get("name") or "").strip(),
+            "close": close_val,
+            "pct_change": pct_val,
+            "ma5": ma5,
+            "bias_ma5": bias_ma5,
+            "ret_5d_pct": ret_5d_pct,
+            "down_streak": down_streak,
+            "up_streak": up_streak,
+            "sparkline": [round(c, 2) for c in closes[-10:]] if closes else [],
+            "radar_composite_score": _safe_float_opt(entry.get("score")) or _safe_float_opt(factors.get("composite")),
+            "momentum_score": _safe_float_opt(factors.get("momentum")),
+            "stability_score": _safe_float_opt(factors.get("stability")),
+            "chips_score": _safe_float_opt(factors.get("chips")),
+            "mdd_20d": _safe_float_opt(factors.get("mdd_20d")),
+            "radar_action": str(entry.get("action") or "").strip(),
+            "risk_level": str(entry.get("risk_level") or "").strip().lower(),
+            "pe_ratio": _safe_float_opt(entry.get("pe")),
+            "dividend_yield": _safe_float_opt(entry.get("dy")),
+        }
+    return out
+
+
 def parse_radar_html_to_bridge_raw(
     html_text: str,
     *,
@@ -97,6 +280,9 @@ def parse_radar_html_to_bridge_raw(
         or datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds")
     )
 
+    wl_meta = extract_radar_watchlist_groups(html_text)
+    series_summary = extract_radar_series_summary(html_text)
+
     return {
         "schema_version": "radar_dsa_bridge.v1",
         "source": source_name,
@@ -111,4 +297,7 @@ def parse_radar_html_to_bridge_raw(
         "disposal_codes": list(bridge_meta.get("disposal_codes") or []),
         "notice_codes": list(bridge_meta.get("notice_codes") or []),
         "notes": list(bridge_meta.get("notes") or []),
+        "watchlist_groups": wl_meta["watchlist_groups"],
+        "radar_watchlist": wl_meta["radar_watchlist"],
+        "radar_series_by_code": series_summary,
     }

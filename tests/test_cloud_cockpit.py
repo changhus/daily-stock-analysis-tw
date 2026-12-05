@@ -58,6 +58,18 @@ class TestRadarHtmlBridge(unittest.TestCase):
     "notes": ["cloud test"]
   };
   var TRADE_DATE = "2026-12-05";
+  var DEFAULT_OWNERS = ["自選股1", "自選股2", "自選股3"];
+  var INITIAL_WATCHLIST = [
+    {"code": "2330", "name": "台積電", "market": "TW", "group": "自選股1", "groups": ["自選股1", "自選股3"]},
+    {"code": "2379", "name": "瑞昱", "market": "TW", "group": "自選股2", "groups": ["自選股2"]}
+  ];
+  var STOCK_SERIES = {
+    "2379": {
+      "name": "瑞昱", "market": "TW", "close": 696.0, "pct": -1.83, "score": 50.3,
+      "factors": {"momentum": 29.0, "composite": 50.3, "mdd_20d": -12.7},
+      "ohlc": [[720,725,718,722],[722,724,715,716],[716,718,708,712],[712,714,705,709],[719,734,694,696]]
+    }
+  };
 })();
 </script></body></html>"""
 
@@ -70,6 +82,14 @@ class TestRadarHtmlBridge(unittest.TestCase):
         self.assertIn("半導體業", bridge["industry_top_picks"])
         self.assertEqual(bridge["disposal_codes"], ["3661.TW"])
         self.assertEqual(bridge["notice_codes"], ["2382.TW"])
+        self.assertEqual(bridge["watchlist_groups"], ["自選股1", "自選股2", "自選股3"])
+        self.assertEqual(len(bridge["radar_watchlist"]), 2)
+        self.assertEqual(bridge["radar_watchlist"][0]["groups"], ["自選股1", "自選股3"])
+        ser_2379 = bridge["radar_series_by_code"]["2379.TW"]
+        self.assertEqual(ser_2379["down_streak"], 4)
+        self.assertAlmostEqual(ser_2379["momentum_score"], 29.0)
+        self.assertAlmostEqual(ser_2379["radar_composite_score"], 50.3)
+        self.assertLess(ser_2379["bias_ma5"], 0.0)
 
     def test_missing_screener_industries_raises(self) -> None:
         with self.assertRaises(ValueError):
@@ -189,12 +209,14 @@ class TestCloudCockpitRenderer(unittest.TestCase):
             "all_items": [top_item],
         }
         watchlist = {
+            "watchlist_groups": ["自選股1", "自選股2", "自選股3"],
             "summary": {"analyzed_today": 1, "buy_count": 1, "hold_count": 0, "sell_count": 0, "rising_count": 1, "falling_count": 0},
             "items": [
                 {
                     "stock_code": "2330.TW",
                     "base_code": "2330",
                     "stock_name": "台積電",
+                    "radar_groups": ["自選股1", "自選股3"],
                     "market_badge": "上市",
                     "price": 1065.0,
                     "change_pct": 2.40,
@@ -250,6 +272,8 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertNotIn("/^[0-9A-Z](4, 6)$/", html_text)
         self.assertIn("data-quick-add-wl", html_text)
         self.assertIn("btn-wl-clear-filter", html_text)
+        self.assertIn("data-wl-group", html_text)
+        self.assertIn("自選股1", html_text)
 
         with tempfile.TemporaryDirectory() as tmp:
             meta = write_cloud_cockpit_pages(

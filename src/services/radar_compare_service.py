@@ -204,6 +204,9 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
             "disposal_codes": sorted(set(disposal_codes)),
             "notice_codes": sorted(set(notice_codes)),
             "notes": [str(n) for n in (data.get("notes") or [])],
+            "watchlist_groups": list(data.get("watchlist_groups") or []),
+            "radar_watchlist": list(data.get("radar_watchlist") or []),
+            "radar_series_by_code": dict(data.get("radar_series_by_code") or {}),
             "frozen_dsa_baselines": {},
         }
 
@@ -858,6 +861,7 @@ def build_dual_engine_comparison(
 
     # Also backfill snapshot's frozen DSA baselines for newly covered stocks on same/latest snapshot
     frozen_baselines: Dict[str, Dict[str, Any]] = dict(payload.get("frozen_dsa_baselines") or {})
+    radar_series_by_code: Dict[str, Dict[str, Any]] = dict(payload.get("radar_series_by_code") or {})
     baselines_dirty = False
 
     active_task_map: Dict[str, Dict[str, Any]] = {}
@@ -893,16 +897,26 @@ def build_dual_engine_comparison(
                 continue
 
         base_code = code.rsplit(".", 1)[0]
+        r_series = radar_series_by_code.get(code) or {}
         quote = quotes_map.get(code) or {}
         bars = daily_bars.get(code) or []
         sparkline = [round(float(b.close), 2) for b in bars[-7:] if b.close is not None]
+        if not sparkline and isinstance(r_series.get("sparkline"), list):
+            sparkline = [round(float(x), 2) for x in r_series["sparkline"][-7:] if _safe_float(x) is not None]
         latest_bar = bars[-1] if bars else None
         ma5 = _safe_float(getattr(latest_bar, "ma5", None))
+        if ma5 is None and r_series:
+            ma5 = _safe_float(r_series.get("ma5"))
         if ma5 is None and len(sparkline) >= 5:
             ma5 = round(sum(sparkline[-5:]) / 5.0, 2)
 
         price = _safe_float(quote.get("price"))
         change_pct = _safe_float(quote.get("change_pct"))
+        if price is None and r_series:
+            price = _safe_float(r_series.get("close"))
+            change_pct = _safe_float(r_series.get("pct_change"))
+        elif (change_pct is None or abs(change_pct) < 1e-6) and r_series and _safe_float(r_series.get("pct_change")) not in (None, 0.0):
+            change_pct = _safe_float(r_series.get("pct_change"))
         if price is None and r_pick is not None:
             price = _safe_float(r_pick.get("close"))
             change_pct = _safe_float(r_pick.get("pct_change"))
@@ -918,6 +932,8 @@ def build_dual_engine_comparison(
         bias_ma5 = hist.get("report_bias_ma5")
         if price is not None and ma5 is not None and ma5 > 0:
             bias_ma5 = round(((price - ma5) / ma5) * 100.0, 2)
+        elif bias_ma5 is None and r_series:
+            bias_ma5 = _safe_float(r_series.get("bias_ma5"))
 
         is_disposal = bool(
             (r_pick and r_pick.get("is_disposal"))
@@ -931,6 +947,14 @@ def build_dual_engine_comparison(
         )
 
         radar_score = _safe_float(r_pick.get("score")) if r_pick else None
+        # If Radar's full watchlist telemetry (STOCK_SERIES) reports a lower composite score or weak momentum,
+        # align radar_score with the true composite score so falling stocks aren't inflated by screener-only score.
+        series_composite = _safe_float(r_series.get("radar_composite_score")) if r_series else None
+        if series_composite is not None:
+            if radar_score is None:
+                radar_score = round(series_composite, 1)
+            elif series_composite < radar_score:
+                radar_score = round(series_composite, 1)
         dsa_score = hist.get("sentiment_score")
         dsa_action = hist.get("action")
 

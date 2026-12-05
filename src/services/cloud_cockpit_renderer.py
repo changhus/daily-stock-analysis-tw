@@ -86,6 +86,7 @@ def build_cloud_cockpit_bundle(
         "active_snapshot": comparison.get("active_snapshot"),
         "comparison_summary": cmp_summary,
         "watchlist_summary": wl_summary,
+        "watchlist_groups": list(watchlist.get("watchlist_groups") or []),
         "top35": top35,
         "top100": top100,
         "all_items": all_items,
@@ -816,6 +817,7 @@ def render_cloud_cockpit_html(
     dualSort: "consensus",
     dualSearch: "",
     dualView: "cards",
+    wlGroup: "all",
     wlFilter: "all",
     wlSearch: "",
     wlView: "cards",
@@ -1151,6 +1153,7 @@ def render_cloud_cockpit_html(
     saveLocalWatchlistState();
     rebuildWatchlistAndFlags();
     if (state.tab === "watchlist") {{
+      state.wlGroup = "all";
       state.wlFilter = "all";
       state.wlSearch = "";
     }}
@@ -1239,8 +1242,18 @@ def render_cloud_cockpit_html(
     return list;
   }}
 
-  function getFilteredWatchlistItems() {{
+  function getWatchlistByActiveGroup() {{
     var list = (Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : []).slice();
+    if (state.wlGroup && state.wlGroup !== "all") {{
+      list = list.filter(function(it) {{
+        return Array.isArray(it.radar_groups) && it.radar_groups.indexOf(state.wlGroup) >= 0;
+      }});
+    }}
+    return list;
+  }}
+
+  function getFilteredWatchlistItems() {{
+    var list = getWatchlistByActiveGroup();
     var q = state.wlSearch.trim().toLowerCase();
     if (q) {{
       list = list.filter(function(it) {{
@@ -1263,13 +1276,21 @@ def render_cloud_cockpit_html(
     var cs = DATA.comparison_summary || {{}};
     var ws = DATA.watchlist_summary || {{}};
     if (state.tab === "watchlist") {{
+      var grpList = getWatchlistByActiveGroup();
+      var grpLabel = (state.wlGroup && state.wlGroup !== "all") ? ("（" + state.wlGroup + "）") : "";
+      var gAnalyzed = grpList.filter(function(x) {{ return x.sentiment_score != null; }}).length;
+      var gBuy = grpList.filter(function(x) {{ return x.action === "buy"; }}).length;
+      var gHold = grpList.filter(function(x) {{ return x.action === "hold"; }}).length;
+      var gSell = grpList.filter(function(x) {{ return x.action === "sell"; }}).length;
+      var gUp = grpList.filter(function(x) {{ return (num(x.change_pct) || 0) > 0; }}).length;
+      var gDown = grpList.filter(function(x) {{ return (num(x.change_pct) || 0) < 0; }}).length;
       el.innerHTML =
-        kpiCard("自選持股總數", (DATA.watchlist_items || []).length, "已分析 " + (ws.analyzed_today || 0) + " 檔") +
-        kpiCard("建議買進", ws.buy_count || 0, "Top Buy 優先排序", "tw-up") +
-        kpiCard("續抱觀望", ws.hold_count || 0, "紀律追蹤中") +
-        kpiCard("減碼警戒", ws.sell_count || 0, "注意停損風險", "tw-down") +
-        kpiCard("紅盤上漲", ws.rising_count || 0, "台股紅漲", "tw-up") +
-        kpiCard("綠盤下跌", ws.falling_count || 0, "台股綠跌", "tw-down");
+        kpiCard("自選持股總數" + grpLabel, grpList.length, "已分析 " + gAnalyzed + " 檔") +
+        kpiCard("建議買進", gBuy, "Top Buy 優先排序", "tw-up") +
+        kpiCard("續抱觀望", gHold, "紀律追蹤中") +
+        kpiCard("減碼警戒", gSell, "注意停損風險", "tw-down") +
+        kpiCard("紅盤上漲", gUp, "台股紅漲", "tw-up") +
+        kpiCard("綠盤下跌", gDown, "台股綠跌", "tw-down");
       return;
     }}
     el.innerHTML =
@@ -1339,7 +1360,19 @@ def render_cloud_cockpit_html(
       return;
     }}
     var hasLocalDiff = localWlAdded.length > 0 || localWlRemoved.length > 0;
+    var wlGroups = Array.isArray(DATA.watchlist_groups) ? DATA.watchlist_groups : [];
+    var allWl = Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : [];
+    var groupRowHtml = "";
+    if (wlGroups.length) {{
+      var gChips = '<button type="button" class="chip' + (state.wlGroup === "all" ? ' active' : '') + '" data-wl-group="all">📂 全部群組 (' + allWl.length + ')</button>' +
+        wlGroups.map(function(g) {{
+          var cnt = allWl.filter(function(x) {{ return Array.isArray(x.radar_groups) && x.radar_groups.indexOf(g) >= 0; }}).length;
+          return '<button type="button" class="chip' + (state.wlGroup === g ? ' active' : '') + '" data-wl-group="' + escHtml(g) + '">📁 ' + escHtml(g) + ' (' + cnt + ')</button>';
+        }}).join("");
+      groupRowHtml = '<div class="chip-group" style="width:100%;padding-bottom:6px;border-bottom:1px dashed var(--border);">' + gChips + '</div>';
+    }}
     el.innerHTML =
+      groupRowHtml +
       '<div class="chip-group">' +
         chipBtn("wlFilter", "all", "全部自選") +
         chipBtn("wlFilter", "buy", "🔴 建議買進") +
@@ -1393,6 +1426,9 @@ def render_cloud_cockpit_html(
   }}
 
   function bindWatchlistToolbar() {{
+    document.querySelectorAll("[data-wl-group]").forEach(function(b) {{
+      b.addEventListener("click", function() {{ state.wlGroup = b.getAttribute("data-wl-group"); renderAll(); }});
+    }});
     document.querySelectorAll('[data-ckey="wlFilter"]').forEach(function(b) {{
       b.addEventListener("click", function() {{ state.wlFilter = b.getAttribute("data-cval"); renderAll(); }});
     }});
@@ -1580,6 +1616,7 @@ def render_cloud_cockpit_html(
           '<div class="badges-row" style="margin-top:5px;">' +
             '<span class="badge b-muted">' + escHtml(it.market_badge || "上市") + '</span>' +
             renderActionBadge(it.action, it.action_label) +
+            (Array.isArray(it.radar_groups) ? it.radar_groups.slice(0, 3).map(function(g) {{ return '<span class="badge b-accent">📁 ' + escHtml(g) + '</span>'; }}).join("") : '') +
             (it.is_local_added ? '<span class="badge b-purple">📌 網頁新增</span>' : '') +
             (it.mops_count > 0 ? '<span class="badge b-amber">📢 重訊 ' + it.mops_count + '</span>' : '') +
           '</div>' +

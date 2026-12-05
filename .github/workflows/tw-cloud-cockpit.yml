@@ -1,6 +1,16 @@
 name: 台股 DSA 戰情室 × 雙引擎 Top 35 雲端排程
 
 on:
+  push:
+    branches:
+      - tw-edition
+    paths:
+      - 'scripts/run_cloud_cockpit.py'
+      - 'src/services/cloud_cockpit_renderer.py'
+      - 'src/services/radar_html_bridge.py'
+      - 'src/services/radar_compare_service.py'
+      - '.github/workflows/tw-cloud-cockpit.yml'
+
   schedule:
     # 台北時間 週一至週五 11:30 盤中即時版 (UTC 03:30)
     - cron: '30 3 * * 1-5'
@@ -95,11 +105,14 @@ jobs:
 
       - name: 執行台股 DSA 戰情室 × 雙引擎超精選 Top 35
         env:
-          # === 雲端 AI 引擎（Groq 主力 + Gemini 備援；不連線本地 Strata）===
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          # === 雲端 AI 引擎（Groq 主力 + Gemini / OpenAI 備援；自動相容 Secrets 或 Variables）===
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY || vars.GROQ_API_KEY }}
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS || vars.GROQ_API_KEYS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GOOGLE_API_KEY || vars.GEMINI_API_KEY }}
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS || vars.GEMINI_API_KEYS }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY || vars.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL || vars.OPENAI_BASE_URL }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL || secrets.OPENAI_MODEL }}
           CLOUD_PRIMARY_MODEL: ${{ vars.CLOUD_PRIMARY_MODEL }}
           # === 自選股清單與 Radar Pages 來源 ===
           STOCK_LIST: ${{ vars.STOCK_LIST || secrets.STOCK_LIST }}
@@ -120,7 +133,7 @@ jobs:
             "--output-dir" "outputs/pages"
             "--radar-top-n" "${{ inputs.radar_top_n || '45' }}"
             "--run-label" "${{ inputs.run_label || 'auto' }}"
-            "--max-workers" "3"
+            "--max-workers" "5"
           )
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.use_ai }}" = "false" ]; then
             ARGS+=("--no-ai")

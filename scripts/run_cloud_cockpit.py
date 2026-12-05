@@ -81,9 +81,9 @@ def configure_cloud_llm_env(
     env: Optional[MutableMapping[str, str]] = None,
     *,
     use_ai: bool = True,
-    max_workers: int = 3,
+    max_workers: int = 5,
 ) -> Dict[str, Any]:
-    """Configure Groq-primary + Gemini-fallback cloud LLM routing and disable local Strata."""
+    """Configure Groq-primary + Gemini/OpenAI-fallback cloud LLM routing and disable local Strata."""
     target = os.environ if env is None else env
 
     # Never call loopback local Strata or Hermes from GitHub-hosted cloud runners.
@@ -93,13 +93,20 @@ def configure_cloud_llm_env(
     target["LLM_HERMES_ENABLED"] = "false"
     target["REPORT_LANGUAGE"] = _first_non_empty(target.get("REPORT_LANGUAGE"), "zh")
     target["GENERATION_BACKEND"] = "litellm"
-    target["MAX_WORKERS"] = str(max(1, min(int(max_workers or 3), 6)))
+    target["MAX_WORKERS"] = str(max(1, min(int(max_workers or 5), 8)))
 
     groq_keys = _split_keys(_first_non_empty(target.get("GROQ_API_KEY"), target.get("GROQ_API_KEYS")))
-    gemini_keys = _split_keys(_first_non_empty(target.get("GEMINI_API_KEY"), target.get("GEMINI_API_KEYS")))
+    gemini_keys = _split_keys(
+        _first_non_empty(
+            target.get("GEMINI_API_KEY"),
+            target.get("GEMINI_API_KEYS"),
+            target.get("GOOGLE_API_KEY"),
+        )
+    )
+    openai_keys = _split_keys(_first_non_empty(target.get("OPENAI_API_KEY"), target.get("OPENAI_API_KEYS")))
 
-    if not use_ai or (not groq_keys and not gemini_keys):
-        reason = "disabled by --no-ai flag" if not use_ai else "no GROQ_API_KEY or GEMINI_API_KEY configured"
+    if not use_ai or (not groq_keys and not gemini_keys and not openai_keys):
+        reason = "disabled by --no-ai flag" if not use_ai else "no GROQ_API_KEY, GEMINI_API_KEY, or OPENAI_API_KEY configured"
         return {
             "ai_enabled": False,
             "primary_model": "",
@@ -112,6 +119,8 @@ def configure_cloud_llm_env(
         target["GROQ_API_KEY"] = groq_keys[0]
     if gemini_keys and not target.get("GEMINI_API_KEY"):
         target["GEMINI_API_KEY"] = gemini_keys[0]
+    if openai_keys and not target.get("OPENAI_API_KEY"):
+        target["OPENAI_API_KEY"] = openai_keys[0]
 
     custom_primary = str(target.get("CLOUD_PRIMARY_MODEL") or "").strip()
     fallbacks: List[str] = []
@@ -125,18 +134,22 @@ def configure_cloud_llm_env(
             for gm in (DEFAULT_GEMINI_PRIMARY_MODEL, *DEFAULT_GEMINI_FALLBACK_MODELS):
                 if gm != primary and gm not in fallbacks:
                     fallbacks.append(gm)
-            mode_label = "Groq 主力 + Gemini 備援"
-            detail = f"primary={primary}, fallbacks={len(fallbacks)} (groq+gemini)"
+            mode_label = f"Groq 主力 + Gemini 備援 ({target['MAX_WORKERS']}線程)"
+            detail = f"primary={primary}, fallbacks={len(fallbacks)} (groq={len(groq_keys)}, gemini={len(gemini_keys)})"
         else:
-            mode_label = "Groq 雲端主力池"
-            detail = f"primary={primary}, fallbacks={len(fallbacks)} (groq)"
-    else:
+            mode_label = f"Groq 雲端主力池 ({target['MAX_WORKERS']}線程)"
+            detail = f"primary={primary}, fallbacks={len(fallbacks)} (groq={len(groq_keys)})"
+    elif gemini_keys:
         primary = custom_primary or DEFAULT_GEMINI_PRIMARY_MODEL
         for gm in DEFAULT_GEMINI_FALLBACK_MODELS:
             if gm != primary and gm not in fallbacks:
                 fallbacks.append(gm)
-        mode_label = "Gemini 雲端引擎"
-        detail = f"primary={primary}, fallbacks={len(fallbacks)} (gemini)"
+        mode_label = f"Gemini 雲端引擎 ({target['MAX_WORKERS']}線程)"
+        detail = f"primary={primary}, fallbacks={len(fallbacks)} (gemini={len(gemini_keys)})"
+    else:
+        primary = custom_primary or str(target.get("OPENAI_MODEL") or "").strip() or "openai/gpt-4o-mini"
+        mode_label = f"OpenAI 相容雲端引擎 ({target['MAX_WORKERS']}線程)"
+        detail = f"primary={primary} (openai={len(openai_keys)})"
 
     target["LITELLM_MODEL"] = primary
     target["LITELLM_FALLBACK_MODELS"] = ",".join(fallbacks)
@@ -246,10 +259,12 @@ def is_within_taipei_notify_window(now_tpe: Optional[datetime] = None) -> bool:
 def _persist_quant_fallback_records(
     codes: Sequence[str],
     radar_picks_by_code: Dict[str, Dict[str, Any]],
+    radar_series_by_code: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> int:
-    """Populate deterministic quantitative DSA records for codes lacking recent analysis."""
+    """Populate deterministic trend-aware quantitative DSA records for codes lacking recent analysis."""
     from src.storage import AnalysisHistory, get_db
 
+    series_map = radar_series_by_code or {}
     db = get_db()
     cutoff = datetime.now() - timedelta(hours=18)
     existing_recent: set[str] = set()
@@ -267,20 +282,66 @@ def _persist_quant_fallback_records(
             if code in existing_recent:
                 continue
             r_pick = radar_picks_by_code.get(code) or {}
-            radar_score = float(r_pick.get("score") or 58.0)
-            close = r_pick.get("close")
+            r_ser = series_map.get(code) or {}
+
+            screener_score = float(r_pick.get("score") or 56.0)
+            series_comp = r_ser.get("radar_composite_score")
+            if series_comp is not None:
+                base_score = min(screener_score, float(series_comp)) if r_pick else float(series_comp)
+            else:
+                base_score = screener_score
+
+            close = r_ser.get("close") or r_pick.get("close")
             rev_yoy = r_pick.get("rev_yoy_pct")
             f5 = int(r_pick.get("foreign_5d_lots") or 0)
             t5 = int(r_pick.get("trust_5d_lots") or 0)
-            inst_bonus = 6 if (f5 > 0 and t5 > 0) else (3 if (f5 + t5) > 0 else (-4 if (f5 + t5) < 0 else 0))
-            rev_bonus = 5 if (rev_yoy is not None and float(rev_yoy) >= 20.0) else 0
-            q_score = int(round(max(25.0, min(92.0, radar_score * 0.88 + inst_bonus + rev_bonus))))
-            if q_score >= 68:
+            inst_bonus = 5 if (f5 > 0 and t5 > 0) else (2 if (f5 + t5) > 0 else (-4 if (f5 + t5) < 0 else 0))
+            if f5 > 0 and t5 < -500:
+                inst_bonus -= 5  # Institutional divergence (foreign buying vs trust heavy selling)
+            rev_bonus = 4 if (rev_yoy is not None and float(rev_yoy) >= 20.0) else 0
+
+            # Technical trend & drawdown guardrails from Radar STOCK_SERIES
+            trend_penalty = 0.0
+            trend_notes: List[str] = []
+            down_streak = int(r_ser.get("down_streak") or 0)
+            if down_streak >= 3:
+                trend_penalty += 18.0
+                trend_notes.append(f"連跌{down_streak}日轉弱")
+            elif down_streak == 2:
+                trend_penalty += 10.0
+                trend_notes.append("連跌2日")
+
+            mom = r_ser.get("momentum_score")
+            if mom is not None:
+                if float(mom) < 35.0:
+                    trend_penalty += 14.0
+                    trend_notes.append(f"動能偏弱({float(mom):.0f}分)")
+                elif float(mom) < 45.0:
+                    trend_penalty += 7.0
+                elif float(mom) >= 75.0 and down_streak == 0:
+                    trend_penalty -= 4.0
+
+            bias_ma5 = r_ser.get("bias_ma5")
+            if bias_ma5 is not None and float(bias_ma5) < -1.5:
+                trend_penalty += 8.0
+                trend_notes.append(f"跌破MA5({float(bias_ma5):+.1f}%)")
+
+            ret_5d = r_ser.get("ret_5d_pct")
+            if ret_5d is not None and float(ret_5d) <= -3.0:
+                trend_penalty += 8.0
+                trend_notes.append(f"近5日{float(ret_5d):+.1f}%")
+
+            mdd_20d = r_ser.get("mdd_20d")
+            if mdd_20d is not None and float(mdd_20d) <= -10.0:
+                trend_penalty += 6.0
+
+            q_score = int(round(max(20.0, min(90.0, base_score * 0.90 + inst_bonus + rev_bonus - trend_penalty))))
+            if q_score >= 68 and down_streak < 2:
                 advice = "買進"
                 trend = "偏多格局"
             elif q_score >= 52:
                 advice = "觀望"
-                trend = "區間整理"
+                trend = "區間整理" if down_streak < 2 else "短線回檔觀望"
             else:
                 advice = "賣出"
                 trend = "轉弱警戒"
@@ -288,10 +349,12 @@ def _persist_quant_fallback_records(
             ideal_buy = round(float(close) * 0.985, 2) if close else None
             stop_loss = round(float(close) * 0.93, 2) if close else None
             take_profit = round(float(close) * 1.12, 2) if close else None
-            summary = "；".join(list(r_pick.get("reasons") or [])[:2]) or "量化動能與籌碼評分覆核完成"
+            base_reasons = list(r_pick.get("reasons") or [])[:2]
+            all_notes = trend_notes + base_reasons
+            summary = "；".join(all_notes[:3]) or "量化動能與籌碼評分覆核完成"
             raw_obj = {
                 "code": code,
-                "name": r_pick.get("name") or code,
+                "name": r_ser.get("name") or r_pick.get("name") or code,
                 "sentiment_score": q_score,
                 "operation_advice": advice,
                 "trend_prediction": trend,
@@ -313,7 +376,7 @@ def _persist_quant_fallback_records(
                 AnalysisHistory(
                     query_id=f"cloud_quant_{uuid.uuid4().hex[:10]}",
                     code=code,
-                    name=str(r_pick.get("name") or code),
+                    name=str(r_ser.get("name") or r_pick.get("name") or code),
                     report_type="simple",
                     sentiment_score=q_score,
                     operation_advice=advice,
@@ -462,6 +525,37 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         except Exception as local_exc:
             logger.warning("[CloudCockpit] Local Radar fallback unavailable: %s", local_exc)
 
+    # Read synced Radar snapshot payload to pull Radar watchlist groups (自選股1..5) and STOCK_SERIES telemetry.
+    radar_watchlist_groups: List[str] = []
+    radar_watchlist_entries: List[Dict[str, Any]] = []
+    radar_groups_by_code: Dict[str, List[str]] = {}
+    radar_series_by_code: Dict[str, Dict[str, Any]] = {}
+    try:
+        from src.storage import RadarCompareSnapshot, get_db
+
+        db = get_db()
+        with db.session_scope() as session:
+            snap_row = (
+                session.query(RadarCompareSnapshot)
+                .order_by(RadarCompareSnapshot.created_at.desc(), RadarCompareSnapshot.id.desc())
+                .first()
+            )
+            if snap_row is not None and snap_row.payload_json:
+                snap_payload = json.loads(snap_row.payload_json)
+                radar_watchlist_groups = [
+                    str(g).strip() for g in (snap_payload.get("watchlist_groups") or []) if str(g).strip()
+                ]
+                radar_watchlist_entries = list(snap_payload.get("radar_watchlist") or [])
+                radar_series_by_code = dict(snap_payload.get("radar_series_by_code") or {})
+                for entry in radar_watchlist_entries:
+                    sc = _normalize_tw_code_simple(str(entry.get("stock_code") or entry.get("code") or ""))
+                    if sc:
+                        radar_groups_by_code[sc] = [
+                            str(g).strip() for g in (entry.get("groups") or []) if str(g).strip()
+                        ]
+    except Exception as snap_exc:
+        logger.warning("[CloudCockpit] Could not read Radar watchlist groups from snapshot: %s", snap_exc)
+
     # Load synced Radar picks for target selection.
     pre_cmp = build_dual_engine_comparison(watchlist_codes=(), radar_weight=0.5)
     for item in pre_cmp.get("all_items") or []:
@@ -481,15 +575,30 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
             radar_picks_list.append(pick_summary)
             radar_picks_by_code[item["stock_code"]] = pick_summary
 
-    # 2. Build deduplicated target universe = Watchlist + Radar Top N.
-    watchlist_codes = resolve_watchlist_codes()
+    # 2. Build deduplicated target universe = Radar Watchlist Groups (自選股1..5) + STOCK_LIST + Radar Top N.
+    env_watchlist_codes = resolve_watchlist_codes()
+    merged_watchlist: List[str] = []
+    seen_wl: set[str] = set()
+    for entry in radar_watchlist_entries:
+        sc = _normalize_tw_code_simple(str(entry.get("stock_code") or entry.get("code") or ""))
+        if sc and sc not in seen_wl:
+            seen_wl.add(sc)
+            merged_watchlist.append(sc)
+    for sc in env_watchlist_codes:
+        if sc and sc not in seen_wl:
+            seen_wl.add(sc)
+            merged_watchlist.append(sc)
+    watchlist_codes = merged_watchlist
+
     target_codes = select_cloud_analysis_targets(
         watchlist_codes,
         radar_picks_list,
         radar_top_n=args.radar_top_n,
     )
     logger.info(
-        "[CloudCockpit] Universe prepared (watchlist=%d, radar_picks=%d, total_targets=%d)",
+        "[CloudCockpit] Universe prepared (radar_wl=%d, groups=%d, total_watchlist=%d, radar_picks=%d, total_targets=%d)",
+        len(radar_watchlist_entries),
+        len(radar_watchlist_groups),
         len(watchlist_codes),
         len(radar_picks_list),
         len(target_codes),
@@ -520,13 +629,48 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         except Exception as pipe_exc:
             logger.error("[CloudCockpit] AI pipeline encountered error: %s", pipe_exc)
 
-    # Fill any unanalyzed targets with deterministic quant fallback so Top 35 is always complete.
+    # Fill any unanalyzed targets with trend-aware deterministic quant fallback so Top 35 & Watchlist are complete.
     if target_codes:
-        fallback_saved = _persist_quant_fallback_records(target_codes, radar_picks_by_code)
+        fallback_saved = _persist_quant_fallback_records(
+            target_codes,
+            radar_picks_by_code,
+            radar_series_by_code=radar_series_by_code,
+        )
         analyzed_count += fallback_saved
 
     # 4. Aggregate Watchlist Cockpit + Dual-Engine Comparison & write static Pages.
     watchlist_board = build_watchlist_board(watchlist_codes, force_refresh=True)
+    # Enrich watchlist items with Radar watchlist groups (自選股1..5) and STOCK_SERIES telemetry when missing.
+    watchlist_board["watchlist_groups"] = radar_watchlist_groups
+    for item in watchlist_board.get("items") or []:
+        sc = str(item.get("stock_code") or "").upper()
+        item["radar_groups"] = list(radar_groups_by_code.get(sc) or [])
+        r_ser = radar_series_by_code.get(sc) or {}
+        if r_ser:
+            if item.get("price") is None and r_ser.get("close") is not None:
+                item["price"] = r_ser.get("close")
+            if (item.get("change_pct") is None or item.get("change_pct") == 0) and r_ser.get("pct_change") not in (None, 0):
+                item["change_pct"] = r_ser.get("pct_change")
+            if item.get("bias_ma5") is None and r_ser.get("bias_ma5") is not None:
+                item["bias_ma5"] = r_ser.get("bias_ma5")
+            if not item.get("sparkline") and r_ser.get("sparkline"):
+                item["sparkline"] = list(r_ser["sparkline"])
+            if item.get("pe_ratio") is None and r_ser.get("pe_ratio") is not None:
+                item["pe_ratio"] = r_ser.get("pe_ratio")
+            if item.get("dividend_yield") is None and r_ser.get("dividend_yield") is not None:
+                item["dividend_yield"] = r_ser.get("dividend_yield")
+            if r_ser.get("name") and (not item.get("stock_name") or item.get("stock_name") == item.get("base_code")):
+                item["stock_name"] = r_ser["name"]
+    wl_items = list(watchlist_board.get("items") or [])
+    watchlist_board["summary"] = {
+        "analyzed_today": sum(1 for x in wl_items if x.get("sentiment_score") is not None),
+        "buy_count": sum(1 for x in wl_items if x.get("action") == "buy"),
+        "hold_count": sum(1 for x in wl_items if x.get("action") == "hold"),
+        "sell_count": sum(1 for x in wl_items if x.get("action") == "sell"),
+        "rising_count": sum(1 for x in wl_items if (x.get("change_pct") or 0) > 0),
+        "falling_count": sum(1 for x in wl_items if (x.get("change_pct") or 0) < 0),
+    }
+
     comparison = build_dual_engine_comparison(
         watchlist_codes=watchlist_codes,
         radar_weight=0.5,
@@ -596,8 +740,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-workers",
         type=int,
-        default=3,
-        help="Bounded concurrent analysis workers (friendly to Groq/Gemini free tiers).",
+        default=5,
+        help="Bounded concurrent analysis workers (default: 5 threads).",
     )
     parser.add_argument(
         "--freshness-hours",
