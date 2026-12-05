@@ -246,6 +246,10 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertIn("btn-wl-add", html_text)
         self.assertIn("btn-wl-copy", html_text)
         self.assertIn("data-toggle-wl", html_text)
+        self.assertIn("/^[0-9A-Z]{4,6}$/", html_text)
+        self.assertNotIn("/^[0-9A-Z](4, 6)$/", html_text)
+        self.assertIn("data-quick-add-wl", html_text)
+        self.assertIn("btn-wl-clear-filter", html_text)
 
         with tempfile.TemporaryDirectory() as tmp:
             meta = write_cloud_cockpit_pages(

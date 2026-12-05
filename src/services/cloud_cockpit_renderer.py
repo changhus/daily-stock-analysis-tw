@@ -1130,7 +1130,7 @@ def render_cloud_cockpit_html(
     tokens.forEach(function(tok) {{
       var full = normFullTwCode(tok);
       var base = normBaseCode(full);
-      if (!/^[0-9A-Z]{4,6}$/.test(base)) return;
+      if (!/^[0-9A-Z]{{4,6}}$/.test(base)) return;
       localWlRemoved = localWlRemoved.filter(function(x) {{ return x !== base; }});
       var inCloud = INITIAL_CLOUD_WL.some(function(x) {{ return normBaseCode(x.base_code || x.stock_code) === base; }});
       var inAdded = localWlAdded.some(function(x) {{ return normBaseCode(x.base_code || x.stock_code) === base; }});
@@ -1150,6 +1150,10 @@ def render_cloud_cockpit_html(
     }}
     saveLocalWatchlistState();
     rebuildWatchlistAndFlags();
+    if (state.tab === "watchlist") {{
+      state.wlFilter = "all";
+      state.wlSearch = "";
+    }}
     renderAll();
     showToast("✓ 已加入自選：" + addedNow.join(", ") + "，正在同步即時報價…");
     refreshLiveQuotes(true);
@@ -1694,7 +1698,19 @@ def render_cloud_cockpit_html(
     if (state.tab === "watchlist") {{
       var wl = getFilteredWatchlistItems();
       if (!wl.length) {{
-        el.innerHTML = '<div class="empty-state">查無符合條件的自選股。</div>';
+        var qRaw = state.wlSearch.trim();
+        var qBase = normBaseCode(qRaw);
+        var quickBtns = [];
+        if (state.wlFilter !== "all") {{
+          quickBtns.push('<button type="button" class="btn" id="btn-wl-clear-filter">↺ 顯示全部自選</button>');
+        }}
+        if (/^[0-9A-Z]{{4,6}}$/.test(qBase)) {{
+          quickBtns.push('<button type="button" class="btn" data-quick-add-wl="' + escHtml(qRaw) + '">＋ 立即將「' + escHtml(qBase) + '」加入自選</button>');
+        }}
+        var extraHtml = quickBtns.length
+          ? '<div style="margin-top:12px;display:flex;justify-content:center;gap:8px;flex-wrap:wrap;">' + quickBtns.join("") + '</div>'
+          : '';
+        el.innerHTML = '<div class="empty-state"><div>查無符合條件的自選股。</div>' + extraHtml + '</div>';
         return;
       }}
       el.innerHTML = state.wlView === "table"
@@ -1811,6 +1827,8 @@ def render_cloud_cockpit_html(
         state.liveUpdatedAt = hhmmss;
         var pill = document.getElementById("live-status-pill");
         if (pill) pill.textContent = "⚡ 即時報價已同步 " + hhmmss + " (" + Object.keys(quoteByBase).length + "檔)";
+        rebuildWatchlistAndFlags();
+        renderKpis();
         renderContent();
       }} else if (manual) {{
         var pill2 = document.getElementById("live-status-pill");
@@ -1849,6 +1867,17 @@ def render_cloud_cockpit_html(
       var remBtn = ev.target && ev.target.closest ? ev.target.closest("[data-remove-wl]") : null;
       if (remBtn) {{
         removeWatchlistCode(remBtn.getAttribute("data-remove-wl"));
+        return;
+      }}
+      var quickAddBtn = ev.target && ev.target.closest ? ev.target.closest("[data-quick-add-wl]") : null;
+      if (quickAddBtn) {{
+        addWatchlistCodesFromInput(quickAddBtn.getAttribute("data-quick-add-wl"));
+        return;
+      }}
+      var clearFilterBtn = ev.target && ev.target.closest ? ev.target.closest("#btn-wl-clear-filter") : null;
+      if (clearFilterBtn) {{
+        state.wlFilter = "all";
+        renderAll();
       }}
     }});
   }}
