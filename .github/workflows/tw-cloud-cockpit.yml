@@ -64,10 +64,10 @@ jobs:
 
     steps:
       - name: 檢出 tw-edition 程式碼
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 設定 Python 3.11 環境
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
           cache: 'pip'
@@ -91,7 +91,7 @@ jobs:
       - name: 執行離線品質與雲端模組驗證
         run: |
           python scripts/check_english_logs.py src/services/radar_html_bridge.py src/services/radar_compare_service.py src/services/cloud_cockpit_renderer.py scripts/run_cloud_cockpit.py
-          pytest -q tests/test_cloud_cockpit.py
+          python -m unittest tests/test_cloud_cockpit.py -v
 
       - name: 執行台股 DSA 戰情室 × 雙引擎超精選 Top 35
         env:
