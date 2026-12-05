@@ -1,0 +1,266 @@
+# -*- coding: utf-8 -*-
+"""Deterministic offline tests for Taiwan DSA Cloud Cockpit & Radar HTML Bridge."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from scripts.run_cloud_cockpit import (
+    DEFAULT_GEMINI_PRIMARY_MODEL,
+    DEFAULT_GROQ_PRIMARY_MODEL,
+    configure_cloud_llm_env,
+    format_cloud_notification_markdown,
+    is_within_taipei_notify_window,
+    resolve_run_label,
+    resolve_watchlist_codes,
+    select_cloud_analysis_targets,
+)
+from src.services.cloud_cockpit_renderer import (
+    build_cloud_cockpit_bundle,
+    render_cloud_cockpit_html,
+    validate_published_pages,
+    write_cloud_cockpit_pages,
+)
+from src.services.radar_html_bridge import (
+    extract_js_json_var,
+    parse_radar_html_to_bridge_raw,
+)
+
+_TAIPEI_TZ = timezone(timedelta(hours=8))
+
+
+class TestRadarHtmlBridge(unittest.TestCase):
+    def test_extracts_screener_industries_and_meta_from_pages_html(self) -> None:
+        sample_html = """<!DOCTYPE html>
+<html><body><script>
+(function() {
+  var SCREENER_INDUSTRIES = {
+    "all": [
+      {"code": "2330", "name": "台積電", "market": "TW", "industry": "半導體業", "score": 88.5, "close": 1050.0, "rev_yoy_pct": 35.2, "rev_cum_yoy_pct": 28.4, "foreign_5d_lots": 12450, "trust_5d_lots": 2180},
+      {"code": "3661", "name": "世芯-KY", "market": "TW", "industry": "半導體業", "score": 76.0, "close": 2410.0}
+    ],
+    "半導體業": [
+      {"code": "2330", "name": "台積電", "market": "TW", "industry": "半導體業", "score": 88.5}
+    ]
+  };
+  var SCREENER_BRIDGE_META = {
+    "generated_at": "2026-12-05T16:45:00+08:00",
+    "trade_date": "2026-12-05",
+    "universe_scanned": 1820,
+    "passed_liquidity": 612,
+    "red_flag_excluded": 19,
+    "disposal_codes": ["3661.TW"],
+    "notice_codes": ["2382.TW"],
+    "notes": ["cloud test"]
+  };
+  var TRADE_DATE = "2026-12-05";
+})();
+</script></body></html>"""
+
+        self.assertEqual(extract_js_json_var(sample_html, "TRADE_DATE"), "2026-12-05")
+        bridge = parse_radar_html_to_bridge_raw(sample_html, source_name="test_pages")
+        self.assertEqual(bridge["schema_version"], "radar_dsa_bridge.v1")
+        self.assertEqual(bridge["trade_date"], "2026-12-05")
+        self.assertEqual(bridge["universe_scanned"], 1820)
+        self.assertEqual(len(bridge["picks"]), 2)
+        self.assertIn("半導體業", bridge["industry_top_picks"])
+        self.assertEqual(bridge["disposal_codes"], ["3661.TW"])
+        self.assertEqual(bridge["notice_codes"], ["2382.TW"])
+
+    def test_missing_screener_industries_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            parse_radar_html_to_bridge_raw("<html><body>no data</body></html>")
+
+
+class TestCloudRunnerConfig(unittest.TestCase):
+    def test_configure_groq_primary_plus_gemini_fallback_disables_strata(self) -> None:
+        env = {
+            "GROQ_API_KEY": "gsk_test_123",
+            "GEMINI_API_KEY": "AIza_test_456",
+            "LLM_STRATA_ENABLED": "true",
+            "LLM_STRATA_BASE_URL": "http://127.0.0.1:8080/v1",
+        }
+        meta = configure_cloud_llm_env(env, use_ai=True, max_workers=3)
+        self.assertTrue(meta["ai_enabled"])
+        self.assertEqual(meta["primary_model"], DEFAULT_GROQ_PRIMARY_MODEL)
+        self.assertIn(DEFAULT_GEMINI_PRIMARY_MODEL, meta["fallback_models"])
+        self.assertEqual(env["LLM_STRATA_ENABLED"], "false")
+        self.assertNotIn("LLM_STRATA_BASE_URL", env)
+        self.assertEqual(env["LITELLM_MODEL"], DEFAULT_GROQ_PRIMARY_MODEL)
+        self.assertIn("Groq 主力 + Gemini 備援", meta["ai_mode_label"])
+
+    def test_configure_gemini_only_fallback(self) -> None:
+        env = {"GEMINI_API_KEY": "AIza_only"}
+        meta = configure_cloud_llm_env(env, use_ai=True)
+        self.assertTrue(meta["ai_enabled"])
+        self.assertEqual(meta["primary_model"], DEFAULT_GEMINI_PRIMARY_MODEL)
+
+    def test_configure_no_keys_degrades_gracefully_to_quant_only(self) -> None:
+        env: dict[str, str] = {}
+        meta = configure_cloud_llm_env(env, use_ai=True)
+        self.assertFalse(meta["ai_enabled"])
+        self.assertIn("純量化", meta["ai_mode_label"])
+
+    def test_watchlist_and_target_universe_dedupe_and_skip_disposal(self) -> None:
+        wl = resolve_watchlist_codes("2330, 2317.TW; 2330.TW\n0050")
+        self.assertEqual(wl, ["2330.TW", "2317.TW", "0050.TW"])
+
+        radar_picks = [
+            {"stock_code": "2330.TW", "is_disposal": False},
+            {"stock_code": "9999.TW", "is_disposal": True},
+            {"stock_code": "2454.TW", "is_disposal": False},
+            {"stock_code": "2382.TW", "is_disposal": False},
+        ]
+        targets = select_cloud_analysis_targets(wl, radar_picks, radar_top_n=2)
+        self.assertEqual(targets, ["2330.TW", "2317.TW", "0050.TW", "2454.TW"])
+
+    def test_session_label_and_quiet_hours(self) -> None:
+        t_intraday = datetime(2026, 12, 5, 11, 30, tzinfo=_TAIPEI_TZ)
+        t_post = datetime(2026, 12, 5, 16, 45, tzinfo=_TAIPEI_TZ)
+        t_night = datetime(2026, 12, 5, 22, 15, tzinfo=_TAIPEI_TZ)
+        self.assertEqual(resolve_run_label("auto", now_tpe=t_intraday), "盤中即時 11:30")
+        self.assertEqual(resolve_run_label("auto", now_tpe=t_post), "盤後完整 16:45")
+        self.assertTrue(is_within_taipei_notify_window(t_intraday))
+        self.assertTrue(is_within_taipei_notify_window(t_post))
+        self.assertFalse(is_within_taipei_notify_window(t_night))
+
+
+class TestCloudCockpitRenderer(unittest.TestCase):
+    def _sample_data(self):
+        top_item = {
+            "stock_code": "2330.TW",
+            "base_code": "2330",
+            "stock_name": "台積電",
+            "market_badge": "上市",
+            "in_personal_watchlist": True,
+            "price": 1065.0,
+            "change_pct": 2.40,
+            "sparkline": [1010, 1020, 1030, 1045, 1065],
+            "inst_streak_days": 4,
+            "inst_streak_label": "連4",
+            "price_up_streak": 3,
+            "risk_reward_ratio": 2.35,
+            "orange_highlight": True,
+            "orange_score": 5,
+            "consensus_score": 88.2,
+            "consensus_tier": "s_consensus",
+            "consensus_label": "雙引擎高度共識",
+            "is_disposal": False,
+            "is_notice": False,
+            "in_radar": True,
+            "radar_score": 89.0,
+            "radar_industry": "半導體業",
+            "radar_pe": 19.5,
+            "radar_yield": 1.6,
+            "radar_rev_yoy": 36.8,
+            "radar_rev_cum_yoy": 29.4,
+            "radar_foreign_5d": 18250,
+            "radar_trust_5d": 3420,
+            "dsa_covered": True,
+            "dsa_score": 82,
+            "dsa_action": "buy",
+            "dsa_action_label": "買進",
+            "dsa_bias_ma5": 2.1,
+            "dsa_ideal_buy": 1045.0,
+            "dsa_stop_loss": 995.0,
+            "dsa_take_profit": 1185.0,
+            "dsa_one_sentence": "先進製程需求強勁且三大法人連4買，拉回五日線可分批佈局。",
+            "yahoo_url": "https://tw.stock.yahoo.com/quote/2330.TW",
+            "twse_url": "https://mis.twse.com.tw/",
+            "mops_url": "https://mops.twse.com.tw/",
+        }
+        comparison = {
+            "active_snapshot": {"trade_date": "2026-12-05", "pick_count": 100},
+            "available_industries": ["半導體業", "電腦及週邊設備業"],
+            "summary": {
+                "s_consensus_count": 1,
+                "orange_highlight_count": 1,
+                "near_orange_count": 0,
+                "inst_buy_streak_count": 1,
+                "inst_sell_streak_count": 0,
+                "veto_count": 0,
+            },
+            "top35": [top_item],
+            "top100": [top_item],
+            "all_items": [top_item],
+        }
+        watchlist = {
+            "summary": {"analyzed_today": 1, "buy_count": 1, "hold_count": 0, "sell_count": 0, "rising_count": 1, "falling_count": 0},
+            "items": [
+                {
+                    "stock_code": "2330.TW",
+                    "base_code": "2330",
+                    "stock_name": "台積電",
+                    "market_badge": "上市",
+                    "price": 1065.0,
+                    "change_pct": 2.40,
+                    "sparkline": [1010, 1020, 1030, 1045, 1065],
+                    "pe_ratio": 19.5,
+                    "dividend_yield": 1.6,
+                    "foreign_net_lots": 4200,
+                    "trust_net_lots": 680,
+                    "inst_total_lots": 5100,
+                    "bias_ma5": 2.1,
+                    "sentiment_score": 82,
+                    "action": "buy",
+                    "action_label": "買進",
+                    "trend_prediction": "偏多格局",
+                    "confidence_level": "高",
+                    "ideal_buy": 1045.0,
+                    "stop_loss": 995.0,
+                    "take_profit": 1185.0,
+                    "one_sentence": "多頭排列延續，留意</script>安全跳脫測試。",
+                    "mops_count": 1,
+                    "mops_latest_title": "公告11月合併營收創新高",
+                    "model_used": "groq/llama-3.3-70b-versatile",
+                    "yahoo_url": "https://tw.stock.yahoo.com/quote/2330.TW",
+                    "twse_url": "https://mis.twse.com.tw/",
+                    "mops_url": "https://mops.twse.com.tw/",
+                }
+            ],
+        }
+        run_meta = {
+            "trade_date": "2026-12-05",
+            "run_label": "盤後完整 16:45",
+            "ai_mode_label": "Groq 主力 + Gemini 備援",
+            "pages_url": "https://changhus.github.io/daily-stock-analysis-tw/",
+        }
+        return comparison, watchlist, run_meta
+
+    def test_render_html_escapes_script_and_writes_valid_pages(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        html_text = render_cloud_cockpit_html(comparison=comparison, watchlist=watchlist, run_meta=run_meta)
+        # Ensure embedded JSON safely escaped </script>
+        self.assertNotIn("留意</script>安全", html_text)
+        self.assertIn("留意<\\/script>安全", html_text)
+        # Ensure 1366 / 1080P / 4K display switcher and CNYES live quote sync exist
+        self.assertIn('data-pref="1366"', html_text)
+        self.assertIn('data-pref="1080p"', html_text)
+        self.assertIn('data-pref="4k"', html_text)
+        self.assertIn("ws.api.cnyes.com", html_text)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = write_cloud_cockpit_pages(
+                output_dir=tmp,
+                comparison=comparison,
+                watchlist=watchlist,
+                run_meta=run_meta,
+            )
+            self.assertEqual(meta["top35_count"], 1)
+            validate_published_pages(tmp)
+            self.assertTrue((Path(tmp) / ".nojekyll").is_file())
+            self.assertTrue((Path(tmp) / "archive" / "DSA_Cockpit_2026-12-05.html").is_file())
+
+        bundle = build_cloud_cockpit_bundle(comparison=comparison, watchlist=watchlist, run_meta=run_meta)
+        md = format_cloud_notification_markdown(bundle)
+        self.assertIn("台積電", md)
+        self.assertIn("🔥橘框", md)
+        self.assertIn("https://changhus.github.io/daily-stock-analysis-tw/", md)
+
+
+if __name__ == "__main__":
+    unittest.main()

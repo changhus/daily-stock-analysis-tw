@@ -872,7 +872,7 @@ export const WatchlistCockpitPage: React.FC = () => {
   const selectedBuyGap = selectedItem ? computeIdealBuyGapPct(selectedItem) : null;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1720px] flex-col gap-3.5 px-3 py-3.5 sm:px-5 lg:px-6">
+    <div className="mx-auto flex w-full max-w-[var(--cockpit-max-w)] flex-col gap-3.5 px-2.5 py-3 sm:px-4 lg:px-5">
       {/* Top Command & Engine Status Bar */}
       <section className="glass-card rounded-2xl border border-subtle p-4 sm:p-5">
         <div className="flex flex-col gap-3.5 xl:flex-row xl:items-center xl:justify-between">
@@ -1276,7 +1276,7 @@ export const WatchlistCockpitPage: React.FC = () => {
       {error ? <ApiErrorAlert error={error} /> : null}
 
       {/* Main Split Workspace: Full-Width View + Sticky Live Inspector */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="dsa-cockpit-split">
         {/* Left Main View Canvas */}
         <div className="min-w-0">
           {loading && !board ? (
@@ -1298,7 +1298,7 @@ export const WatchlistCockpitPage: React.FC = () => {
             </div>
           ) : viewMode === 'heatmap' ? (
             /* ==================== VIEW 1: ENLARGED HEATMAP WALL WITH MARKET SENTIMENT GAUGES ==================== */
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="dsa-cockpit-cards">
               {filteredItems.map((item) => {
                 const isSelected = selectedItem?.stockCode === item.stockCode;
                 const isAnalyzing = Boolean(item.taskStatus);

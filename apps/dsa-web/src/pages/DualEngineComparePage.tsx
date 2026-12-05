@@ -593,7 +593,7 @@ export const DualEngineComparePage: React.FC = () => {
   const activeSnap = data?.activeSnapshot;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1720px] flex-col gap-4 px-3 py-4 sm:px-5 lg:px-6">
+    <div className="mx-auto flex w-full max-w-[var(--cockpit-max-w)] flex-col gap-4 px-2.5 py-3 sm:px-4 lg:px-5">
       {/* Header Control Bar */}
       <section className="glass-card rounded-2xl border border-subtle p-4 sm:p-5">
         <div className="flex flex-col gap-3.5 xl:flex-row xl:items-center xl:justify-between">
@@ -1042,7 +1042,7 @@ export const DualEngineComparePage: React.FC = () => {
                     目前篩選條件下尚無符合標的，請切換其他篩選或按「全部」檢視完整 Top 100 名單。
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                  <div className="dsa-compare-cards">
                     {filteredTop100.map((item, idx) => {
                       const checked = checkedCodes.has(item.stockCode);
                       const cardFrameClass = item.orangeHighlight

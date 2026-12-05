@@ -25,8 +25,11 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 from statistics import median
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 import uuid
 
 from sqlalchemy import desc
@@ -38,6 +41,10 @@ from data_provider.tw_exchange_batch_fetcher import (
     get_tw_institutional_streaks,
 )
 from src.data.stock_index_loader import get_index_stock_name, resolve_tw_stock_code
+from src.services.radar_html_bridge import (
+    extract_js_json_var as _extract_js_json_var,
+    parse_radar_html_to_bridge_raw,
+)
 from src.services.task_queue import TaskStatus, get_task_queue
 from src.services.watchlist_board_service import (
     _extract_history_fields,
@@ -50,6 +57,12 @@ logger = logging.getLogger(__name__)
 
 _TAIPEI_TZ = timezone(timedelta(hours=8))
 _DEFAULT_RADAR_OUTPUTS_DIR = r"E:\Gdriver\0 gu\tw_stock_radar\outputs"
+_FALLBACK_RADAR_OUTPUTS_DIRS: Tuple[str, ...] = (
+    r"D:\Gdriver\0 gu\tw_stock_radar\outputs",
+    r"E:\Gdriver\0 gu\tw_stock_radar\outputs",
+)
+DEFAULT_RADAR_PAGES_URL = "https://changhus.github.io/tw-stock-radar/"
+_REMOTE_USER_AGENT = "Mozilla/5.0 (compatible; DSA-Cloud-Cockpit/1.0)"
 
 
 def _ensure_snapshot_table() -> None:
@@ -438,10 +451,87 @@ def save_radar_snapshot(payload: Dict[str, Any], *, source_label: Optional[str] 
     }
 
 
+def extract_radar_bridge_from_html(
+    html_text: str,
+    *,
+    source_name: str = "tw_stock_radar_pages",
+) -> Dict[str, Any]:
+    """Reconstruct a normalized radar_dsa_bridge.v1 payload from tw_stock_radar HTML report."""
+    bridge_raw = parse_radar_html_to_bridge_raw(html_text, source_name=source_name)
+    return normalize_radar_import_json(bridge_raw, source_name=source_name)
+
+
+def fetch_remote_radar_bridge(
+    url: str = DEFAULT_RADAR_PAGES_URL,
+    *,
+    timeout: float = 20.0,
+) -> Dict[str, Any]:
+    """Fetch and normalize Radar Top 100 bridge data from a GitHub Pages HTML or JSON URL."""
+    target = str(url or DEFAULT_RADAR_PAGES_URL).strip()
+    if not target:
+        target = DEFAULT_RADAR_PAGES_URL
+
+    parsed = urlparse(target)
+    if parsed.scheme in {"http", "https"}:
+        req = Request(
+            target,
+            headers={
+                "User-Agent": _REMOTE_USER_AGENT,
+                "Accept": "application/json, text/html;q=0.9, */*;q=0.8",
+            },
+        )
+        with urlopen(req, timeout=max(5.0, float(timeout))) as resp:
+            content_type = str(resp.headers.get("Content-Type") or "").lower()
+            raw_bytes = resp.read()
+        text = raw_bytes.decode("utf-8", errors="replace")
+        source_label = f"remote:{parsed.netloc}{parsed.path.rstrip('/') or '/'}"
+    else:
+        local_path = Path(parsed.path if parsed.scheme == "file" else target)
+        if not local_path.is_file():
+            raise FileNotFoundError(f"Radar bridge source not found: {target}")
+        content_type = "application/json" if local_path.suffix.lower() == ".json" else "text/html"
+        text = local_path.read_text(encoding="utf-8", errors="replace")
+        source_label = f"file:{local_path.name}"
+
+    stripped = text.lstrip("\ufeff \t\r\n")
+    if "json" in content_type or stripped.startswith("{"):
+        data = json.loads(stripped)
+        return normalize_radar_import_json(data, source_name=source_label)
+
+    if stripped.lower().startswith(("<!doctype", "<html")) or "SCREENER_INDUSTRIES" in text:
+        return extract_radar_bridge_from_html(text, source_name=source_label)
+
+    if target.lower().endswith(".csv"):
+        return normalize_radar_import_csv(text, source_name=source_label)
+
+    raise ValueError(f"Unsupported Radar payload format from {target}")
+
+
+def sync_remote_radar_snapshot(
+    url: Optional[str] = None,
+    *,
+    timeout: float = 20.0,
+) -> Dict[str, Any]:
+    """Download Radar Top 100 from GitHub Pages (HTML or JSON) and save into SQLite."""
+    target_url = str(url or os.getenv("RADAR_PAGES_URL") or DEFAULT_RADAR_PAGES_URL).strip()
+    payload = fetch_remote_radar_bridge(target_url, timeout=timeout)
+    meta = save_radar_snapshot(payload, source_label=payload.get("source") or "tw_stock_radar_pages")
+    meta["source_url"] = target_url
+    return meta
+
+
 def find_latest_local_radar_file(outputs_dir: Optional[str] = None) -> Optional[Path]:
     """Locate the newest tw_stock_radar bridge export or audit JSON on local disk."""
-    base = Path(outputs_dir or os.getenv("RADAR_EXPORT_DIR") or _DEFAULT_RADAR_OUTPUTS_DIR)
-    if not base.exists():
+    candidate_dirs: List[Path] = []
+    if outputs_dir:
+        candidate_dirs.append(Path(outputs_dir))
+    elif os.getenv("RADAR_EXPORT_DIR"):
+        candidate_dirs.append(Path(os.getenv("RADAR_EXPORT_DIR") or _DEFAULT_RADAR_OUTPUTS_DIR))
+    else:
+        candidate_dirs.extend(Path(p) for p in _FALLBACK_RADAR_OUTPUTS_DIRS)
+
+    base = next((p for p in candidate_dirs if p.exists()), None)
+    if base is None:
         return None
 
     candidates: List[Path] = []

@@ -2948,3 +2948,83 @@ textarea {
   font-variant-numeric: tabular-nums slashed-zero;
   font-feature-settings: "tnum" 1, "zero" 1;
 }
+
+/* =========================================
+   AUTO-ADAPTIVE DISPLAY MODES (1366 / 1080P / 4K)
+   ========================================= */
+:root,
+html[data-display-mode="1080p"] {
+  --shell-max-w: 1760px;
+  --cockpit-max-w: 1760px;
+  --shell-sidebar-w: 136px;
+  --cockpit-aside-w: 380px;
+  font-size: 16px;
+}
+
+html[data-display-mode="1366"] {
+  --shell-max-w: 1344px;
+  --cockpit-max-w: 1344px;
+  --shell-sidebar-w: 118px;
+  --cockpit-aside-w: 320px;
+  font-size: 14.5px;
+}
+
+html[data-display-mode="4k"] {
+  --shell-max-w: 2520px;
+  --cockpit-max-w: 2520px;
+  --shell-sidebar-w: 156px;
+  --cockpit-aside-w: 440px;
+  font-size: 17.5px;
+}
+
+.dsa-cockpit-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+@media (min-width: 1200px) {
+  .dsa-cockpit-split {
+    grid-template-columns: minmax(0, 1fr) var(--cockpit-aside-w);
+  }
+}
+
+.dsa-cockpit-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+}
+
+@media (min-width: 640px) {
+  .dsa-cockpit-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1120px) {
+  html[data-display-mode="1080p"] .dsa-cockpit-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  html[data-display-mode="1366"] .dsa-cockpit-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  html[data-display-mode="4k"] .dsa-cockpit-cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.dsa-compare-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+@media (min-width: 1180px) {
+  .dsa-compare-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  html[data-display-mode="4k"] .dsa-compare-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+

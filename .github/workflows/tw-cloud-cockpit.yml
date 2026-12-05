@@ -1,0 +1,153 @@
+name: 台股 DSA 戰情室 × 雙引擎 Top 35 雲端排程
+
+on:
+  schedule:
+    # 台北時間 週一至週五 11:30 盤中即時版 (UTC 03:30)
+    - cron: '30 3 * * 1-5'
+    # 台北時間 週一至週五 16:45 盤後完整版 (UTC 08:45)
+    - cron: '45 8 * * 1-5'
+
+  workflow_dispatch:
+    inputs:
+      use_ai:
+        description: '啟用雲端 AI 分析（Groq 主力 + Gemini 備援；關閉則跑純量化極速版）'
+        required: false
+        default: true
+        type: boolean
+      radar_top_n:
+        description: '納入 DSA 深度比對的 Radar 前 N 檔（預設 45）'
+        required: false
+        default: '45'
+        type: string
+      send_notify:
+        description: '推播摘要至 Discord / Telegram（台北 08:00-21:00 內）'
+        required: false
+        default: true
+        type: boolean
+      force_reanalyze:
+        description: '強制重新分析（忽略 2 小時內 SQLite 快取）'
+        required: false
+        default: false
+        type: boolean
+      run_label:
+        description: '報表場次標籤'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - 盤中即時 11:30
+          - 盤後完整 16:45
+          - 手動掃描
+      radar_pages_url:
+        description: '覆蓋 Radar Pages 來源網址（留空使用 RADAR_PAGES_URL 變數或預設值）'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: tw-cloud-cockpit-pages
+  cancel-in-progress: false
+
+jobs:
+  build_and_publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: 檢出 tw-edition 程式碼
+        uses: actions/checkout@v4
+
+      - name: 設定 Python 3.11 環境
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: 安裝相依套件
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 還原 SQLite 歷史資料庫快取（保留分析紀錄與 T+N 追蹤）
+        uses: actions/cache@v4
+        with:
+          path: data/
+          key: dsa-tw-sqlite-${{ github.run_id }}
+          restore-keys: |
+            dsa-tw-sqlite-
+
+      - name: 建立輸出目錄
+        run: mkdir -p data logs outputs/pages
+
+      - name: 執行離線品質與雲端模組驗證
+        run: |
+          python scripts/check_english_logs.py src/services/radar_html_bridge.py src/services/radar_compare_service.py src/services/cloud_cockpit_renderer.py scripts/run_cloud_cockpit.py
+          pytest -q tests/test_cloud_cockpit.py
+
+      - name: 執行台股 DSA 戰情室 × 雙引擎超精選 Top 35
+        env:
+          # === 雲端 AI 引擎（Groq 主力 + Gemini 備援；不連線本地 Strata）===
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          CLOUD_PRIMARY_MODEL: ${{ vars.CLOUD_PRIMARY_MODEL }}
+          # === 自選股清單與 Radar Pages 來源 ===
+          STOCK_LIST: ${{ vars.STOCK_LIST || secrets.STOCK_LIST }}
+          RADAR_PAGES_URL: ${{ inputs.radar_pages_url || vars.RADAR_PAGES_URL || 'https://changhus.github.io/tw-stock-radar/' }}
+          DSA_PAGES_URL: ${{ vars.DSA_PAGES_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+          # === 推播通道（選填）===
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          # === 固定台股繁體中文與雲端安全參數 ===
+          REPORT_LANGUAGE: 'zh'
+          LLM_STRATA_ENABLED: 'false'
+          TZ: 'Asia/Taipei'
+        run: |
+          ARGS=(
+            "--output-dir" "outputs/pages"
+            "--radar-top-n" "${{ inputs.radar_top_n || '45' }}"
+            "--run-label" "${{ inputs.run_label || 'auto' }}"
+            "--max-workers" "3"
+          )
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.use_ai }}" = "false" ]; then
+            ARGS+=("--no-ai")
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_reanalyze }}" = "true" ]; then
+            ARGS+=("--force-reanalyze")
+          fi
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] || [ "${{ inputs.send_notify }}" = "true" ]; then
+            ARGS+=("--notify")
+          fi
+          python scripts/run_cloud_cockpit.py "${ARGS[@]}"
+
+      - name: 上傳備份報表 Artifact（保留 14 天）
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsa-cloud-cockpit-${{ github.run_number }}
+          path: outputs/pages/
+          retention-days: 14
+
+      - name: 設定 GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: 打包 GitHub Pages 產物
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: outputs/pages
+
+      - name: 發佈至 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
