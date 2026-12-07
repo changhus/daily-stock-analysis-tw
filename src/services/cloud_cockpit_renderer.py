@@ -525,6 +525,127 @@ def render_cloud_cockpit_html(
   .b-accent {{ background: var(--accent-soft); color: var(--accent); border-color: rgba(56, 189, 248, 0.35); }}
   .b-amber {{ background: rgba(245, 158, 11, 0.16); color: #fbbf24; border-color: rgba(245, 158, 11, 0.4); }}
   .b-purple {{ background: rgba(167, 139, 250, 0.16); color: #c4b5fd; border-color: rgba(167, 139, 250, 0.38); }}
+  .b-pass {{ background: rgba(16, 185, 129, 0.18); color: #34d399; border-color: rgba(16, 185, 129, 0.45); }}
+  .b-block {{ background: rgba(244, 63, 94, 0.16); color: #fda4af; border-color: rgba(244, 63, 94, 0.45); }}
+  .stock-card.pass-card {{ border-color: rgba(56, 189, 248, 0.48); }}
+  .stock-card.block-card {{ opacity: 0.90; border-color: rgba(148, 163, 184, 0.25); }}
+
+  /* Time Machine 10,000-Replay Block */
+  .tm-box {{
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }}
+  .tm-head {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.72rem;
+    font-weight: 700;
+  }}
+  .tm-prob-bar {{
+    display: flex;
+    height: 7px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: rgba(148, 163, 184, 0.2);
+  }}
+  .tm-seg-target {{ background: var(--tw-up); }}
+  .tm-seg-neither {{ background: #64748b; }}
+  .tm-seg-stop {{ background: var(--tw-down); }}
+  .tm-grid {{
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    align-items: center;
+  }}
+  .tm-stats {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: 0.72rem;
+    color: var(--text-2);
+  }}
+  .tm-fan {{
+    flex-shrink: 0;
+    background: rgba(15, 23, 42, 0.35);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+  }}
+  html[data-theme="light"] .tm-fan {{ background: #ffffff; }}
+  .tm-verdict {{
+    font-size: 0.72rem;
+    color: var(--muted);
+    line-height: 1.38;
+  }}
+  .risk-alert {{
+    background: rgba(244, 63, 94, 0.10);
+    border: 1px solid rgba(244, 63, 94, 0.32);
+    color: var(--text-2);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 0.72rem;
+    line-height: 1.4;
+  }}
+  .risk-alert.warn {{
+    background: rgba(245, 158, 11, 0.10);
+    border-color: rgba(245, 158, 11, 0.35);
+  }}
+  .aux-box {{
+    background: rgba(148, 163, 184, 0.06);
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    padding: 6px 8px;
+    font-size: 0.72rem;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }}
+  .aux-head {{
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-weight: 700;
+    color: var(--text-2);
+  }}
+  .budget-bar {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 0 4px;
+    border-top: 1px dashed var(--border);
+    font-size: 0.76rem;
+    color: var(--text-2);
+  }}
+  .budget-inp {{
+    width: 112px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 4px 8px;
+    font-size: 0.78rem;
+    font-weight: 700;
+  }}
+  .sniper-row-4 {{
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    background: var(--surface-2);
+    border-radius: 9px;
+    padding: 6px 8px;
+    font-size: 0.72rem;
+  }}
 
   /* Score bar block */
   .scores-box {{
@@ -742,12 +863,12 @@ def render_cloud_cockpit_html(
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <div class="brand-badge">TW</div>
+        <div class="brand-badge">DT</div>
         <div>
-          <h1 class="brand-title">台股 DSA 雲端戰情室 × 雙引擎超精選 Top 35</h1>
+          <h1 class="brand-title">台股 DayTrader 主引擎戰情室 × 時光機 10,000 次回測</h1>
           <div class="brand-sub">
             <span class="pill-meta">📅 {title_date} · {run_label}</span>
-            <span class="pill-meta">🤖 {ai_mode}</span>
+            <span class="pill-meta">🎯 {ai_mode}</span>
             <span class="pill-meta" id="live-status-pill">🕒 報表產出 {generated_at}</span>
             <a class="pill-meta" href="{radar_url}" target="_blank" rel="noopener noreferrer">📡 前往 Radar 全市場雷達 ↗</a>
           </div>
@@ -774,13 +895,13 @@ def render_cloud_cockpit_html(
     <div class="tabs-bar">
       <div class="tab-list" role="tablist">
         <button type="button" class="tab-btn active" data-tab="dual" role="tab">
-          🏆 雙引擎超精選 <span class="tab-badge mono" id="tab-cnt-dual">0</span>
+          🎯 DayTrader 主引擎精選 <span class="tab-badge mono" id="tab-cnt-dual">0</span>
         </button>
         <button type="button" class="tab-btn" data-tab="watchlist" role="tab">
-          📊 台股自選戰情室 <span class="tab-badge mono" id="tab-cnt-wl">0</span>
+          📊 自選群組計畫 (自選1~5) <span class="tab-badge mono" id="tab-cnt-wl">0</span>
         </button>
         <button type="button" class="tab-btn" data-tab="divergence" role="tab">
-          🧭 分歧與排雷雷達 <span class="tab-badge mono" id="tab-cnt-div">0</span>
+          ⏳ 時光機回測 &amp; 風控排雷 <span class="tab-badge mono" id="tab-cnt-div">0</span>
         </button>
       </div>
       <div class="pill-meta" id="viewport-indicator">螢幕偵測中…</div>
@@ -791,8 +912,8 @@ def render_cloud_cockpit_html(
     <section id="content-area"></section>
 
     <footer class="footer">
-      <div>台股紅漲綠跌視覺標準 · 橘框條件：連3漲 + 體質≥70非處置 + 風報比&gt;1 + 月營收YoY≥30% + 累計營收YoY≥20%</div>
-      <div>資料來源：TWSE / TPEx / MOPS / tw_stock_radar / DSA 雲端引擎（僅供研究參考，不構成投資建議）</div>
+      <div>主引擎：Day-Trader-Skill 台股版（型態掃描 · 進出場計畫 · 10,000 次時光機蒙地卡羅回測 · 紀律風控閘門）｜輔助：DSA Groq AI &amp; tw_stock_radar 體質籌碼</div>
+      <div>台股紅漲綠跌視覺標準 · 停損與回測僅供歷史統計與風控試算參考，不構成投資建議</div>
     </footer>
   </main>
   <div id="cloud-toast" class="toast-msg" role="status" aria-live="polite"></div>
@@ -804,23 +925,36 @@ def render_cloud_cockpit_html(
   var LS_THEME_KEY = "dsa_cloud_theme_v1";
   var LS_WL_ADDED_KEY = "dsa_cloud_wl_added_v1";
   var LS_WL_REMOVED_KEY = "dsa_cloud_wl_removed_v1";
+  var LS_BUDGET_KEY = "dsa_cloud_dt_budget_v1";
+  var LS_MAXLOSS_KEY = "dsa_cloud_dt_maxloss_v1";
   var LIVE_QUOTE_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/";
   var INITIAL_CLOUD_WL = Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items.slice() : [];
   var localWlAdded = [];
   var localWlRemoved = [];
+
+  var savedBudget = 500000;
+  var savedMaxLoss = 5000;
+  try {{
+    var sb = Number(localStorage.getItem(LS_BUDGET_KEY));
+    if (Number.isFinite(sb) && sb >= 10000) savedBudget = sb;
+    var sm = Number(localStorage.getItem(LS_MAXLOSS_KEY));
+    if (Number.isFinite(sm) && sm >= 500) savedMaxLoss = sm;
+  }} catch (e) {{}}
 
   var state = {{
     tab: "dual",
     dualScope: "top35",
     dualFilter: "all",
     dualIndustry: "all",
-    dualSort: "consensus",
+    dualSort: "daytrader",
     dualSearch: "",
     dualView: "cards",
     wlGroup: "all",
     wlFilter: "all",
     wlSearch: "",
     wlView: "cards",
+    budgetTwd: savedBudget,
+    maxLossTwd: savedMaxLoss,
     liveBusy: false,
     liveCount: 0,
     liveUpdatedAt: ""
@@ -1220,7 +1354,12 @@ def render_cloud_cockpit_html(
     if (state.dualIndustry !== "all") {{
       list = list.filter(function(it) {{ return (it.radar_industry || "") === state.dualIndustry; }});
     }}
-    if (state.dualFilter === "orange") list = list.filter(function(it) {{ return !!it.orange_highlight; }});
+    if (state.dualFilter === "pass") list = list.filter(function(it) {{ return it.dt_risk_verdict === "PASS"; }});
+    else if (state.dualFilter === "triggered") list = list.filter(function(it) {{ return it.dt_entry_status === "triggered"; }});
+    else if (state.dualFilter === "has_setup") list = list.filter(function(it) {{ return Array.isArray(it.dt_setups) && it.dt_setups.length > 0; }});
+    else if (state.dualFilter === "pos_ev") list = list.filter(function(it) {{ return it.dt_tm && num(it.dt_tm.avg_R) !== null && num(it.dt_tm.avg_R) > 0; }});
+    else if (state.dualFilter === "block") list = list.filter(function(it) {{ return it.dt_risk_verdict === "BLOCK"; }});
+    else if (state.dualFilter === "orange") list = list.filter(function(it) {{ return !!it.orange_highlight; }});
     else if (state.dualFilter === "near_orange") list = list.filter(function(it) {{ return Number(it.orange_score || 0) >= 4; }});
     else if (state.dualFilter === "s_consensus") list = list.filter(function(it) {{ return it.consensus_tier === "s_consensus"; }});
     else if (state.dualFilter === "inst_buy") list = list.filter(function(it) {{ return Number(it.inst_streak_days || 0) >= 2; }});
@@ -1228,16 +1367,19 @@ def render_cloud_cockpit_html(
     else if (state.dualFilter === "rr1") list = list.filter(function(it) {{ return num(it.risk_reward_ratio) !== null && num(it.risk_reward_ratio) > 1.0; }});
     else if (state.dualFilter === "watchlist") list = list.filter(function(it) {{ return !!it.in_personal_watchlist; }});
 
+    var vRank = {{ PASS: 3, WARN: 2, BLOCK: 1 }};
     list.sort(function(a, b) {{
+      if (state.dualSort === "tm_ev") return (num(b.dt_tm && b.dt_tm.avg_R) || -99) - (num(a.dt_tm && a.dt_tm.avg_R) || -99);
+      if (state.dualSort === "tm_win") return (num(b.dt_tm && b.dt_tm.p_target) || -1) - (num(a.dt_tm && a.dt_tm.p_target) || -1);
       if (state.dualSort === "radar") return (num(b.radar_score) || -1) - (num(a.radar_score) || -1);
-      if (state.dualSort === "dsa") return (num(b.dsa_score) || -1) - (num(a.dsa_score) || -1);
+      if (state.dualSort === "dsa") return (num(b.dsa_aux_score != null ? b.dsa_aux_score : b.dsa_score) || -1) - (num(a.dsa_aux_score != null ? a.dsa_aux_score : a.dsa_score) || -1);
       if (state.dualSort === "chg") return (num(b.change_pct) || -999) - (num(a.change_pct) || -999);
       if (state.dualSort === "rev") return (num(b.radar_rev_yoy) || -999) - (num(a.radar_rev_yoy) || -999);
       if (state.dualSort === "rr") return (num(b.risk_reward_ratio) || -999) - (num(a.risk_reward_ratio) || -999);
       if (state.dualSort === "inst") return ((num(b.radar_foreign_5d) || 0) + (num(b.radar_trust_5d) || 0)) - ((num(a.radar_foreign_5d) || 0) + (num(a.radar_trust_5d) || 0));
-      var oa = a.orange_highlight ? 1 : 0, ob = b.orange_highlight ? 1 : 0;
-      if (ob !== oa) return ob - oa;
-      return (num(b.consensus_score) || -1) - (num(a.consensus_score) || -1);
+      var va = vRank[a.dt_risk_verdict] || 0, vb = vRank[b.dt_risk_verdict] || 0;
+      if (vb !== va) return vb - va;
+      return (num(b.dt_final_score != null ? b.dt_final_score : b.consensus_score) || -1) - (num(a.dt_final_score != null ? a.dt_final_score : a.consensus_score) || -1);
     }});
     return list;
   }}
@@ -1261,7 +1403,12 @@ def render_cloud_cockpit_html(
           String(it.stock_name || "").toLowerCase().indexOf(q) >= 0;
       }});
     }}
-    if (state.wlFilter === "buy") list = list.filter(function(it) {{ return it.action === "buy"; }});
+    if (state.wlFilter === "pass") list = list.filter(function(it) {{ return it.dt_risk_verdict === "PASS"; }});
+    else if (state.wlFilter === "triggered") list = list.filter(function(it) {{ return it.dt_entry_status === "triggered"; }});
+    else if (state.wlFilter === "warn") list = list.filter(function(it) {{ return it.dt_risk_verdict === "WARN"; }});
+    else if (state.wlFilter === "block") list = list.filter(function(it) {{ return it.dt_risk_verdict === "BLOCK"; }});
+    else if (state.wlFilter === "pos_ev") list = list.filter(function(it) {{ return it.dt_tm && num(it.dt_tm.avg_R) !== null && num(it.dt_tm.avg_R) > 0; }});
+    else if (state.wlFilter === "buy") list = list.filter(function(it) {{ return it.action === "buy"; }});
     else if (state.wlFilter === "hold") list = list.filter(function(it) {{ return it.action === "hold"; }});
     else if (state.wlFilter === "sell") list = list.filter(function(it) {{ return it.action === "sell"; }});
     else if (state.wlFilter === "up") list = list.filter(function(it) {{ return (num(it.change_pct) || 0) > 0; }});
@@ -1274,32 +1421,30 @@ def render_cloud_cockpit_html(
   function renderKpis() {{
     var el = document.getElementById("kpi-strip");
     var cs = DATA.comparison_summary || {{}};
-    var ws = DATA.watchlist_summary || {{}};
     if (state.tab === "watchlist") {{
       var grpList = getWatchlistByActiveGroup();
       var grpLabel = (state.wlGroup && state.wlGroup !== "all") ? ("（" + state.wlGroup + "）") : "";
-      var gAnalyzed = grpList.filter(function(x) {{ return x.sentiment_score != null; }}).length;
-      var gBuy = grpList.filter(function(x) {{ return x.action === "buy"; }}).length;
-      var gHold = grpList.filter(function(x) {{ return x.action === "hold"; }}).length;
-      var gSell = grpList.filter(function(x) {{ return x.action === "sell"; }}).length;
-      var gUp = grpList.filter(function(x) {{ return (num(x.change_pct) || 0) > 0; }}).length;
-      var gDown = grpList.filter(function(x) {{ return (num(x.change_pct) || 0) < 0; }}).length;
+      var gPass = grpList.filter(function(x) {{ return x.dt_risk_verdict === "PASS"; }}).length;
+      var gTrig = grpList.filter(function(x) {{ return x.dt_entry_status === "triggered"; }}).length;
+      var gWarn = grpList.filter(function(x) {{ return x.dt_risk_verdict === "WARN"; }}).length;
+      var gBlock = grpList.filter(function(x) {{ return x.dt_risk_verdict === "BLOCK"; }}).length;
+      var gPosEv = grpList.filter(function(x) {{ return x.dt_tm && num(x.dt_tm.avg_R) !== null && num(x.dt_tm.avg_R) > 0; }}).length;
       el.innerHTML =
-        kpiCard("自選持股總數" + grpLabel, grpList.length, "已分析 " + gAnalyzed + " 檔") +
-        kpiCard("建議買進", gBuy, "Top Buy 優先排序", "tw-up") +
-        kpiCard("續抱觀望", gHold, "紀律追蹤中") +
-        kpiCard("減碼警戒", gSell, "注意停損風險", "tw-down") +
-        kpiCard("紅盤上漲", gUp, "台股紅漲", "tw-up") +
-        kpiCard("綠盤下跌", gDown, "台股綠跌", "tw-down");
+        kpiCard("自選追蹤總數" + grpLabel, grpList.length, "已連動 Radar 群組") +
+        kpiCard("✅ PASS 風控通過", gPass, "符合進場與風險紀律", "tw-up") +
+        kpiCard("⚡ 已觸發型態", gTrig, "突破/旗形/ORB/站月線", "", true) +
+        kpiCard("⏳ 時光機正期望", gPosEv, "10,000次模擬 均R > 0", "tw-up") +
+        kpiCard("⚠️ WARN 觀察", gWarn, "需等待訊號確認") +
+        kpiCard("⛔ BLOCK 攔截", gBlock, "轉弱/連跌/處置迴避", "tw-down");
       return;
     }}
     el.innerHTML =
-      kpiCard("雙引擎超精選 Top 35", (DATA.top35 || []).length, "Top 100 覆蓋 " + (DATA.top100 || []).length + " 檔") +
-      kpiCard("S 級高度共識", cs.s_consensus_count || 0, "Radar≥65 且 DSA 偏多", "tw-up") +
-      kpiCard("🔥 5/5 橘框爆發", cs.orange_highlight_count || 0, "準橘框(4/5) " + (cs.near_orange_count || 0) + " 檔", "", true) +
-      kpiCard("法人連買 (連2+)", cs.inst_buy_streak_count || 0, "三大法人連續買超", "tw-up") +
-      kpiCard("法人連賣 (跑2+)", cs.inst_sell_streak_count || 0, "三大法人連續賣超", "tw-down") +
-      kpiCard("官方處置排雷", cs.veto_count || 0, "處置股自動降權警示");
+      kpiCard("DayTrader 精選名單", (DATA.top35 || []).length, "全池已回測 " + (cs.dt_covered_count || (DATA.all_items || []).length) + " 檔") +
+      kpiCard("✅ PASS 風控通過", cs.dt_pass_count || 0, "符合風報比與趨勢紀律", "tw-up") +
+      kpiCard("⚡ 已觸發進場", cs.dt_triggered_count || 0, "盤中 ORB 觸發 " + (cs.dt_orb_count || 0) + " 檔", "", true) +
+      kpiCard("⏳ 時光機正期望", cs.dt_positive_ev_count || 0, "10,000次模擬 均R > 0", "tw-up") +
+      kpiCard("⚠️ WARN 觀察等待", cs.dt_warn_count || 0, "🔥 橘框輔助 " + (cs.orange_highlight_count || 0) + " 檔") +
+      kpiCard("⛔ BLOCK 風控攔截", cs.dt_block_count || 0, "破線轉弱/處置自動擋下", "tw-down");
   }}
 
   function kpiCard(label, val, sub, valCls, isOrange) {{
@@ -1331,32 +1476,34 @@ def render_cloud_cockpit_html(
             '<button type="button" class="seg-btn' + (state.dualScope === "all" ? ' active' : '') + '" data-scope="all">全部名單</button>' +
           '</div>' +
           chipBtn("dualFilter", "all", "全部") +
-          chipBtn("dualFilter", "orange", "🔥 橘框爆發", "orange-chip") +
-          chipBtn("dualFilter", "near_orange", "⚡ 準橘框 4/5") +
-          chipBtn("dualFilter", "s_consensus", "S 級共識") +
-          chipBtn("dualFilter", "inst_buy", "法人連買") +
-          chipBtn("dualFilter", "inst_sell", "法人連賣") +
-          chipBtn("dualFilter", "rr1", "風報比 > 1") +
+          chipBtn("dualFilter", "pass", "✅ PASS 通過") +
+          chipBtn("dualFilter", "triggered", "⚡ 已觸發進場", "orange-chip") +
+          chipBtn("dualFilter", "has_setup", "📈 有技術型態") +
+          chipBtn("dualFilter", "pos_ev", "⏳ 時光機正期望") +
+          chipBtn("dualFilter", "orange", "🔥 橘框輔助") +
           chipBtn("dualFilter", "watchlist", "⭐ 自選重疊") +
+          chipBtn("dualFilter", "block", "⛔ 風控攔截") +
         '</div>' +
         '<div class="toolbar-right">' +
           '<select class="select" id="sel-dual-ind">' + indOpts + '</select>' +
           '<select class="select" id="sel-dual-sort">' +
-            opt("consensus", "排序：雙引擎共識分", state.dualSort) +
-            opt("radar", "排序：Radar 雷達分", state.dualSort) +
-            opt("dsa", "排序：DSA 情緒分", state.dualSort) +
-            opt("chg", "排序：今日漲跌幅", state.dualSort) +
-            opt("rev", "排序：月營收 YoY", state.dualSort) +
+            opt("daytrader", "排序：DayTrader 主評分", state.dualSort) +
+            opt("tm_ev", "排序：時光機期望值 (均R)", state.dualSort) +
+            opt("tm_win", "排序：先達標機率 %", state.dualSort) +
             opt("rr", "排序：風報比 R/R", state.dualSort) +
-            opt("inst", "排序：5日外投買超", state.dualSort) +
+            opt("dsa", "排序：DSA AI 輔助分", state.dualSort) +
+            opt("radar", "排序：Radar 體質輔助", state.dualSort) +
+            opt("chg", "排序：今日漲跌幅", state.dualSort) +
           '</select>' +
           '<input type="search" class="input" id="inp-dual-search" placeholder="搜尋代號 / 股名 / 產業…" value="' + escHtml(state.dualSearch) + '" />' +
           '<div class="segmented">' +
             '<button type="button" class="seg-btn' + (state.dualView === "cards" ? ' active' : '') + '" data-dview="cards">卡片</button>' +
             '<button type="button" class="seg-btn' + (state.dualView === "table" ? ' active' : '') + '" data-dview="table">表格</button>' +
           '</div>' +
-        '</div>';
+        '</div>' +
+        renderBudgetBarHtml();
       bindDualToolbar();
+      bindBudgetBar();
       return;
     }}
     var hasLocalDiff = localWlAdded.length > 0 || localWlRemoved.length > 0;
@@ -1375,11 +1522,11 @@ def render_cloud_cockpit_html(
       groupRowHtml +
       '<div class="chip-group">' +
         chipBtn("wlFilter", "all", "全部自選") +
-        chipBtn("wlFilter", "buy", "🔴 建議買進") +
-        chipBtn("wlFilter", "hold", "🟡 觀望續抱") +
-        chipBtn("wlFilter", "sell", "🟢 減碼警戒") +
-        chipBtn("wlFilter", "up", "紅盤上漲") +
-        chipBtn("wlFilter", "down", "綠盤下跌") +
+        chipBtn("wlFilter", "pass", "✅ PASS 通過") +
+        chipBtn("wlFilter", "triggered", "⚡ 已觸發") +
+        chipBtn("wlFilter", "pos_ev", "⏳ 時光機正期望") +
+        chipBtn("wlFilter", "warn", "⚠️ WARN 觀察") +
+        chipBtn("wlFilter", "block", "⛔ BLOCK 攔截") +
         chipBtn("wlFilter", "mops", "📢 有重訊") +
       '</div>' +
       '<div class="toolbar-right">' +
@@ -1389,6 +1536,7 @@ def render_cloud_cockpit_html(
           '<button type="button" class="seg-btn' + (state.wlView === "table" ? ' active' : '') + '" data-wview="table">表格</button>' +
         '</div>' +
       '</div>' +
+      renderBudgetBarHtml() +
       '<div class="wl-add-bar">' +
         '<input type="text" class="input" id="inp-wl-add" style="min-width:240px;flex:1;max-width:360px;" placeholder="輸入台股代號直接新增自選（如 2330, 00878, 3231）" />' +
         '<button type="button" class="btn" id="btn-wl-add">＋ 加入自選</button>' +
@@ -1396,6 +1544,160 @@ def render_cloud_cockpit_html(
         (hasLocalDiff ? '<button type="button" class="btn" id="btn-wl-reset">↺ 還原雲端預設</button>' : '') +
       '</div>';
     bindWatchlistToolbar();
+    bindBudgetBar();
+  }}
+
+  function renderBudgetBarHtml() {{
+    return '<div class="budget-bar">' +
+      '<span>💰 <strong>部位風控試算</strong>（DayTrader Budget）：</span>' +
+      '<label>總資金 NT$ <input type="number" class="budget-inp mono" id="inp-dt-budget" min="10000" step="50000" value="' + Math.round(state.budgetTwd) + '" /></label>' +
+      '<label>單筆停損上限 NT$ <input type="number" class="budget-inp mono" id="inp-dt-maxloss" min="500" step="500" value="' + Math.round(state.maxLossTwd) + '" /></label>' +
+      '<span class="muted">（單檔上限 35% · 保留 10% 現金緩衝，自動換算台股張數／零股）</span>' +
+    '</div>';
+  }}
+
+  function bindBudgetBar() {{
+    var bEl = document.getElementById("inp-dt-budget");
+    var mEl = document.getElementById("inp-dt-maxloss");
+    function onChange() {{
+      var b = Number(bEl && bEl.value);
+      var m = Number(mEl && mEl.value);
+      if (Number.isFinite(b) && b >= 10000) {{
+        state.budgetTwd = b;
+        try {{ localStorage.setItem(LS_BUDGET_KEY, String(b)); }} catch (e) {{}}
+      }}
+      if (Number.isFinite(m) && m >= 500) {{
+        state.maxLossTwd = m;
+        try {{ localStorage.setItem(LS_MAXLOSS_KEY, String(m)); }} catch (e) {{}}
+      }}
+      renderContent();
+    }}
+    if (bEl) bEl.addEventListener("change", onChange);
+    if (mEl) mEl.addEventListener("change", onChange);
+  }}
+
+  function calcLivePositionSize(entry, stop) {{
+    var e = num(entry), s = num(stop);
+    if (e === null || s === null || e <= 0 || s <= 0 || s >= e) return null;
+    var risk = e - s;
+    var byLoss = Math.floor(state.maxLossTwd / risk);
+    var byPos = Math.floor((state.budgetTwd * 0.35) / e);
+    var byCash = Math.floor((state.budgetTwd * 0.90) / e);
+    var shares = Math.max(0, Math.min(byLoss, byPos, byCash));
+    var lots = Math.floor(shares / 1000);
+    var odd = shares % 1000;
+    var lbl = lots > 0 ? (lots + "張" + (odd > 0 ? ("+" + odd + "股") : "")) : (shares + "股");
+    return {{ shares: shares, label: lbl, notional: Math.round(shares * e), maxLoss: Math.round(shares * risk) }};
+  }}
+
+  function renderFanChartSvg(tm, plan) {{
+    if (!tm || !Array.isArray(tm.bands) || tm.bands.length < 2) return "";
+    var bands = tm.bands;
+    var allVals = [];
+    bands.forEach(function(row) {{ row.forEach(function(v) {{ if (Number.isFinite(Number(v))) allVals.push(Number(v)); }}); }});
+    if (plan && num(plan.stop)) allVals.push(num(plan.stop));
+    if (plan && num(plan.target)) allVals.push(num(plan.target));
+    if (!allVals.length) return "";
+    var minV = Math.min.apply(null, allVals);
+    var maxV = Math.max.apply(null, allVals);
+    var span = (maxV - minV) || 1;
+    var w = 104, h = 44;
+    function xOf(i) {{ return (i / (bands.length - 1)) * w; }}
+    function yOf(v) {{ return h - 3 - ((v - minV) / span) * (h - 6); }}
+    var p95 = bands.map(function(r, i) {{ return xOf(i).toFixed(1) + "," + yOf(r[4]).toFixed(1); }});
+    var p05 = bands.map(function(r, i) {{ return xOf(i).toFixed(1) + "," + yOf(r[0]).toFixed(1); }}).reverse();
+    var p75 = bands.map(function(r, i) {{ return xOf(i).toFixed(1) + "," + yOf(r[3]).toFixed(1); }});
+    var p25 = bands.map(function(r, i) {{ return xOf(i).toFixed(1) + "," + yOf(r[1]).toFixed(1); }}).reverse();
+    var p50 = bands.map(function(r, i) {{ return xOf(i).toFixed(1) + "," + yOf(r[2]).toFixed(1); }}).join(" ");
+    var tLine = (plan && num(plan.target)) ? '<line x1="0" x2="' + w + '" y1="' + yOf(num(plan.target)).toFixed(1) + '" y2="' + yOf(num(plan.target)).toFixed(1) + '" stroke="#ef4444" stroke-width="1" stroke-dasharray="2,2" opacity="0.8"/>' : "";
+    var sLine = (plan && num(plan.stop)) ? '<line x1="0" x2="' + w + '" y1="' + yOf(num(plan.stop)).toFixed(1) + '" y2="' + yOf(num(plan.stop)).toFixed(1) + '" stroke="#22c55e" stroke-width="1" stroke-dasharray="2,2" opacity="0.8"/>' : "";
+    return '<div class="tm-fan" title="時光機 10,000 次模擬扇形區間 (5%-95% / 25%-75% / 中位數)">' +
+      '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" style="display:block;">' +
+        '<polygon points="' + p95.concat(p05).join(" ") + '" fill="rgba(56,189,248,0.16)"/>' +
+        '<polygon points="' + p75.concat(p25).join(" ") + '" fill="rgba(56,189,248,0.28)"/>' +
+        tLine + sLine +
+        '<polyline fill="none" stroke="#38bdf8" stroke-width="1.6" points="' + p50 + '"/>' +
+      '</svg></div>';
+  }}
+
+  function renderRiskBadge(it) {{
+    var v = it.dt_risk_verdict;
+    if (v === "PASS") return '<span class="badge b-pass">✅ PASS</span>';
+    if (v === "BLOCK") return '<span class="badge b-block">⛔ BLOCK</span>';
+    if (v === "WARN") return '<span class="badge b-amber">⚠️ WARN</span>';
+    return "";
+  }}
+
+  function renderEntryBadge(it) {{
+    var st = it.dt_entry_status;
+    var lbl = it.dt_entry_label;
+    if (!lbl) return "";
+    var cls = st === "triggered" ? "b-orange" : (st === "avoid" ? "b-down" : (st === "expired" ? "b-amber" : "b-accent"));
+    return '<span class="badge ' + cls + '">' + (st === "triggered" ? "⚡ " : "") + escHtml(lbl) + '</span>';
+  }}
+
+  function renderTimeMachineBlock(it) {{
+    var tm = it.dt_tm;
+    if (!tm) return "";
+    var pt = (num(tm.p_target) || 0) * 100;
+    var ps = (num(tm.p_stop) || 0) * 100;
+    var pn = Math.max(0, 100 - pt - ps);
+    var avgR = num(tm.avg_R);
+    var vTier = tm.verdict_tier || "";
+    var vCls = (vTier === "strong_target" || vTier === "lean_target") ? "b-up" : ((vTier === "strong_stop" || vTier === "lean_stop") ? "b-down" : "b-muted");
+    var hist = tm.history || {{}};
+    var histText = hist.triggered ? ("歷史實測 " + hist.triggered + "次：勝" + hist.target + "/敗" + hist.stop + (hist.avg_R != null ? (" · 均R " + (hist.avg_R > 0 ? "+" : "") + Number(hist.avg_R).toFixed(2)) : "")) : "";
+    var intra = it.dt_tm_intraday;
+    var intraPill = (intra && intra.verdict_label) ? ('<span class="badge b-muted" title="60日盤中5分K時光機">5分K: ' + escHtml(intra.verdict_label) + '</span>') : "";
+    return '<div class="tm-box">' +
+      '<div class="tm-head">' +
+        '<span>⏳ ' + escHtml(tm.mode_label || "時光機 10,000次回測") + '</span>' +
+        '<span style="display:flex;gap:4px;align-items:center;">' + intraPill + '<span class="badge ' + vCls + '">' + escHtml(tm.verdict_label || "") + '</span></span>' +
+      '</div>' +
+      '<div class="tm-prob-bar" title="紅: 先達目標 / 灰: 到期結算 / 綠: 先觸停損">' +
+        '<div class="tm-seg-target" style="width:' + pt.toFixed(1) + '%"></div>' +
+        '<div class="tm-seg-neither" style="width:' + pn.toFixed(1) + '%"></div>' +
+        '<div class="tm-seg-stop" style="width:' + ps.toFixed(1) + '%"></div>' +
+      '</div>' +
+      '<div class="tm-grid">' +
+        '<div class="tm-stats mono">' +
+          '<span class="tw-up">先達標 <strong>' + pt.toFixed(1) + '%</strong></span>' +
+          '<span class="tw-down">先停損 <strong>' + ps.toFixed(1) + '%</strong></span>' +
+          '<span class="' + clsSign(avgR) + '">均R <strong>' + (avgR !== null ? ((avgR > 0 ? "+" : "") + avgR.toFixed(2) + "R") : "--") + '</strong></span>' +
+          '<span>正報酬 <strong>' + ((num(tm.p_green) || 0) * 100).toFixed(0) + '%</strong></span>' +
+          (histText ? '<div style="width:100%;font-size:0.69rem;color:var(--muted);">' + escHtml(histText) + '</div>' : '') +
+        '</div>' +
+        renderFanChartSvg(tm, it.dt_plan) +
+      '</div>' +
+    '</div>';
+  }}
+
+  function renderPlanAndSizeRow(it, entryPx, stopPx, targetPx) {{
+    var plan = it.dt_plan || {{}};
+    var e = num(plan.entry) !== null ? num(plan.entry) : num(entryPx);
+    var s = num(plan.stop) !== null ? num(plan.stop) : num(stopPx);
+    var t = num(plan.target) !== null ? num(plan.target) : num(targetPx);
+    var sz = calcLivePositionSize(e, s);
+    var riskPct = num(plan.risk_pct);
+    var targetR = num(plan.target_r);
+    return '<div class="sniper-row-4 mono">' +
+      '<div class="sniper-cell"><div class="sniper-lbl">進場參考</div><div class="sniper-val">' + fmtPrice(e) + '</div></div>' +
+      '<div class="sniper-cell"><div class="sniper-lbl">結構停損' + (riskPct !== null ? (' (-' + riskPct.toFixed(1) + '%)') : '') + '</div><div class="sniper-val tw-down">' + fmtPrice(s) + '</div></div>' +
+      '<div class="sniper-cell"><div class="sniper-lbl">目標價' + (targetR !== null ? (' (' + targetR.toFixed(1) + 'R)') : '') + '</div><div class="sniper-val tw-up">' + fmtPrice(t) + '</div></div>' +
+      '<div class="sniper-cell" title="' + (sz ? ('投入約 NT$' + sz.notional.toLocaleString() + '，觸損約 NT$' + sz.maxLoss.toLocaleString()) : '請設定有效停損') + '"><div class="sniper-lbl">建議部位</div><div class="sniper-val" style="color:var(--accent);">' + (sz ? escHtml(sz.label) : '--') + '</div></div>' +
+    '</div>';
+  }}
+
+  function renderRiskNotice(it) {{
+    var blocks = Array.isArray(it.dt_block_reasons) ? it.dt_block_reasons : [];
+    var warns = Array.isArray(it.dt_warn_reasons) ? it.dt_warn_reasons : [];
+    if (blocks.length) {{
+      return '<div class="risk-alert">⛔ <strong>風控攔截：</strong>' + escHtml(blocks.slice(0, 2).join("；")) + '</div>';
+    }}
+    if (warns.length) {{
+      return '<div class="risk-alert warn">⚠️ <strong>風控提醒：</strong>' + escHtml(warns.slice(0, 2).join("；")) + '</div>';
+    }}
+    return "";
   }}
 
   function chipBtn(stateKey, val, label, extraCls) {{
@@ -1482,30 +1784,36 @@ def render_cloud_cockpit_html(
   function renderDualCard(it, idx) {{
     var isOrange = !!it.orange_highlight;
     var isDisp = !!it.is_disposal;
-    var cardCls = "stock-card" + (isOrange ? " orange-card" : "") + (isDisp ? " disposal-card" : "");
+    var verdict = it.dt_risk_verdict || "";
+    var cardCls = "stock-card" +
+      (isOrange ? " orange-card" : (verdict === "PASS" ? " pass-card" : (verdict === "BLOCK" ? " block-card" : ""))) +
+      (isDisp ? " disposal-card" : "");
+    var dtScore = num(it.dt_final_score != null ? it.dt_final_score : it.consensus_score);
+    var dtRaw = num(it.dt_primary_score != null ? it.dt_primary_score : dtScore);
     var rScore = num(it.radar_score);
-    var dScore = num(it.dsa_score);
-    var cScore = num(it.consensus_score);
+    var dScore = num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score);
     var f5 = num(it.radar_foreign_5d);
     var t5 = num(it.radar_trust_5d);
-    var rr = num(it.risk_reward_ratio);
 
     var badges = [];
-    if (it.market_badge) badges.push('<span class="badge b-muted">' + escHtml(it.market_badge) + '</span>');
-    if (it.radar_industry) badges.push('<span class="badge b-accent">' + escHtml(it.radar_industry) + '</span>');
+    var rb = renderRiskBadge(it);
+    if (rb) badges.push(rb);
+    var eb = renderEntryBadge(it);
+    if (eb) badges.push(eb);
+    if (Array.isArray(it.dt_setup_labels)) {{
+      it.dt_setup_labels.slice(0, 2).forEach(function(lbl) {{
+        badges.push('<span class="badge b-accent">📈 ' + escHtml(lbl) + '</span>');
+      }});
+    }}
     if (it.in_personal_watchlist) badges.push('<span class="badge b-purple">⭐ 自選</span>');
-    if (isOrange) badges.push('<span class="badge b-orange">🔥 5/5 橘框爆發</span>');
-    else if (Number(it.orange_score || 0) === 4) badges.push('<span class="badge b-amber">⚡ 準橘框 4/5</span>');
+    if (isOrange) badges.push('<span class="badge b-orange">🔥 橘框5/5</span>');
     var sb = renderStreakBadge(it);
     if (sb) badges.push(sb);
-    if (Number(it.price_up_streak || 0) >= 3) badges.push('<span class="badge b-up">連' + it.price_up_streak + '漲</span>');
-    if (isDisp) badges.push('<span class="badge b-up">⛔ 官方處置</span>');
+    if (isDisp) badges.push('<span class="badge b-block">⛔ 官方處置</span>');
     else if (it.is_notice) badges.push('<span class="badge b-amber">⚠️ 注意股</span>');
-    badges.push(renderActionBadge(it.dsa_action, it.dsa_action_label));
 
-    var peYield = (num(it.radar_pe) !== null ? num(it.radar_pe).toFixed(1) : "--") + " / " +
-      (num(it.radar_yield) !== null ? num(it.radar_yield).toFixed(1) + "%" : "--");
     var instHtml = '<span class="' + clsSign(f5) + '">' + fmtLots(f5) + '</span>/<span class="' + clsSign(t5) + '">' + fmtLots(t5) + '</span>';
+    var dsaComment = it.dsa_aux_summary || it.dsa_one_sentence || (Array.isArray(it.radar_reasons) && it.radar_reasons.length ? it.radar_reasons.slice(0, 2).join("；") : "");
 
     return '<article class="' + cardCls + '" data-code="' + escHtml(it.stock_code) + '">' +
       '<div class="card-head">' +
@@ -1514,6 +1822,7 @@ def render_cloud_cockpit_html(
             '<span class="rank-pill mono">#' + (idx + 1) + '</span>' +
             '<span class="stock-name">' + escHtml(it.stock_name) + '</span>' +
             '<span class="stock-code mono">' + escHtml(it.base_code || it.stock_code) + '</span>' +
+            (it.radar_industry ? '<span class="badge b-muted">' + escHtml(it.radar_industry) + '</span>' : '') +
           '</div>' +
         '</div>' +
         '<div style="display:flex;align-items:center;gap:8px;">' +
@@ -1529,34 +1838,33 @@ def render_cloud_cockpit_html(
 
       '<div class="scores-box">' +
         '<div>' +
-          '<div class="bar-row"><span class="bar-lbl">Radar</span><div class="bar-track"><div class="bar-fill-radar" style="width:' + Math.min(100, Math.max(0, rScore || 0)) + '%"></div></div><span class="bar-num mono">' + (rScore !== null ? rScore.toFixed(0) : "--") + '</span></div>' +
-          '<div class="bar-row"><span class="bar-lbl">DSA</span><div class="bar-track"><div class="bar-fill-dsa" style="width:' + Math.min(100, Math.max(0, dScore || 0)) + '%"></div></div><span class="bar-num mono">' + (dScore !== null ? dScore.toFixed(0) : "--") + '</span></div>' +
+          '<div class="bar-row"><span class="bar-lbl">主引擎</span><div class="bar-track"><div class="bar-fill-radar" style="width:' + Math.min(100, Math.max(0, dtRaw || 0)) + '%"></div></div><span class="bar-num mono">' + (dtRaw !== null ? dtRaw.toFixed(0) : "--") + '</span></div>' +
+          '<div class="bar-row"><span class="bar-lbl">DSA輔</span><div class="bar-track"><div class="bar-fill-dsa" style="width:' + Math.min(100, Math.max(0, dScore || 0)) + '%"></div></div><span class="bar-num mono">' + (dScore !== null ? dScore.toFixed(0) : "--") + '</span></div>' +
         '</div>' +
         '<div class="consensus-box">' +
-          '<div class="consensus-num mono ' + ((cScore || 0) >= 70 ? 'tw-up' : '') + '">' + (cScore !== null ? cScore.toFixed(1) : "--") + '</div>' +
-          '<div class="consensus-lbl">雙引擎共識</div>' +
+          '<div class="consensus-num mono ' + (verdict === "PASS" ? 'tw-up' : (verdict === "BLOCK" ? 'tw-down' : '')) + '">' + (dtScore !== null ? dtScore.toFixed(1) : "--") + '</div>' +
+          '<div class="consensus-lbl">' + escHtml(it.dt_action_label || it.dsa_action_label || "主評分") + '</div>' +
         '</div>' +
       '</div>' +
 
+      renderTimeMachineBlock(it) +
+      renderPlanAndSizeRow(it, it.dsa_ideal_buy, it.dsa_stop_loss, it.dsa_take_profit) +
+      renderRiskNotice(it) +
+
       '<div class="metrics-grid">' +
-        '<div class="m-item"><span class="m-k">月營收 YoY</span><span class="m-v mono ' + clsSign(it.radar_rev_yoy) + '">' + fmtPct(it.radar_rev_yoy) + '</span></div>' +
-        '<div class="m-item"><span class="m-k">累計 YoY</span><span class="m-v mono ' + clsSign(it.radar_rev_cum_yoy) + '">' + fmtPct(it.radar_rev_cum_yoy) + '</span></div>' +
-        '<div class="m-item"><span class="m-k">PE / 殖利率</span><span class="m-v mono">' + escHtml(peYield) + '</span></div>' +
+        '<div class="m-item"><span class="m-k">RSI14 / ATR%</span><span class="m-v mono">' + (num(it.dt_rsi14) !== null ? num(it.dt_rsi14).toFixed(1) : "--") + ' / ' + (num(it.dt_atr_pct) !== null ? num(it.dt_atr_pct).toFixed(1) + '%' : '--') + '</span></div>' +
+        '<div class="m-item"><span class="m-k">MA5 乖離 / 5日</span><span class="m-v mono"><span class="' + clsSign(it.dsa_bias_ma5) + '">' + fmtPct(it.dsa_bias_ma5) + '</span> / <span class="' + clsSign(it.dt_ret_5d_pct) + '">' + fmtPct(it.dt_ret_5d_pct) + '</span></span></div>' +
+        '<div class="m-item"><span class="m-k">Radar 體質 / 營收</span><span class="m-v mono">' + (rScore !== null ? rScore.toFixed(0) : "--") + ' / <span class="' + clsSign(it.radar_rev_yoy) + '">' + fmtPct(it.radar_rev_yoy) + '</span></span></div>' +
         '<div class="m-item"><span class="m-k">5日外/投(張)</span><span class="m-v mono">' + instHtml + '</span></div>' +
-        '<div class="m-item"><span class="m-k">風報比 R/R</span><span class="m-v mono ' + (rr !== null && rr > 1 ? 'tw-up' : '') + '">' + (rr !== null ? rr.toFixed(2) + "x" : "--") + '</span></div>' +
-        '<div class="m-item"><span class="m-k">MA5 乖離</span><span class="m-v mono ' + ((num(it.dsa_bias_ma5) || 0) > 5 ? 'tw-up' : '') + '">' + fmtPct(it.dsa_bias_ma5) + '</span></div>' +
       '</div>' +
 
-      '<div class="sniper-row mono">' +
-        '<div class="sniper-cell"><div class="sniper-lbl">理想買點</div><div class="sniper-val">' + fmtPrice(it.dsa_ideal_buy) + '</div></div>' +
-        '<div class="sniper-cell"><div class="sniper-lbl">紀律停損</div><div class="sniper-val tw-down">' + fmtPrice(it.dsa_stop_loss) + '</div></div>' +
-        '<div class="sniper-cell"><div class="sniper-lbl">波段目標</div><div class="sniper-val tw-up">' + fmtPrice(it.dsa_take_profit) + '</div></div>' +
+      '<div class="aux-box">' +
+        '<div class="aux-head"><span>🤖 DSA AI &amp; Radar 輔助</span><span>' + escHtml(it.dt_entry_reason || "") + '</span></div>' +
+        (dsaComment ? '<div class="summary-text" style="font-size:0.72rem;">' + escHtml(dsaComment) + '</div>' : '') +
       '</div>' +
-
-      '<div class="summary-text">' + escHtml(it.dsa_one_sentence || (Array.isArray(it.radar_reasons) && it.radar_reasons.length ? it.radar_reasons.slice(0, 2).join("；") : "雙引擎追蹤名單")) + '</div>' +
 
       '<div class="card-foot">' +
-        '<span class="muted">' + escHtml(it.consensus_label || "") + '</span>' +
+        '<span class="muted">' + escHtml(it.dt_plan && it.dt_plan.flat_by ? ("週期：" + it.dt_plan.flat_by) : (it.consensus_label || "")) + '</span>' +
         '<span class="ext-links">' +
           '<button type="button" class="mini-btn' + (it.in_personal_watchlist ? ' starred' : '') + '" data-toggle-wl="' + escHtml(it.stock_code) + '">' +
             (it.in_personal_watchlist ? '⭐ 已自選' : '☆ 加自選') +
@@ -1571,41 +1879,41 @@ def render_cloud_cockpit_html(
 
   function renderDualTable(items) {{
     var rows = items.map(function(it, idx) {{
-      var f5 = num(it.radar_foreign_5d), t5 = num(it.radar_trust_5d);
-      var rr = num(it.risk_reward_ratio);
+      var tm = it.dt_tm || {{}};
+      var plan = it.dt_plan || {{}};
+      var sz = calcLivePositionSize(plan.entry != null ? plan.entry : it.dsa_ideal_buy, plan.stop != null ? plan.stop : it.dsa_stop_loss);
+      var dtScore = num(it.dt_final_score != null ? it.dt_final_score : it.consensus_score);
+      var avgR = num(tm.avg_R);
+      var pt = num(tm.p_target), ps = num(tm.p_stop);
       return '<tr class="' + (it.orange_highlight ? 'orange-row' : '') + '">' +
         '<td class="mono">#' + (idx + 1) + '</td>' +
-        '<td><strong>' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(it.base_code) + '</span>' +
-          (it.orange_highlight ? ' <span class="badge b-orange">🔥橘框</span>' : '') +
-          ' ' + renderStreakBadge(it) + '</td>' +
-        '<td>' + escHtml(it.radar_industry || "--") + '</td>' +
+        '<td><strong>' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(it.base_code) + '</span> ' + renderRiskBadge(it) + ' ' + renderEntryBadge(it) + '</td>' +
         '<td class="num mono ' + clsSign(it.change_pct) + '" data-live-price="' + escHtml(it.stock_code) + '">' + fmtPrice(it.price) + '</td>' +
         '<td class="num mono ' + clsSign(it.change_pct) + '" data-live-chg="' + escHtml(it.stock_code) + '">' + fmtPct(it.change_pct) + '</td>' +
-        '<td class="num mono"><strong>' + (num(it.consensus_score) !== null ? num(it.consensus_score).toFixed(1) : "--") + '</strong></td>' +
-        '<td class="num mono">' + (num(it.radar_score) !== null ? num(it.radar_score).toFixed(0) : "--") + '</td>' +
-        '<td class="num mono">' + (num(it.dsa_score) !== null ? num(it.dsa_score).toFixed(0) : "--") + '</td>' +
-        '<td>' + renderActionBadge(it.dsa_action, it.dsa_action_label) + '</td>' +
-        '<td class="num mono ' + clsSign(it.radar_rev_yoy) + '">' + fmtPct(it.radar_rev_yoy) + '</td>' +
-        '<td class="num mono ' + clsSign(it.radar_rev_cum_yoy) + '">' + fmtPct(it.radar_rev_cum_yoy) + '</td>' +
-        '<td class="num mono"><span class="' + clsSign(f5) + '">' + fmtLots(f5) + '</span>/<span class="' + clsSign(t5) + '">' + fmtLots(t5) + '</span></td>' +
-        '<td class="num mono ' + (rr !== null && rr > 1 ? 'tw-up' : '') + '">' + (rr !== null ? rr.toFixed(2) + 'x' : '--') + '</td>' +
-        '<td class="num mono">' + fmtPrice(it.dsa_ideal_buy) + ' / ' + fmtPrice(it.dsa_stop_loss) + ' / ' + fmtPrice(it.dsa_take_profit) + '</td>' +
+        '<td class="num mono"><strong>' + (dtScore !== null ? dtScore.toFixed(1) : "--") + '</strong></td>' +
+        '<td class="num mono"><span class="tw-up">' + (pt !== null ? (pt * 100).toFixed(0) + '%' : '--') + '</span> / <span class="tw-down">' + (ps !== null ? (ps * 100).toFixed(0) + '%' : '--') + '</span></td>' +
+        '<td class="num mono ' + clsSign(avgR) + '">' + (avgR !== null ? ((avgR > 0 ? '+' : '') + avgR.toFixed(2) + 'R') : '--') + '</td>' +
+        '<td class="num mono">' + fmtPrice(plan.entry != null ? plan.entry : it.dsa_ideal_buy) + ' / ' + fmtPrice(plan.stop != null ? plan.stop : it.dsa_stop_loss) + ' / ' + fmtPrice(plan.target != null ? plan.target : it.dsa_take_profit) + '</td>' +
+        '<td class="num mono" style="color:var(--accent);">' + (sz ? escHtml(sz.label) : '--') + '</td>' +
+        '<td class="num mono">' + (num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score) !== null ? num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score).toFixed(0) : '--') + ' / ' + (num(it.radar_score) !== null ? num(it.radar_score).toFixed(0) : '--') + '</td>' +
+        '<td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;">' + escHtml((Array.isArray(it.dt_block_reasons) && it.dt_block_reasons.length ? it.dt_block_reasons[0] : (tm.verdict_label || it.dt_entry_reason || "--"))) + '</td>' +
       '</tr>';
     }}).join("");
     return '<div class="table-wrap"><table><thead><tr>' +
-      '<th>排名</th><th>個股 / 標籤</th><th>產業</th><th class="num">現價</th><th class="num">漲跌%</th>' +
-      '<th class="num">共識分</th><th class="num">Radar</th><th class="num">DSA</th><th>動作</th>' +
-      '<th class="num">月營收YoY</th><th class="num">累計YoY</th><th class="num">5日外/投(張)</th>' +
-      '<th class="num">風報比</th><th class="num">買 / 損 / 目標</th>' +
+      '<th>排名</th><th>個股 / 風控 / 進場狀態</th><th class="num">現價</th><th class="num">漲跌%</th>' +
+      '<th class="num">主評分</th><th class="num">達標/停損%</th><th class="num">時光機均R</th>' +
+      '<th class="num">進場 / 停損 / 目標</th><th class="num">建議部位</th><th class="num">DSA/Radar輔</th><th>判決 / 攔截理由</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table></div>';
   }}
 
   function renderWatchlistCard(it, idx) {{
-    var score = num(it.sentiment_score);
-    var peYield = (num(it.pe_ratio) !== null ? num(it.pe_ratio).toFixed(1) : "--") + " / " +
-      (num(it.dividend_yield) !== null ? num(it.dividend_yield).toFixed(1) + "%" : "--");
+    var verdict = it.dt_risk_verdict || "";
+    var cardCls = "stock-card" + (verdict === "PASS" ? " pass-card" : (verdict === "BLOCK" ? " block-card" : ""));
+    var dtScore = num(it.dt_final_score != null ? it.dt_final_score : it.sentiment_score);
+    var dsaAux = num(it.dsa_aux_score != null ? it.dsa_aux_score : it.sentiment_score);
     var instNet = num(it.inst_total_lots);
-    return '<article class="stock-card" data-code="' + escHtml(it.stock_code) + '">' +
+    var dsaComment = it.dsa_aux_summary || it.one_sentence || "尚無 DSA AI 輔助點評";
+    return '<article class="' + cardCls + '" data-code="' + escHtml(it.stock_code) + '">' +
       '<div class="card-head">' +
         '<div>' +
           '<div class="card-title-row">' +
@@ -1614,8 +1922,9 @@ def render_cloud_cockpit_html(
             '<span class="stock-code mono">' + escHtml(it.base_code || it.stock_code) + '</span>' +
           '</div>' +
           '<div class="badges-row" style="margin-top:5px;">' +
-            '<span class="badge b-muted">' + escHtml(it.market_badge || "上市") + '</span>' +
-            renderActionBadge(it.action, it.action_label) +
+            renderRiskBadge(it) +
+            renderEntryBadge(it) +
+            (Array.isArray(it.dt_setup_labels) ? it.dt_setup_labels.slice(0, 2).map(function(lbl) {{ return '<span class="badge b-orange">📈 ' + escHtml(lbl) + '</span>'; }}).join("") : '') +
             (Array.isArray(it.radar_groups) ? it.radar_groups.slice(0, 3).map(function(g) {{ return '<span class="badge b-accent">📁 ' + escHtml(g) + '</span>'; }}).join("") : '') +
             (it.is_local_added ? '<span class="badge b-purple">📌 網頁新增</span>' : '') +
             (it.mops_count > 0 ? '<span class="badge b-amber">📢 重訊 ' + it.mops_count + '</span>' : '') +
@@ -1632,33 +1941,34 @@ def render_cloud_cockpit_html(
 
       '<div class="scores-box">' +
         '<div>' +
-          '<div class="bar-row"><span class="bar-lbl">情緒分</span><div class="bar-track"><div class="bar-fill-dsa" style="width:' + Math.min(100, Math.max(0, score || 0)) + '%"></div></div><span class="bar-num mono">' + (score !== null ? score.toFixed(0) : "--") + '</span></div>' +
-          '<div style="font-size:0.72rem;color:var(--muted);">趨勢：' + escHtml(it.trend_prediction || "--") + ' · 信心：' + escHtml(it.confidence_level || "--") + '</div>' +
+          '<div class="bar-row"><span class="bar-lbl">主引擎</span><div class="bar-track"><div class="bar-fill-radar" style="width:' + Math.min(100, Math.max(0, num(it.dt_primary_score != null ? it.dt_primary_score : dtScore) || 0)) + '%"></div></div><span class="bar-num mono">' + (num(it.dt_primary_score != null ? it.dt_primary_score : dtScore) !== null ? num(it.dt_primary_score != null ? it.dt_primary_score : dtScore).toFixed(0) : "--") + '</span></div>' +
+          '<div class="bar-row"><span class="bar-lbl">DSA輔</span><div class="bar-track"><div class="bar-fill-dsa" style="width:' + Math.min(100, Math.max(0, dsaAux || 0)) + '%"></div></div><span class="bar-num mono">' + (dsaAux !== null ? dsaAux.toFixed(0) : "--") + '</span></div>' +
         '</div>' +
         '<div class="consensus-box">' +
-          '<div class="consensus-num mono ' + ((score || 0) >= 65 ? 'tw-up' : '') + '">' + (score !== null ? score.toFixed(0) : "--") + '</div>' +
-          '<div class="consensus-lbl">DSA 評分</div>' +
+          '<div class="consensus-num mono ' + (verdict === "PASS" ? 'tw-up' : (verdict === "BLOCK" ? 'tw-down' : '')) + '">' + (dtScore !== null ? dtScore.toFixed(1) : "--") + '</div>' +
+          '<div class="consensus-lbl">' + escHtml(it.dt_action_label || it.action_label || "主評分") + '</div>' +
         '</div>' +
       '</div>' +
 
+      renderTimeMachineBlock(it) +
+      renderPlanAndSizeRow(it, it.ideal_buy, it.stop_loss, it.take_profit) +
+      renderRiskNotice(it) +
+
       '<div class="metrics-grid">' +
-        '<div class="m-item"><span class="m-k">PE / 殖利率</span><span class="m-v mono">' + escHtml(peYield) + '</span></div>' +
-        '<div class="m-item"><span class="m-k">MA5 乖離</span><span class="m-v mono ' + ((num(it.bias_ma5) || 0) > 5 ? 'tw-up' : '') + '">' + fmtPct(it.bias_ma5) + '</span></div>' +
+        '<div class="m-item"><span class="m-k">RSI14 / 5日漲跌</span><span class="m-v mono">' + (num(it.dt_rsi14) !== null ? num(it.dt_rsi14).toFixed(1) : "--") + ' / <span class="' + clsSign(it.dt_ret_5d_pct) + '">' + fmtPct(it.dt_ret_5d_pct) + '</span></span></div>' +
+        '<div class="m-item"><span class="m-k">MA5 乖離</span><span class="m-v mono ' + clsSign(it.bias_ma5) + '">' + fmtPct(it.bias_ma5) + '</span></div>' +
         '<div class="m-item"><span class="m-k">三大法人(張)</span><span class="m-v mono ' + clsSign(instNet) + '">' + fmtLots(instNet) + '</span></div>' +
         '<div class="m-item"><span class="m-k">外資 / 投信</span><span class="m-v mono"><span class="' + clsSign(it.foreign_net_lots) + '">' + fmtLots(it.foreign_net_lots) + '</span>/<span class="' + clsSign(it.trust_net_lots) + '">' + fmtLots(it.trust_net_lots) + '</span></span></div>' +
       '</div>' +
 
-      '<div class="sniper-row mono">' +
-        '<div class="sniper-cell"><div class="sniper-lbl">理想買點</div><div class="sniper-val">' + fmtPrice(it.ideal_buy) + '</div></div>' +
-        '<div class="sniper-cell"><div class="sniper-lbl">紀律停損</div><div class="sniper-val tw-down">' + fmtPrice(it.stop_loss) + '</div></div>' +
-        '<div class="sniper-cell"><div class="sniper-lbl">波段目標</div><div class="sniper-val tw-up">' + fmtPrice(it.take_profit) + '</div></div>' +
+      '<div class="aux-box">' +
+        '<div class="aux-head"><span>🤖 DSA AI 輔助點評</span><span>' + escHtml(it.dt_entry_reason || "") + '</span></div>' +
+        '<div class="summary-text" style="font-size:0.72rem;">' + escHtml(dsaComment) + '</div>' +
       '</div>' +
-
-      '<div class="summary-text">' + escHtml(it.one_sentence || "尚無最新 AI 一句話結論") + '</div>' +
       (it.mops_latest_title ? '<div style="font-size:0.72rem;color:#fbbf24;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📢 ' + escHtml(it.mops_latest_title) + '</div>' : '') +
 
       '<div class="card-foot">' +
-        '<span class="muted">' + escHtml(it.model_used || "量化/雲端模型") + '</span>' +
+        '<span class="muted">' + escHtml(it.dt_plan && it.dt_plan.flat_by ? ("週期：" + it.dt_plan.flat_by) : (it.model_used || "DayTrader 主引擎")) + '</span>' +
         '<span class="ext-links">' +
           '<button type="button" class="mini-btn danger" data-remove-wl="' + escHtml(it.stock_code) + '" title="從網頁自選移除">✕ 移除</button>' +
           '<a href="' + escHtml(it.yahoo_url || "#") + '" target="_blank" rel="noopener">Yahoo</a>' +
@@ -1671,45 +1981,65 @@ def render_cloud_cockpit_html(
 
   function renderWatchlistTable(items) {{
     var rows = items.map(function(it, idx) {{
+      var tm = it.dt_tm || {{}};
+      var plan = it.dt_plan || {{}};
+      var sz = calcLivePositionSize(plan.entry != null ? plan.entry : it.ideal_buy, plan.stop != null ? plan.stop : it.stop_loss);
+      var dtScore = num(it.dt_final_score != null ? it.dt_final_score : it.sentiment_score);
+      var avgR = num(tm.avg_R);
+      var pt = num(tm.p_target), ps = num(tm.p_stop);
       return '<tr>' +
         '<td class="mono">#' + (idx + 1) + '</td>' +
-        '<td><strong>' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(it.base_code) + '</span></td>' +
+        '<td><strong>' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(it.base_code) + '</span> ' + renderRiskBadge(it) + '</td>' +
+        '<td>' + (Array.isArray(it.radar_groups) && it.radar_groups.length ? escHtml(it.radar_groups.join(", ")) : "--") + '</td>' +
         '<td class="num mono ' + clsSign(it.change_pct) + '" data-live-price="' + escHtml(it.stock_code) + '">' + fmtPrice(it.price) + '</td>' +
         '<td class="num mono ' + clsSign(it.change_pct) + '" data-live-chg="' + escHtml(it.stock_code) + '">' + fmtPct(it.change_pct) + '</td>' +
-        '<td>' + renderActionBadge(it.action, it.action_label) + '</td>' +
-        '<td class="num mono"><strong>' + (num(it.sentiment_score) !== null ? num(it.sentiment_score).toFixed(0) : "--") + '</strong></td>' +
-        '<td class="num mono">' + fmtPct(it.bias_ma5) + '</td>' +
-        '<td class="num mono ' + clsSign(it.inst_total_lots) + '">' + fmtLots(it.inst_total_lots) + '</td>' +
-        '<td class="num mono">' + fmtPrice(it.ideal_buy) + ' / ' + fmtPrice(it.stop_loss) + ' / ' + fmtPrice(it.take_profit) + '</td>' +
-        '<td style="max-width:360px;overflow:hidden;text-overflow:ellipsis;">' + escHtml(it.one_sentence || "--") + '</td>' +
+        '<td class="num mono"><strong>' + (dtScore !== null ? dtScore.toFixed(1) : "--") + '</strong></td>' +
+        '<td class="num mono"><span class="tw-up">' + (pt !== null ? (pt * 100).toFixed(0) + '%' : '--') + '</span>/<span class="tw-down">' + (ps !== null ? (ps * 100).toFixed(0) + '%' : '--') + '</span></td>' +
+        '<td class="num mono ' + clsSign(avgR) + '">' + (avgR !== null ? ((avgR > 0 ? '+' : '') + avgR.toFixed(2) + 'R') : '--') + '</td>' +
+        '<td class="num mono">' + fmtPrice(plan.entry != null ? plan.entry : it.ideal_buy) + ' / ' + fmtPrice(plan.stop != null ? plan.stop : it.stop_loss) + ' / ' + fmtPrice(plan.target != null ? plan.target : it.take_profit) + '</td>' +
+        '<td class="num mono" style="color:var(--accent);">' + (sz ? escHtml(sz.label) : '--') + '</td>' +
+        '<td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;">' + escHtml((Array.isArray(it.dt_block_reasons) && it.dt_block_reasons.length ? it.dt_block_reasons[0] : (it.dsa_aux_summary || it.one_sentence || "--"))) + '</td>' +
       '</tr>';
     }}).join("");
     return '<div class="table-wrap"><table><thead><tr>' +
-      '<th>#</th><th>個股</th><th class="num">現價</th><th class="num">漲跌%</th><th>建議</th>' +
-      '<th class="num">DSA分</th><th class="num">MA5乖離</th><th class="num">三大法人(張)</th>' +
-      '<th class="num">買 / 損 / 目標</th><th>一句話決策</th>' +
+      '<th>#</th><th>個股 / 風控</th><th>自選群組</th><th class="num">現價</th><th class="num">漲跌%</th>' +
+      '<th class="num">主評分</th><th class="num">達標/損%</th><th class="num">時光機均R</th>' +
+      '<th class="num">進 / 損 / 目標</th><th class="num">建議部位</th><th>風控理由 / DSA 輔助</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table></div>';
   }}
 
   function renderDivergenceBoard() {{
-    var items = Array.isArray(DATA.all_items) ? DATA.all_items : [];
+    var poolMap = {{}};
+    var combined = [];
+    (Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : []).concat(Array.isArray(DATA.all_items) ? DATA.all_items : []).forEach(function(it) {{
+      var b = normBaseCode(it.base_code || it.stock_code);
+      if (!b || poolMap[b]) return;
+      poolMap[b] = true;
+      combined.push(it);
+    }});
     var buckets = [
-      {{ key: "s_consensus", title: "🏆 S 級雙引擎高度共識", cls: "tw-up", list: items.filter(function(x) {{ return x.consensus_tier === "s_consensus"; }}) }},
-      {{ key: "overheated", title: "⚠️ 財報強・乖離過熱/暫觀望", cls: "", list: items.filter(function(x) {{ return x.consensus_tier === "radar_strong_overheated"; }}) }},
-      {{ key: "dsa_only", title: "💡 僅 DSA 自選強勢", cls: "", list: items.filter(function(x) {{ return x.consensus_tier === "dsa_strong_only"; }}) }},
-      {{ key: "veto", title: "⛔ 官方處置／注意排雷", cls: "tw-down", list: items.filter(function(x) {{ return x.is_disposal || x.is_notice; }}) }}
+      {{ key: "pass", title: "✅ PASS 可執行計畫", cls: "tw-up", list: combined.filter(function(x) {{ return x.dt_risk_verdict === "PASS"; }}) }},
+      {{ key: "tm_edge", title: "⏳ 時光機高勝率優勢", cls: "tw-up", list: combined.filter(function(x) {{ return x.dt_tm && num(x.dt_tm.edge_pct) !== null && num(x.dt_tm.edge_pct) >= 5; }}) }},
+      {{ key: "warn", title: "⚠️ WARN 等待確認", cls: "", list: combined.filter(function(x) {{ return x.dt_risk_verdict === "WARN"; }}) }},
+      {{ key: "block", title: "⛔ BLOCK 風控攔截／排雷", cls: "tw-down", list: combined.filter(function(x) {{ return x.dt_risk_verdict === "BLOCK" || x.is_disposal; }}) }}
     ];
     return '<div class="bucket-grid">' + buckets.map(function(b) {{
-      var body = b.list.length ? b.list.slice(0, 25).map(function(it) {{
+      var body = b.list.length ? b.list.slice(0, 30).map(function(it) {{
+        var tm = it.dt_tm || {{}};
+        var avgR = num(tm.avg_R);
+        var reason = (Array.isArray(it.dt_block_reasons) && it.dt_block_reasons.length)
+          ? it.dt_block_reasons[0]
+          : ((Array.isArray(it.dt_warn_reasons) && it.dt_warn_reasons.length) ? it.dt_warn_reasons[0] : (tm.verdict_label || it.dt_entry_reason || ""));
         return '<div class="bucket-item' + (it.orange_highlight ? ' orange-card' : '') + '">' +
           '<div style="display:flex;justify-content:space-between;gap:6px;">' +
             '<span><strong>' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(it.base_code) + '</span></span>' +
             '<span class="mono ' + clsSign(it.change_pct) + '">' + fmtPrice(it.price) + ' (' + fmtPct(it.change_pct) + ')</span>' +
           '</div>' +
-          '<div style="display:flex;justify-content:space-between;margin-top:4px;font-size:0.72rem;color:var(--muted);">' +
-            '<span>Radar ' + (num(it.radar_score) !== null ? num(it.radar_score).toFixed(0) : "--") + ' · DSA ' + (num(it.dsa_score) !== null ? num(it.dsa_score).toFixed(0) : "--") + '</span>' +
-            '<span>共識 <strong class="mono">' + (num(it.consensus_score) !== null ? num(it.consensus_score).toFixed(1) : "--") + '</strong></span>' +
+          '<div style="display:flex;justify-content:space-between;margin-top:4px;font-size:0.71rem;color:var(--muted);">' +
+            '<span>主評分 <strong class="mono">' + (num(it.dt_final_score != null ? it.dt_final_score : it.consensus_score) !== null ? num(it.dt_final_score != null ? it.dt_final_score : it.consensus_score).toFixed(1) : "--") + '</strong></span>' +
+            '<span class="mono ' + clsSign(avgR) + '">時光機均R ' + (avgR !== null ? ((avgR > 0 ? "+" : "") + avgR.toFixed(2)) : "--") + '</span>' +
           '</div>' +
+          (reason ? '<div style="margin-top:3px;font-size:0.70rem;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escHtml(reason) + '</div>' : '') +
         '</div>';
       }}).join("") : '<div class="empty-state" style="padding:18px 10px;">目前無符合條件個股</div>';
       return '<div class="bucket-col">' +

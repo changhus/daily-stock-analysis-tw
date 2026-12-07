@@ -6,6 +6,8 @@ on:
       - tw-edition
     paths:
       - 'scripts/run_cloud_cockpit.py'
+      - 'scripts/run_day_trader_tw.py'
+      - 'src/services/day_trader_engine.py'
       - 'src/services/cloud_cockpit_renderer.py'
       - 'src/services/radar_html_bridge.py'
       - 'src/services/radar_compare_service.py'
@@ -100,8 +102,8 @@ jobs:
 
       - name: 執行離線品質與雲端模組驗證
         run: |
-          python scripts/check_english_logs.py src/services/radar_html_bridge.py src/services/radar_compare_service.py src/services/cloud_cockpit_renderer.py scripts/run_cloud_cockpit.py
-          python -m unittest tests/test_cloud_cockpit.py -v
+          python scripts/check_english_logs.py src/services/day_trader_engine.py src/services/radar_html_bridge.py src/services/radar_compare_service.py src/services/cloud_cockpit_renderer.py scripts/run_cloud_cockpit.py
+          python -m unittest tests/test_cloud_cockpit.py tests/test_day_trader_engine.py -v
 
       - name: 執行台股 DSA 戰情室 × 雙引擎超精選 Top 35
         env:

@@ -395,7 +395,12 @@ def _persist_quant_fallback_records(
     return saved
 
 
-def _filter_stale_targets(codes: Sequence[str], *, freshness_hours: float = 2.0) -> List[str]:
+def _filter_stale_targets(
+    codes: Sequence[str],
+    *,
+    freshness_hours: float = 2.0,
+    require_ai: bool = False,
+) -> List[str]:
     """Return targets that have not been analyzed within the last `freshness_hours`."""
     if freshness_hours <= 0:
         return list(codes)
@@ -404,13 +409,203 @@ def _filter_stale_targets(codes: Sequence[str], *, freshness_hours: float = 2.0)
     cutoff = datetime.now() - timedelta(hours=freshness_hours)
     db = get_db()
     with db.session_scope() as session:
-        rows = (
-            session.query(AnalysisHistory.code)
-            .filter(AnalysisHistory.code.in_(list(codes)), AnalysisHistory.created_at >= cutoff)
-            .all()
+        query = session.query(AnalysisHistory.code, AnalysisHistory.query_id).filter(
+            AnalysisHistory.code.in_(list(codes)),
+            AnalysisHistory.created_at >= cutoff,
         )
-        fresh = {str(r[0]).upper() for r in rows if r and r[0]}
+        rows = query.all()
+        fresh: set[str] = set()
+        for r in rows:
+            if not r or not r[0]:
+                continue
+            qid = str(r[1] or "")
+            if require_ai and qid.startswith("cloud_quant_"):
+                continue
+            fresh.add(str(r[0]).upper())
     return [c for c in codes if c.upper() not in fresh]
+
+
+def apply_daytrader_primary_layer(
+    *,
+    watchlist_board: Dict[str, Any],
+    comparison: Dict[str, Any],
+    dt_results: Dict[str, Dict[str, Any]],
+) -> None:
+    """Promote Day-Trader-Skill (Scanner/Entry/Exit/TimeMachine/RiskGate) to primary ranking & action.
+
+    DSA AI commentary and tw_stock_radar fundamentals/chips remain preserved as auxiliary confirmation.
+    """
+    from src.services.day_trader_engine import compute_primary_daytrader_score
+
+    def _compact_tm_intraday(tm_intra: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if not isinstance(tm_intra, dict):
+            return None
+        return {
+            "p_target": tm_intra.get("p_target"),
+            "p_stop": tm_intra.get("p_stop"),
+            "p_neither": tm_intra.get("p_neither"),
+            "avg_R": tm_intra.get("avg_R"),
+            "verdict_tier": tm_intra.get("verdict_tier"),
+            "verdict_label": tm_intra.get("verdict_label"),
+            "history": tm_intra.get("history"),
+        }
+
+    def _attach_to_item(item: Dict[str, Any], *, is_watchlist: bool) -> None:
+        code = str(item.get("stock_code") or "").upper()
+        dt = dt_results.get(code)
+        if not isinstance(dt, dict):
+            return
+
+        daily = dt.get("daily") or {}
+        orb = dt.get("orb") or {}
+        entry = dt.get("entry") or {}
+        plan = dt.get("exit_plan") or {}
+        tm = dt.get("timemachine")
+        tm_intra = dt.get("timemachine_intraday")
+        risk = dt.get("risk_gate") or {}
+        sizing = dt.get("position_size") or {}
+
+        # Preserve DSA AI & Radar scores as auxiliary signals before recomputing primary score
+        dsa_aux_score = item.get("sentiment_score") if is_watchlist else item.get("dsa_score")
+        radar_aux_score = item.get("radar_score")
+        inst_streak = item.get("inst_streak_days")
+
+        scoring = compute_primary_daytrader_score(
+            daily=daily,
+            entry_info=entry,
+            exit_plan=plan,
+            timemachine=tm,
+            risk_gate=risk,
+            dsa_score=dsa_aux_score,
+            radar_score=radar_aux_score,
+            inst_streak_days=inst_streak,
+        )
+
+        # Backfill fresher Yahoo daily price/change/MA5/sparkline if missing
+        if daily.get("close") is not None and item.get("price") is None:
+            item["price"] = daily["close"]
+        if daily.get("change_pct") is not None and (item.get("change_pct") is None or item.get("change_pct") == 0):
+            item["change_pct"] = daily["change_pct"]
+        if daily.get("sparkline") and len(daily["sparkline"]) >= 2:
+            item["sparkline"] = list(daily["sparkline"])
+        if daily.get("bias_ma5") is not None:
+            if is_watchlist:
+                item["bias_ma5"] = daily["bias_ma5"]
+            else:
+                item["dsa_bias_ma5"] = daily["bias_ma5"]
+
+        # Preserve DSA AI original opinion as auxiliary fields
+        if is_watchlist:
+            item["dsa_aux_score"] = item.get("sentiment_score")
+            item["dsa_aux_action"] = item.get("action")
+            item["dsa_aux_action_label"] = item.get("action_label")
+            item["dsa_aux_summary"] = item.get("one_sentence")
+            item["sentiment_score"] = scoring["final_score"]
+            item["action"] = scoring["action"]
+            item["action_label"] = scoring["action_label"]
+            item["trend_prediction"] = entry.get("status_label") or item.get("trend_prediction")
+            if plan.get("valid"):
+                item["ideal_buy"] = plan.get("entry")
+                item["stop_loss"] = plan.get("stop")
+                item["take_profit"] = plan.get("target")
+        else:
+            item["dsa_aux_score"] = item.get("dsa_score")
+            item["dsa_aux_action"] = item.get("dsa_action")
+            item["dsa_aux_action_label"] = item.get("dsa_action_label")
+            item["dsa_aux_summary"] = item.get("dsa_one_sentence")
+            item["consensus_score"] = scoring["final_score"]
+            item["dsa_action"] = scoring["action"]
+            item["dsa_action_label"] = scoring["action_label"]
+            if plan.get("valid"):
+                item["dsa_ideal_buy"] = plan.get("entry")
+                item["dsa_stop_loss"] = plan.get("stop")
+                item["dsa_take_profit"] = plan.get("target")
+                item["risk_reward_ratio"] = plan.get("target_r")
+
+        # Attach full structured Day-Trader-Skill telemetry
+        item["dt_primary_score"] = scoring["daytrader_score"]
+        item["dt_final_score"] = scoring["final_score"]
+        item["dt_aux_adjustment"] = scoring["aux_adjustment"]
+        item["dt_action"] = scoring["action"]
+        item["dt_action_label"] = scoring["action_label"]
+        item["dt_risk_verdict"] = risk.get("verdict") or "WARN"
+        item["dt_risk_label"] = risk.get("label") or "⚠️ 警示觀察"
+        item["dt_block_reasons"] = list(risk.get("block_reasons") or [])
+        item["dt_warn_reasons"] = list(risk.get("warn_reasons") or [])
+        item["dt_entry_status"] = entry.get("status") or "waiting"
+        item["dt_entry_label"] = entry.get("status_label") or "等待確認"
+        item["dt_entry_reason"] = entry.get("reason") or ""
+        item["dt_primary_setup"] = entry.get("primary_setup") or "trend_watch"
+        item["dt_primary_setup_label"] = entry.get("primary_setup_label") or "趨勢追蹤"
+        item["dt_setups"] = list(entry.get("all_setups") or [])
+        item["dt_setup_labels"] = list(entry.get("all_setup_labels") or [])
+        item["dt_trend_regime"] = daily.get("trend_regime") or "range"
+        item["dt_rsi14"] = daily.get("rsi14")
+        item["dt_atr14"] = daily.get("atr14")
+        item["dt_atr_pct"] = daily.get("atr_pct")
+        item["dt_vol_ratio"] = daily.get("vol_ratio")
+        item["dt_down_streak"] = int(daily.get("down_streak") or 0)
+        item["dt_up_streak"] = int(daily.get("up_streak") or 0)
+        item["dt_ret_5d_pct"] = daily.get("ret_5d_pct")
+        item["dt_orb"] = orb
+        item["dt_plan"] = plan
+        item["dt_tm"] = tm
+        item["dt_tm_intraday"] = _compact_tm_intraday(tm_intra)
+        item["dt_position_size"] = sizing
+
+    wl_items = list(watchlist_board.get("items") or [])
+    for it in wl_items:
+        _attach_to_item(it, is_watchlist=True)
+
+    all_items = list(comparison.get("all_items") or [])
+    for it in all_items:
+        _attach_to_item(it, is_watchlist=False)
+
+    verdict_rank = {"PASS": 3, "WARN": 2, "BLOCK": 1}
+    entry_rank = {"triggered": 4, "waiting": 3, "expired": 2, "avoid": 1, "no_data": 0}
+
+    def _primary_sort_key(x: Dict[str, Any]) -> tuple:
+        tm_ev = ((x.get("dt_tm") or {}).get("avg_R")) if isinstance(x.get("dt_tm"), dict) else None
+        return (
+            verdict_rank.get(str(x.get("dt_risk_verdict") or ""), 0),
+            entry_rank.get(str(x.get("dt_entry_status") or ""), 0),
+            float(x.get("dt_final_score") if x.get("dt_final_score") is not None else -1.0),
+            float(tm_ev if tm_ev is not None else -9.0),
+        )
+
+    wl_items.sort(key=_primary_sort_key, reverse=True)
+    watchlist_board["items"] = wl_items
+    watchlist_board["summary"] = {
+        "analyzed_today": sum(1 for x in wl_items if x.get("dt_final_score") is not None or x.get("sentiment_score") is not None),
+        "buy_count": sum(1 for x in wl_items if x.get("action") == "buy"),
+        "hold_count": sum(1 for x in wl_items if x.get("action") == "hold"),
+        "sell_count": sum(1 for x in wl_items if x.get("action") == "sell"),
+        "pass_count": sum(1 for x in wl_items if x.get("dt_risk_verdict") == "PASS"),
+        "warn_count": sum(1 for x in wl_items if x.get("dt_risk_verdict") == "WARN"),
+        "block_count": sum(1 for x in wl_items if x.get("dt_risk_verdict") == "BLOCK"),
+        "triggered_count": sum(1 for x in wl_items if x.get("dt_entry_status") == "triggered"),
+        "positive_ev_count": sum(1 for x in wl_items if isinstance(x.get("dt_tm"), dict) and (x["dt_tm"].get("avg_R") or 0) > 0),
+        "rising_count": sum(1 for x in wl_items if (x.get("change_pct") or 0) > 0),
+        "falling_count": sum(1 for x in wl_items if (x.get("change_pct") or 0) < 0),
+    }
+
+    all_items.sort(key=_primary_sort_key, reverse=True)
+    comparison["all_items"] = all_items
+    non_disposal = [x for x in all_items if not x.get("is_disposal")]
+    comparison["top35"] = non_disposal[:35]
+    comparison["top100"] = non_disposal[:100]
+
+    cmp_sum = dict(comparison.get("summary") or {})
+    cmp_sum.update({
+        "dt_covered_count": sum(1 for x in all_items if x.get("dt_final_score") is not None),
+        "dt_pass_count": sum(1 for x in all_items if x.get("dt_risk_verdict") == "PASS"),
+        "dt_warn_count": sum(1 for x in all_items if x.get("dt_risk_verdict") == "WARN"),
+        "dt_block_count": sum(1 for x in all_items if x.get("dt_risk_verdict") == "BLOCK"),
+        "dt_triggered_count": sum(1 for x in all_items if x.get("dt_entry_status") == "triggered"),
+        "dt_positive_ev_count": sum(1 for x in all_items if isinstance(x.get("dt_tm"), dict) and (x["dt_tm"].get("avg_R") or 0) > 0),
+        "dt_orb_count": sum(1 for x in all_items if isinstance(x.get("dt_orb"), dict) and x["dt_orb"].get("triggered")),
+    })
+    comparison["summary"] = cmp_sum
 
 
 def format_cloud_notification_markdown(bundle: Dict[str, Any]) -> str:
@@ -424,36 +619,42 @@ def format_cloud_notification_markdown(bundle: Dict[str, Any]) -> str:
     pages_url = str(bundle.get("pages_url") or "").strip()
 
     lines = [
-        f"## 📊 台股 DSA 戰情室 × 雙引擎超精選 Top 35（{trade_date} · {run_label}）",
-        f"- 雲端引擎：`{ai_mode}`",
-        f"- 自選股：{len(bundle.get('watchlist_items') or [])} 檔（🔴買進 {ws.get('buy_count', 0)} / 🟡觀望 {ws.get('hold_count', 0)} / 🟢賣出 {ws.get('sell_count', 0)}）",
-        f"- 雙引擎 Top 35：{len(top35)} 檔（S級共識 {cs.get('s_consensus_count', 0)} · 🔥橘框爆發 {cs.get('orange_highlight_count', 0)} · ⛔處置排雷 {cs.get('veto_count', 0)}）",
+        f"## 🎯 台股 DayTrader 主引擎戰情室 × 時光機回測（{trade_date} · {run_label}）",
+        f"- 主/輔引擎：`{ai_mode}`",
+        f"- 自選群組：{len(bundle.get('watchlist_items') or [])} 檔（✅PASS {ws.get('pass_count', ws.get('buy_count', 0))} / ⚠️WARN {ws.get('warn_count', ws.get('hold_count', 0))} / ⛔BLOCK {ws.get('block_count', ws.get('sell_count', 0))}）",
+        f"- 掃描精選 Top 35：{len(top35)} 檔（✅PASS {cs.get('dt_pass_count', 0)} · ⚡已觸發 {cs.get('dt_triggered_count', 0)} · ⏳正期望值 {cs.get('dt_positive_ev_count', 0)} · ⛔攔截 {cs.get('dt_block_count', 0)}）",
     ]
 
     if top35:
         lines.append("")
-        lines.append("### 🏆 今日雙引擎精選前 5 名")
+        lines.append("### 🏆 今日 DayTrader 主引擎優先名單前 5 名")
         for idx, item in enumerate(top35[:5], 1):
             tags: List[str] = []
+            if item.get("dt_risk_verdict"):
+                tags.append(str(item["dt_risk_verdict"]))
+            if item.get("dt_entry_label"):
+                tags.append(str(item["dt_entry_label"]))
             if item.get("orange_highlight"):
                 tags.append("🔥橘框")
-            if item.get("inst_streak_label"):
-                tags.append(str(item["inst_streak_label"]))
-            tag_str = f" [{' '.join(tags)}]" if tags else ""
-            c_score = item.get("consensus_score")
+            tag_str = f" [{' · '.join(tags)}]" if tags else ""
+            c_score = item.get("dt_final_score") if item.get("dt_final_score") is not None else item.get("consensus_score")
             price = item.get("price")
             chg = item.get("change_pct")
+            tm = item.get("dt_tm") if isinstance(item.get("dt_tm"), dict) else {}
+            tm_str = ""
+            if tm.get("p_target") is not None and tm.get("avg_R") is not None:
+                tm_str = f" · 時光機達標 `{tm['p_target'] * 100:.0f}%` (均R `{tm['avg_R']:+.2f}`)"
             chg_str = f"{chg:+.2f}%" if isinstance(chg, (int, float)) else "--"
             price_str = f"{price:.2f}" if isinstance(price, (int, float)) else "--"
             score_str = f"{c_score:.1f}" if isinstance(c_score, (int, float)) else "--"
             lines.append(
                 f"{idx}. **{item.get('stock_name')} ({item.get('base_code')})**{tag_str} — "
-                f"共識 `{score_str}` · 現價 `{price_str}` ({chg_str})"
+                f"主評分 `{score_str}` · 現價 `{price_str}` ({chg_str}){tm_str}"
             )
 
     if pages_url:
         lines.append("")
-        lines.append(f"🔗 **開啟互動戰情室（支援 1366 / 1080P / 4K 與盤中即時報價）**：{pages_url}")
+        lines.append(f"🔗 **開啟互動戰情室（含 10,000 次時光機扇形圖與部位試算）**：{pages_url}")
 
     return "\n".join(lines)
 
@@ -604,14 +805,18 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         len(target_codes),
     )
 
-    # 3. Run DSA AI analysis (or deterministic quant fallback if no AI keys / --no-ai).
+    # 3. Run DSA AI auxiliary analysis (never skip due to old cloud_quant fallback cache).
     analyzed_count = 0
     pending_codes = (
         list(target_codes)
         if args.force_reanalyze
-        else _filter_stale_targets(target_codes, freshness_hours=args.freshness_hours)
+        else _filter_stale_targets(
+            target_codes,
+            freshness_hours=args.freshness_hours,
+            require_ai=bool(llm_meta["ai_enabled"]),
+        )
     )
-    logger.info("[CloudCockpit] Pending analysis targets: %d / %d", len(pending_codes), len(target_codes))
+    logger.info("[CloudCockpit] Pending DSA auxiliary analysis targets: %d / %d", len(pending_codes), len(target_codes))
 
     if llm_meta["ai_enabled"] and pending_codes:
         from src.core.pipeline import StockAnalysisPipeline
@@ -625,11 +830,11 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 merge_notification=False,
             )
             analyzed_count = len(results or [])
-            logger.info("[CloudCockpit] AI pipeline completed (%d/%d results)", analyzed_count, len(pending_codes))
+            logger.info("[CloudCockpit] DSA AI auxiliary pipeline completed (%d/%d results)", analyzed_count, len(pending_codes))
         except Exception as pipe_exc:
-            logger.error("[CloudCockpit] AI pipeline encountered error: %s", pipe_exc)
+            logger.error("[CloudCockpit] DSA AI auxiliary pipeline encountered error: %s", pipe_exc)
 
-    # Fill any unanalyzed targets with trend-aware deterministic quant fallback so Top 35 & Watchlist are complete.
+    # Fill any unanalyzed targets with trend-aware deterministic quant fallback so DSA aux layer is always populated.
     if target_codes:
         fallback_saved = _persist_quant_fallback_records(
             target_codes,
@@ -638,7 +843,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         )
         analyzed_count += fallback_saved
 
-    # 4. Aggregate Watchlist Cockpit + Dual-Engine Comparison & write static Pages.
+    # 4. Aggregate Watchlist Cockpit + Dual-Engine Comparison, then run Day-Trader-Skill PRIMARY engine.
     watchlist_board = build_watchlist_board(watchlist_codes, force_refresh=True)
     # Enrich watchlist items with Radar watchlist groups (自選股1..5) and STOCK_SERIES telemetry when missing.
     watchlist_board["watchlist_groups"] = radar_watchlist_groups
@@ -661,15 +866,6 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 item["dividend_yield"] = r_ser.get("dividend_yield")
             if r_ser.get("name") and (not item.get("stock_name") or item.get("stock_name") == item.get("base_code")):
                 item["stock_name"] = r_ser["name"]
-    wl_items = list(watchlist_board.get("items") or [])
-    watchlist_board["summary"] = {
-        "analyzed_today": sum(1 for x in wl_items if x.get("sentiment_score") is not None),
-        "buy_count": sum(1 for x in wl_items if x.get("action") == "buy"),
-        "hold_count": sum(1 for x in wl_items if x.get("action") == "hold"),
-        "sell_count": sum(1 for x in wl_items if x.get("action") == "sell"),
-        "rising_count": sum(1 for x in wl_items if (x.get("change_pct") or 0) > 0),
-        "falling_count": sum(1 for x in wl_items if (x.get("change_pct") or 0) < 0),
-    }
 
     comparison = build_dual_engine_comparison(
         watchlist_codes=watchlist_codes,
@@ -677,6 +873,47 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         force_refresh_quotes=True,
     )
 
+    # 4b. Run Day-Trader-Skill PRIMARY engine across all watchlist & comparison stocks (10,000 Monte Carlo replays + 5m ORB).
+    from src.services.day_trader_engine import run_day_trader_batch
+
+    dt_context: Dict[str, Dict[str, Any]] = {}
+    dt_universe: List[str] = []
+    seen_dt: set[str] = set()
+    for it in (watchlist_board.get("items") or []):
+        sc = str(it.get("stock_code") or "").upper()
+        if sc and sc not in seen_dt:
+            seen_dt.add(sc)
+            dt_universe.append(sc)
+        if sc:
+            dt_context.setdefault(sc, {})["dsa_score"] = it.get("sentiment_score")
+    for it in (comparison.get("all_items") or []):
+        sc = str(it.get("stock_code") or "").upper()
+        if sc and sc not in seen_dt:
+            seen_dt.add(sc)
+            dt_universe.append(sc)
+        if sc:
+            ctx = dt_context.setdefault(sc, {})
+            ctx["is_disposal"] = bool(it.get("is_disposal"))
+            ctx["is_notice"] = bool(it.get("is_notice"))
+            ctx["inst_streak_days"] = it.get("inst_streak_days")
+            ctx["radar_score"] = it.get("radar_score")
+            if it.get("dsa_score") is not None:
+                ctx["dsa_score"] = it.get("dsa_score")
+
+    dt_results = run_day_trader_batch(
+        dt_universe,
+        context_by_code=dt_context,
+        max_workers=args.max_workers,
+        replays=10000,
+        fetch_intraday=True,
+    )
+    apply_daytrader_primary_layer(
+        watchlist_board=watchlist_board,
+        comparison=comparison,
+        dt_results=dt_results,
+    )
+
+    primary_engine_label = f"DayTrader 主引擎 (10,000次回測) ＋ {llm_meta['ai_mode_label']} 輔助"
     run_meta = {
         "generated_at": datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds"),
         "trade_date": (
@@ -684,12 +921,12 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
             or now_tpe.strftime("%Y-%m-%d")
         ),
         "run_label": run_label,
-        "ai_mode_label": llm_meta["ai_mode_label"],
+        "ai_mode_label": primary_engine_label,
         "ai_engine_detail": llm_meta["ai_engine_detail"],
         "radar_source_url": radar_url,
         "radar_trade_date": (comparison.get("active_snapshot") or {}).get("trade_date") or now_tpe.strftime("%Y-%m-%d"),
         "pages_url": pages_url,
-        "analyzed_count": analyzed_count,
+        "analyzed_count": len(dt_results) or analyzed_count,
     }
 
     out_meta = write_cloud_cockpit_pages(
