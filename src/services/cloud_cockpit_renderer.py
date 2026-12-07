@@ -527,6 +527,14 @@ def render_cloud_cockpit_html(
   .b-purple {{ background: rgba(167, 139, 250, 0.16); color: #c4b5fd; border-color: rgba(167, 139, 250, 0.38); }}
   .b-pass {{ background: rgba(16, 185, 129, 0.18); color: #34d399; border-color: rgba(16, 185, 129, 0.45); }}
   .b-block {{ background: rgba(244, 63, 94, 0.16); color: #fda4af; border-color: rgba(244, 63, 94, 0.45); }}
+  html[data-theme="light"] .b-pass {{ background: rgba(16, 185, 129, 0.14); color: #047857; border-color: rgba(16, 185, 129, 0.45); }}
+  html[data-theme="light"] .b-block {{ background: rgba(225, 29, 72, 0.11); color: #be123c; border-color: rgba(225, 29, 72, 0.38); }}
+  html[data-theme="light"] .b-up {{ background: rgba(220, 38, 38, 0.10); color: #b91c1c; border-color: rgba(220, 38, 38, 0.32); }}
+  html[data-theme="light"] .b-down {{ background: rgba(22, 163, 74, 0.11); color: #15803d; border-color: rgba(22, 163, 74, 0.34); }}
+  html[data-theme="light"] .b-amber {{ background: rgba(217, 119, 6, 0.12); color: #b45309; border-color: rgba(217, 119, 6, 0.36); }}
+  html[data-theme="light"] .b-orange {{ background: rgba(234, 88, 12, 0.12); color: #c2410c; border-color: rgba(234, 88, 12, 0.40); }}
+  html[data-theme="light"] .b-purple {{ background: rgba(124, 58, 237, 0.11); color: #6d28d9; border-color: rgba(124, 58, 237, 0.34); }}
+  html[data-theme="light"] .b-accent {{ background: rgba(2, 132, 199, 0.11); color: #0369a1; border-color: rgba(2, 132, 199, 0.34); }}
   .stock-card.pass-card {{ border-color: rgba(56, 189, 248, 0.48); }}
   .stock-card.block-card {{ opacity: 0.90; border-color: rgba(148, 163, 184, 0.25); }}
 
@@ -794,13 +802,20 @@ def render_cloud_cockpit_html(
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text-2);
-    border-radius: 7px;
-    padding: 4px 9px;
-    font-size: 0.75rem;
+    border-radius: 6px;
+    padding: 3px 7px;
+    font-size: 0.72rem;
     font-weight: 700;
     cursor: pointer;
     transition: all 0.14s ease;
     white-space: nowrap;
+  }}
+  .tf-sep {{
+    width: 1px;
+    height: 15px;
+    background: var(--border-strong);
+    margin: 0 3px;
+    display: inline-block;
   }}
   .tf-btn:hover {{ border-color: var(--accent); color: var(--text); }}
   .tf-btn.active {{
@@ -876,7 +891,7 @@ def render_cloud_cockpit_html(
     border-radius: 999px;
   }}
   .tm-mini-bar {{
-    width: 78px;
+    width: 64px;
     height: 6px;
     border-radius: 999px;
     overflow: hidden;
@@ -884,7 +899,7 @@ def render_cloud_cockpit_html(
     background: rgba(148, 163, 184, 0.2);
     margin: 2px 0 2px auto;
   }}
-  .sig-wrap {{ display: flex; flex-wrap: wrap; gap: 3px; max-width: 215px; white-space: normal; }}
+  .sig-wrap {{ display: flex; flex-wrap: wrap; gap: 3px; max-width: 172px; white-space: normal; }}
   .sig-danger {{ background: rgba(220, 38, 38, 0.85); color: #fff; border-color: rgba(248, 113, 113, 0.6); }}
 
   /* Stock Detail Modal */
@@ -969,8 +984,9 @@ def render_cloud_cockpit_html(
     overflow-x: auto;
     box-shadow: var(--shadow);
   }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 0.8rem; }}
-  th, td {{ padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 0.76rem; }}
+  th, td {{ padding: 7px 6px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }}
+  html[data-display-mode="1366"] th, html[data-display-mode="1366"] td {{ padding: 6px 4px; font-size: 0.73rem; }}
   th {{
     background: var(--surface-2);
     color: var(--muted);
@@ -1120,31 +1136,48 @@ def render_cloud_cockpit_html(
   var LS_THEME_KEY = "dsa_cloud_theme_v1";
   var LS_WL_ADDED_KEY = "dsa_cloud_wl_added_v1";
   var LS_WL_REMOVED_KEY = "dsa_cloud_wl_removed_v1";
+  var LS_WL_GROUPS_KEY = "dsa_cloud_wl_groups_v1";
   var LS_BUDGET_KEY = "dsa_cloud_dt_budget_v1";
   var LS_MAXLOSS_KEY = "dsa_cloud_dt_maxloss_v1";
   var LS_PINNED_KEY = "dsa_cloud_pinned_v1";
   var LS_TF_KEY = "dsa_cloud_tf_v1";
   var LIVE_QUOTE_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/";
+  var LIVE_HISTORY_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/charting/history";
   var INITIAL_CLOUD_WL = Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items.slice() : [];
   var localWlAdded = [];
   var localWlRemoved = [];
+  var localWlGroups = {{}};
   var pinnedCodes = [];
 
   var TF_OPTIONS = [
-    {{ key: "1d", label: "1日" }},
-    {{ key: "2d", label: "2日" }},
-    {{ key: "3d", label: "3日" }},
-    {{ key: "5d", label: "5日" }},
-    {{ key: "10d", label: "10日" }},
-    {{ key: "3w", label: "3週" }},
-    {{ key: "1m", label: "1月" }},
-    {{ key: "2m", label: "2月" }},
-    {{ key: "3m", label: "3月" }},
-    {{ key: "4m", label: "4月" }},
-    {{ key: "6m", label: "6月" }}
+    {{ key: "1d", label: "1日", days: 1 }},
+    {{ key: "2d", label: "2日", days: 2 }},
+    {{ key: "3d", label: "3日", days: 3 }},
+    {{ key: "4d", label: "4日", days: 4 }},
+    {{ key: "5d", label: "5日", days: 5 }},
+    {{ key: "7d", label: "7日", days: 7 }},
+    {{ key: "10d", label: "10日", days: 10, sepAfter: true }},
+    {{ key: "11d", label: "11日", days: 11 }},
+    {{ key: "12d", label: "12日", days: 12 }},
+    {{ key: "13d", label: "13日", days: 13 }},
+    {{ key: "14d", label: "14日", days: 14 }},
+    {{ key: "15d", label: "15日", days: 15 }},
+    {{ key: "16d", label: "16日", days: 16 }},
+    {{ key: "18d", label: "18日", days: 18 }},
+    {{ key: "1m", label: "1月", days: 20 }},
+    {{ key: "21d", label: "21日", days: 21 }},
+    {{ key: "23d", label: "23日", days: 23 }},
+    {{ key: "24d", label: "24日", days: 24, sepAfter: true }},
+    {{ key: "1.5m", label: "1.5月", days: 30 }},
+    {{ key: "2m", label: "2月", days: 40 }},
+    {{ key: "2.5m", label: "2.5月", days: 50 }},
+    {{ key: "3m", label: "3月", days: 60 }},
+    {{ key: "4m", label: "4月", days: 80 }},
+    {{ key: "6m", label: "6月", days: 120 }}
   ];
   var TF_LABEL_MAP = {{}};
-  TF_OPTIONS.forEach(function(o) {{ TF_LABEL_MAP[o.key] = o.label; }});
+  var TF_DAYS_MAP = {{}};
+  TF_OPTIONS.forEach(function(o) {{ TF_LABEL_MAP[o.key] = o.label; TF_DAYS_MAP[o.key] = o.days; }});
 
   var savedBudget = 500000;
   var savedMaxLoss = 5000;
@@ -1341,6 +1374,7 @@ def render_cloud_cockpit_html(
   function saveLocalWatchlistState() {{
     try {{ localStorage.setItem(LS_WL_ADDED_KEY, JSON.stringify(localWlAdded)); }} catch (e) {{}}
     try {{ localStorage.setItem(LS_WL_REMOVED_KEY, JSON.stringify(localWlRemoved)); }} catch (e) {{}}
+    try {{ localStorage.setItem(LS_WL_GROUPS_KEY, JSON.stringify(localWlGroups)); }} catch (e) {{}}
   }}
 
   function loadLocalWatchlistState() {{
@@ -1352,6 +1386,35 @@ def render_cloud_cockpit_html(
       var r = JSON.parse(localStorage.getItem(LS_WL_REMOVED_KEY) || "[]");
       localWlRemoved = Array.isArray(r) ? r.map(normBaseCode).filter(Boolean) : [];
     }} catch (e) {{ localWlRemoved = []; }}
+    try {{
+      var g = JSON.parse(localStorage.getItem(LS_WL_GROUPS_KEY) || "{{}}");
+      localWlGroups = (g && typeof g === "object" && !Array.isArray(g)) ? g : {{}};
+    }} catch (e) {{ localWlGroups = {{}}; }}
+  }}
+
+  function dedupeStrings(arr) {{
+    var out = [], seen = {{}};
+    (Array.isArray(arr) ? arr : []).forEach(function(s) {{
+      var t = String(s || "").trim();
+      if (t && !seen[t]) {{ seen[t] = true; out.push(t); }}
+    }});
+    return out;
+  }}
+
+  function resolveTokenToCode(rawTok) {{
+    var tok = String(rawTok || "").trim();
+    if (!tok) return "";
+    var upper = tok.toUpperCase();
+    var base = normBaseCode(upper);
+    if (/^[0-9A-Z]{{4,6}}$/.test(base) && /^[0-9]/.test(base)) return normFullTwCode(upper);
+    // Allow Chinese stock name lookup across all loaded stocks
+    var pool = (Array.isArray(DATA.all_items) ? DATA.all_items : []).concat(INITIAL_CLOUD_WL);
+    for (var i = 0; i < pool.length; i++) {{
+      if (pool[i] && String(pool[i].stock_name || "").trim() === tok) {{
+        return pool[i].stock_code || normFullTwCode(pool[i].base_code);
+      }}
+    }}
+    return "";
   }}
 
   function findDualItemByBase(base) {{
@@ -1368,38 +1431,27 @@ def render_cloud_cockpit_html(
     var base = normBaseCode(full);
     var dual = findDualItemByBase(base);
     if (dual) {{
-      return {{
-        stock_code: dual.stock_code,
-        base_code: dual.base_code || base,
-        stock_name: dual.stock_name || nameHint || base,
-        market_badge: dual.market_badge || (full.endsWith(".TWO") ? "上櫃" : "上市"),
-        price: dual.price,
-        change_pct: dual.change_pct,
-        sparkline: dual.sparkline || [],
-        pe_ratio: dual.radar_pe,
-        dividend_yield: dual.radar_yield,
-        foreign_net_lots: dual.radar_foreign_5d != null ? Math.round(dual.radar_foreign_5d / 5) : null,
-        trust_net_lots: dual.radar_trust_5d != null ? Math.round(dual.radar_trust_5d / 5) : null,
-        inst_total_lots: (dual.radar_foreign_5d != null || dual.radar_trust_5d != null)
-          ? Math.round(((dual.radar_foreign_5d || 0) + (dual.radar_trust_5d || 0)) / 5) : null,
-        bias_ma5: dual.dsa_bias_ma5,
-        sentiment_score: dual.dsa_score,
-        action: dual.dsa_action,
-        action_label: dual.dsa_action_label,
-        trend_prediction: dual.consensus_label || "雙引擎名單",
-        confidence_level: "中",
-        ideal_buy: dual.dsa_ideal_buy,
-        stop_loss: dual.dsa_stop_loss,
-        take_profit: dual.dsa_take_profit,
-        one_sentence: dual.dsa_one_sentence || "已從雙引擎名單加入網頁自選追蹤。",
-        mops_count: 0,
-        mops_latest_title: null,
-        model_used: "網頁自選(已帶入雙引擎)",
-        yahoo_url: dual.yahoo_url || ("https://tw.stock.yahoo.com/quote/" + full),
-        twse_url: dual.twse_url || "https://mis.twse.com.tw/",
-        mops_url: dual.mops_url || "https://mops.twse.com.tw/",
-        is_local_added: true
-      }};
+      var cloned = Object.assign({{}}, dual);
+      cloned.stock_code = dual.stock_code;
+      cloned.base_code = dual.base_code || base;
+      cloned.stock_name = dual.stock_name || nameHint || base;
+      cloned.market_badge = dual.market_badge || (full.endsWith(".TWO") ? "上櫃" : "上市");
+      cloned.pe_ratio = dual.radar_pe != null ? dual.radar_pe : dual.pe_ratio;
+      cloned.dividend_yield = dual.radar_yield != null ? dual.radar_yield : dual.dividend_yield;
+      cloned.foreign_net_lots = dual.radar_foreign_5d != null ? Math.round(dual.radar_foreign_5d / 5) : null;
+      cloned.trust_net_lots = dual.radar_trust_5d != null ? Math.round(dual.radar_trust_5d / 5) : null;
+      cloned.inst_total_lots = (dual.radar_foreign_5d != null || dual.radar_trust_5d != null)
+        ? Math.round(((dual.radar_foreign_5d || 0) + (dual.radar_trust_5d || 0)) / 5) : null;
+      cloned.bias_ma5 = dual.dsa_bias_ma5;
+      cloned.sentiment_score = dual.dt_final_score != null ? dual.dt_final_score : dual.dsa_score;
+      cloned.action = dual.dt_action || dual.dsa_action;
+      cloned.action_label = dual.dt_action_label || dual.dsa_action_label;
+      cloned.ideal_buy = dual.dsa_ideal_buy;
+      cloned.stop_loss = dual.dsa_stop_loss;
+      cloned.take_profit = dual.dsa_take_profit;
+      cloned.one_sentence = dual.dsa_aux_summary || dual.dsa_one_sentence || "已帶入 DayTrader 主引擎數據。";
+      cloned.is_local_added = true;
+      return cloned;
     }}
     return {{
       stock_code: full,
@@ -1444,7 +1496,13 @@ def render_cloud_cockpit_html(
       var b = normBaseCode(it.base_code || it.stock_code);
       if (!b || removedSet[b] || seen[b]) return;
       seen[b] = true;
-      merged.push(it);
+      var clone = Object.assign({{}}, it);
+      if (Array.isArray(localWlGroups[b])) {{
+        clone.radar_groups = dedupeStrings(localWlGroups[b]);
+      }} else {{
+        clone.radar_groups = dedupeStrings(it.radar_groups || []);
+      }}
+      merged.push(clone);
     }});
 
     localWlAdded.forEach(function(rec) {{
@@ -1455,6 +1513,10 @@ def render_cloud_cockpit_html(
       if (rec.price != null) entry.price = rec.price;
       if (rec.change_pct != null) entry.change_pct = rec.change_pct;
       if (rec.stock_name && entry.stock_name === b) entry.stock_name = rec.stock_name;
+      if (rec.dt_hydrated && typeof rec.dt_hydrated === "object") {{
+        Object.assign(entry, rec.dt_hydrated);
+      }}
+      entry.radar_groups = dedupeStrings(Array.isArray(localWlGroups[b]) ? localWlGroups[b] : (rec.radar_groups || []));
       merged.push(entry);
     }});
 
@@ -1483,46 +1545,85 @@ def render_cloud_cockpit_html(
   function addWatchlistCodesFromInput(rawInput) {{
     var tokens = String(rawInput || "").split(/[,;\\s、]+/).map(function(s) {{ return s.trim(); }}).filter(Boolean);
     if (!tokens.length) {{
-      showToast("請輸入台股代號（例如 2330 或 00878）");
+      showToast("請輸入台股代號或股名（例如 2330 或 00878）");
       return;
     }}
+    var targetGroup = (state.tab === "watchlist" && state.wlGroup && state.wlGroup !== "all") ? state.wlGroup : "";
     var addedNow = [];
+    var needHydrate = [];
     tokens.forEach(function(tok) {{
-      var full = normFullTwCode(tok);
+      var full = resolveTokenToCode(tok);
       var base = normBaseCode(full);
-      if (!/^[0-9A-Z]{{4,6}}$/.test(base)) return;
+      if (!base) return;
       localWlRemoved = localWlRemoved.filter(function(x) {{ return x !== base; }});
-      var inCloud = INITIAL_CLOUD_WL.some(function(x) {{ return normBaseCode(x.base_code || x.stock_code) === base; }});
-      var inAdded = localWlAdded.some(function(x) {{ return normBaseCode(x.base_code || x.stock_code) === base; }});
-      if (!inCloud && !inAdded) {{
-        var dual = findDualItemByBase(base);
+      var cloudItem = INITIAL_CLOUD_WL.find(function(x) {{ return normBaseCode(x.base_code || x.stock_code) === base; }});
+      var addedItem = localWlAdded.find(function(x) {{ return normBaseCode(x.base_code || x.stock_code) === base; }});
+      var dual = findDualItemByBase(base);
+
+      // Update group membership (keep existing groups + append active group if any)
+      var curGroups = Array.isArray(localWlGroups[base])
+        ? localWlGroups[base].slice()
+        : dedupeStrings((cloudItem && cloudItem.radar_groups) || (addedItem && addedItem.radar_groups) || []);
+      if (targetGroup && curGroups.indexOf(targetGroup) < 0) {{
+        curGroups.push(targetGroup);
+      }}
+      if (curGroups.length) localWlGroups[base] = dedupeStrings(curGroups);
+
+      if (!cloudItem && !addedItem) {{
         localWlAdded.push({{
           stock_code: dual ? dual.stock_code : full,
           base_code: base,
-          stock_name: dual ? dual.stock_name : base
+          stock_name: dual ? dual.stock_name : base,
+          radar_groups: curGroups
         }});
+        if (!dual || !Array.isArray(dual.dt_chart_bars) || dual.dt_chart_bars.length < 20) {{
+          needHydrate.push(base);
+        }}
+      }} else if (addedItem) {{
+        addedItem.radar_groups = curGroups;
+        if (!addedItem.dt_hydrated) needHydrate.push(base);
       }}
       addedNow.push(base);
     }});
     if (!addedNow.length) {{
-      showToast("未辨識到有效台股代號（請輸入 4~6 碼代號）");
+      showToast("未辨識到有效台股代號（請輸入 4~6 碼代號，例如 2330、00878）");
       return;
     }}
     saveLocalWatchlistState();
     rebuildWatchlistAndFlags();
     if (state.tab === "watchlist") {{
-      state.wlGroup = "all";
       state.wlFilter = "all";
       state.wlSearch = "";
+      state.pinnedOnly = false;
     }}
     renderAll();
-    showToast("✓ 已加入自選：" + addedNow.join(", ") + "，正在同步即時報價…");
+    var grpMsg = targetGroup ? ("「" + targetGroup + "」") : "自選清單";
+    showToast("✓ 已加入" + grpMsg + "：" + addedNow.join(", ") + "，正在即時抓取 K 線與 DayTrader 分析…");
     refreshLiveQuotes(true);
+    if (needHydrate.length) {{
+      hydrateLocalStocksFromCnyes(needHydrate);
+    }}
   }}
 
   function removeWatchlistCode(rawCode) {{
     var base = normBaseCode(rawCode);
     if (!base) return;
+    var activeGroup = (state.tab === "watchlist" && state.wlGroup && state.wlGroup !== "all") ? state.wlGroup : "";
+    if (activeGroup) {{
+      var curItem = (DATA.watchlist_items || []).find(function(x) {{ return normBaseCode(x.base_code || x.stock_code) === base; }});
+      var curGrps = dedupeStrings((curItem && curItem.radar_groups) || localWlGroups[base] || []);
+      var nextGrps = curGrps.filter(function(g) {{ return g !== activeGroup; }});
+      if (nextGrps.length > 0) {{
+        localWlGroups[base] = nextGrps;
+        localWlAdded.forEach(function(r) {{ if (normBaseCode(r.base_code || r.stock_code) === base) r.radar_groups = nextGrps; }});
+        saveLocalWatchlistState();
+        rebuildWatchlistAndFlags();
+        renderAll();
+        showToast("已將 " + base + " 移出「" + activeGroup + "」");
+        return;
+      }}
+    }}
+    delete localWlGroups[base];
     localWlAdded = localWlAdded.filter(function(x) {{ return normBaseCode(x.base_code || x.stock_code) !== base; }});
     var inCloud = INITIAL_CLOUD_WL.some(function(x) {{ return normBaseCode(x.base_code || x.stock_code) === base; }});
     if (inCloud && localWlRemoved.indexOf(base) < 0) {{
@@ -1532,6 +1633,319 @@ def render_cloud_cockpit_html(
     rebuildWatchlistAndFlags();
     renderAll();
     showToast("已從網頁自選移除 " + base);
+  }}
+
+  /* === Client-Side DayTrader Analysis for Newly Added Watchlist Stocks (via CNYES CORS History) === */
+  function jsEma(vals, period) {{
+    if (!vals.length) return [];
+    var k = 2 / (period + 1);
+    var out = [vals[0]];
+    for (var i = 1; i < vals.length; i++) out.push(vals[i] * k + out[i - 1] * (1 - k));
+    return out;
+  }}
+
+  function computeTfFromChartBars(bars, nDays, label) {{
+    if (!Array.isArray(bars) || bars.length < 2) return null;
+    var closes = bars.map(function(b) {{ return Number(b[4]); }});
+    var lastC = closes[closes.length - 1];
+    if (!(lastC > 0)) return null;
+    var winLen = Math.min(nDays, bars.length);
+    var win = bars.slice(bars.length - winLen);
+    var refC = bars.length > nDays ? Number(bars[bars.length - nDays - 1][4]) : (Number(win[0][1]) || Number(win[0][4]));
+    var ret = refC > 0 ? Number((((lastC / refC) - 1) * 100).toFixed(2)) : 0;
+    var aggO = Number(win[0][1]);
+    var aggH = Math.max.apply(null, win.map(function(b) {{ return Number(b[2]); }}));
+    var aggL = Math.min.apply(null, win.map(function(b) {{ return Number(b[3]); }}));
+    var bias = null;
+    if (nDays >= 2 && closes.length >= nDays) {{
+      var sumN = 0;
+      for (var i = closes.length - nDays; i < closes.length; i++) sumN += closes[i];
+      var maN = sumN / nDays;
+      if (maN > 0) bias = Number((((lastC - maN) / maN) * 100).toFixed(2));
+    }} else if (nDays === 1 && closes.length >= 5) {{
+      var s5 = 0;
+      for (var j = closes.length - 5; j < closes.length; j++) s5 += closes[j];
+      var ma5 = s5 / 5;
+      if (ma5 > 0) bias = Number((((lastC - ma5) / ma5) * 100).toFixed(2));
+    }}
+    var ema12 = jsEma(closes, 12), ema26 = jsEma(closes, 26);
+    var dif = ema12.map(function(v, i) {{ return v - ema26[i]; }});
+    var dea = jsEma(dif, 9);
+    var hist = dif.map(function(v, i) {{ return v - dea[i]; }});
+    var hNow = hist[hist.length - 1], hPrev = hist.length >= 2 ? hist[hist.length - 2] : hNow;
+    if (nDays > 5) {{
+      var sub = Math.max(2, Math.min(hist.length, Math.floor(nDays / 4)));
+      var sNow = 0, sPrev = 0, prevCnt = 0;
+      for (var a = hist.length - sub; a < hist.length; a++) sNow += hist[a];
+      hNow = sNow / sub;
+      for (var b = Math.max(0, hist.length - 2 * sub); b < hist.length - sub; b++) {{ sPrev += hist[b]; prevCnt++; }}
+      hPrev = prevCnt ? (sPrev / prevCnt) : hNow;
+    }}
+    var macdNorm = Number(((hNow / lastC) * 100).toFixed(3));
+    var trapWin = bars.slice(Math.max(0, bars.length - Math.max(nDays, 20)));
+    var totV = 0, abvV = 0;
+    trapWin.forEach(function(b) {{
+      var typ = (Number(b[2]) + Number(b[3]) + Number(b[4])) / 3;
+      var w = Math.max(1, Number(b[5]) || 1);
+      totV += w;
+      if (typ > lastC * 1.003) abvV += w;
+    }});
+    var trapped = totV > 0 ? Math.round((abvV / totV) * 100) : 0;
+    var sumV = 0;
+    win.forEach(function(b) {{ sumV += Number(b[5]) || 0; }});
+    return {{
+      label: label,
+      days: nDays,
+      ret: ret,
+      o: Number(aggO.toFixed(2)),
+      h: Number(aggH.toFixed(2)),
+      l: Number(aggL.toFixed(2)),
+      c: Number(lastC.toFixed(2)),
+      bias: bias,
+      macd: macdNorm,
+      macd_up: hNow >= hPrev,
+      trapped: trapped,
+      vol_lots: Math.round(sumV / win.length)
+    }};
+  }}
+
+  function analyzeChartBarsClientSide(bars) {{
+    if (!Array.isArray(bars) || bars.length < 15) return null;
+    var closes = bars.map(function(b) {{ return Number(b[4]); }});
+    var lastC = closes[closes.length - 1];
+    var prevC = closes[closes.length - 2];
+    var chg = prevC > 0 ? Number((((lastC / prevC) - 1) * 100).toFixed(2)) : 0;
+    var ma5 = closes.slice(-5).reduce(function(a, b) {{ return a + b; }}, 0) / 5;
+    var ma20 = closes.length >= 20 ? (closes.slice(-20).reduce(function(a, b) {{ return a + b; }}, 0) / 20) : ma5;
+    var bias5 = ma5 > 0 ? Number((((lastC - ma5) / ma5) * 100).toFixed(2)) : 0;
+
+    var upStreak = 0, downStreak = 0;
+    for (var i = closes.length - 1; i > 0; i--) {{
+      if (closes[i] > closes[i - 1]) {{ if (downStreak) break; upStreak++; }}
+      else if (closes[i] < closes[i - 1]) {{ if (upStreak) break; downStreak++; }}
+      else break;
+    }}
+    var ret5 = closes.length >= 6 ? Number((((lastC / closes[closes.length - 6]) - 1) * 100).toFixed(2)) : 0;
+
+    // Wilder RSI14
+    var gains = 0, losses = 0;
+    for (var r = 1; r <= 14; r++) {{
+      var d = closes[r] - closes[r - 1];
+      if (d > 0) gains += d; else losses -= d;
+    }}
+    var ag = gains / 14, al = losses / 14;
+    for (var r2 = 15; r2 < closes.length; r2++) {{
+      var d2 = closes[r2] - closes[r2 - 1];
+      ag = (ag * 13 + Math.max(0, d2)) / 14;
+      al = (al * 13 + Math.max(0, -d2)) / 14;
+    }}
+    var rsi14 = al <= 1e-9 ? 100 : Number((100 - 100 / (1 + ag / al)).toFixed(1));
+
+    // ATR14
+    var trs = [];
+    for (var k = Math.max(1, bars.length - 25); k < bars.length; k++) {{
+      var pc = Number(bars[k - 1][4]), h = Number(bars[k][2]), l = Number(bars[k][3]);
+      trs.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+    }}
+    var atr14 = trs.length ? trs.reduce(function(a, b) {{ return a + b; }}, 0) / trs.length : lastC * 0.02;
+    var atrPct = Number(((atr14 / lastC) * 100).toFixed(2));
+
+    var setups = [], setupLabels = [];
+    if (closes.length >= 21) {{
+      var hi20 = Math.max.apply(null, closes.slice(-21, -1));
+      if (lastC > hi20) {{ setups.push("breakout_20d"); setupLabels.push("20日新高突破"); }}
+      var ma20p = closes.slice(-21, -1).reduce(function(a, b) {{ return a + b; }}, 0) / 20;
+      if (prevC < ma20p && lastC > ma20) {{ setups.push("reclaim_ma20"); setupLabels.push("站回月線 MA20"); }}
+    }}
+    var regime = (lastC > ma5 && ma5 > ma20 && downStreak === 0) ? "strong_bull"
+      : (lastC > ma20 && downStreak < 2) ? "bull"
+      : (lastC < ma5 && lastC < ma20 && (downStreak >= 2 || ret5 <= -3)) ? "downtrend"
+      : (lastC < ma5 || lastC < ma20) ? "weak" : "range";
+
+    var swingLow5 = Math.min.apply(null, bars.slice(-5).map(function(b) {{ return Number(b[3]); }}));
+    var rawStop = Math.max(lastC - 1.5 * atr14, swingLow5 * 0.995);
+    var stopPx = Number(Math.min(lastC * 0.98, Math.max(lastC * 0.925, rawStop)).toFixed(2));
+    var risk = Math.max(0.05, lastC - stopPx);
+    var riskPct = Number(((risk / lastC) * 100).toFixed(2));
+    var targetPx = Number((lastC + 1.5 * risk).toFixed(2));
+    var targetR = Number(((targetPx - lastC) / risk).toFixed(2));
+
+    // Deterministic seeded 1,500-replay 10-day Time Machine right in browser
+    var ratios = [];
+    var recBars = bars.slice(-90);
+    for (var m = 1; m < recBars.length; m++) {{
+      var bpc = Number(recBars[m - 1][4]);
+      if (bpc > 0) {{
+        var tup = [Number(recBars[m][2]) / bpc, Number(recBars[m][3]) / bpc, Number(recBars[m][4]) / bpc];
+        ratios.push(tup);
+        if (m >= recBars.length - 25) ratios.push(tup);
+      }}
+    }}
+    var seed = 19;
+    function nextRand() {{ seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }}
+    var REPLAYS = 1500, nT = 0, nS = 0, nG = 0, rSum = 0, endC = [];
+    var bandCols = [];
+    for (var dIdx = 0; dIdx <= 10; dIdx++) bandCols.push([]);
+    for (var rep = 0; rep < REPLAYS; rep++) {{
+      var px = lastC, oc = null;
+      if (rep < 400) bandCols[0].push(px);
+      for (var step = 1; step <= 10; step++) {{
+        var rBar = ratios[Math.floor(nextRand() * ratios.length)];
+        if (!oc) {{
+          if (px * rBar[1] <= stopPx) oc = "stop";
+          else if (px * rBar[0] >= targetPx) oc = "target";
+        }}
+        px = px * rBar[2];
+        if (rep < 400) bandCols[step].push(px);
+      }}
+      endC.push(px);
+      if (oc === "target") {{ nT++; nG++; rSum += targetR; }}
+      else if (oc === "stop") {{ nS++; rSum -= 1; }}
+      else {{ if (px > lastC) nG++; rSum += (px - lastC) / risk; }}
+    }}
+    endC.sort(function(a, b) {{ return a - b; }});
+    var pT = Number((nT / REPLAYS).toFixed(4)), pS = Number((nS / REPLAYS).toFixed(4));
+    var pN = Math.max(0, Number((1 - pT - pS).toFixed(4))), pG = Number((nG / REPLAYS).toFixed(4));
+    var avgR = Number((rSum / REPLAYS).toFixed(3));
+    var decided = pT + pS;
+    var be = 1 / (1 + targetR);
+    var share = decided > 0 ? pT / decided : be;
+    var edgePct = Number(((share - be) * 100).toFixed(1));
+    var vTier = Math.abs(share - be) < 0.05 ? "coin_flip" : (share - be >= 0.15 ? "strong_target" : (share - be > 0 ? "lean_target" : (share - be <= -0.15 ? "strong_stop" : "lean_stop")));
+    var vLbl = {{ strong_target: "強勢偏目標", lean_target: "偏多目標", coin_flip: "接近損益兩平", lean_stop: "偏空停損", strong_stop: "高風險停損" }}[vTier];
+    var bands = bandCols.map(function(col) {{
+      col.sort(function(a, b) {{ return a - b; }});
+      return [0.05, 0.25, 0.5, 0.75, 0.95].map(function(q) {{ return Number(col[Math.min(col.length - 1, Math.floor(q * col.length))].toFixed(2)); }});
+    }});
+
+    var blocks = [], warns = [];
+    if (regime === "downtrend") blocks.push("跌破 MA5 與 MA20 呈弱勢空頭，禁止逆勢接刀");
+    else if (downStreak >= 3) blocks.push("日線已連跌 " + downStreak + " 日尚未止穩");
+    if (ret5 <= -6) blocks.push("近 5 日跌幅達 " + ret5.toFixed(1) + "%，短線動能疲弱");
+    if (vTier === "strong_stop" || avgR <= -0.15) blocks.push("時光機回測負期望值（均R " + avgR.toFixed(2) + "）");
+    else if (vTier === "lean_stop" || avgR < -0.02) warns.push("時光機模擬略偏停損（均R " + avgR.toFixed(2) + "）");
+    if (bias5 > 8) warns.push("MA5 正乖離過熱（+" + bias5.toFixed(1) + "%）");
+
+    var verdict = blocks.length ? "BLOCK" : (warns.length ? "WARN" : "PASS");
+    var entryStatus = blocks.length ? "avoid" : (setups.length ? "triggered" : "waiting");
+    var entryLabel = blocks.length ? "轉弱迴避" : (setups.length ? "已觸發進場" : "等待確認");
+    var score = Math.round(Math.max(8, Math.min(92, (verdict === "PASS" ? 66 : (verdict === "WARN" ? 54 : 28)) + avgR * 20 + (setups.length ? 8 : 0))));
+    if (verdict === "BLOCK") score = Math.min(score, 44);
+
+    var tfs = {{}};
+    TF_OPTIONS.forEach(function(o) {{
+      var tf = computeTfFromChartBars(bars, o.days, o.label);
+      if (tf) tfs[o.key] = tf;
+    }});
+
+    return {{
+      price: Number(lastC.toFixed(2)),
+      change_pct: chg,
+      bias_ma5: bias5,
+      sparkline: closes.slice(-10).map(function(v) {{ return Number(v.toFixed(2)); }}),
+      dt_chart_bars: bars.slice(-130),
+      dt_timeframes: tfs,
+      dt_rsi14: rsi14,
+      dt_atr14: Number(atr14.toFixed(2)),
+      dt_atr_pct: atrPct,
+      dt_down_streak: downStreak,
+      dt_up_streak: upStreak,
+      dt_ret_5d_pct: ret5,
+      dt_trend_regime: regime,
+      dt_setups: setups,
+      dt_setup_labels: setupLabels,
+      dt_entry_status: entryStatus,
+      dt_entry_label: entryLabel,
+      dt_entry_reason: setups.length ? ("觸發型態：" + setupLabels.join(" + ")) : (blocks.length ? blocks[0] : "即時 CNYES 歷史 K 線分析完成"),
+      dt_risk_verdict: verdict,
+      dt_risk_label: verdict === "PASS" ? "✅ 風控通過" : (verdict === "WARN" ? "⚠️ 警示觀察" : "⛔ 風控擋下"),
+      dt_block_reasons: blocks,
+      dt_warn_reasons: warns,
+      dt_plan: {{ valid: true, horizon: "swing_10d", entry: Number(lastC.toFixed(2)), stop: stopPx, target: targetPx, risk_per_share: Number(risk.toFixed(2)), risk_pct: riskPct, target_r: targetR, flat_by: "10交易日波段" }},
+      dt_tm: {{
+        mode: "swing_daily",
+        mode_label: "波段10日時光機 (即時1,500次)",
+        replays: REPLAYS,
+        horizon_label: "未來 10 交易日",
+        p_target: pT,
+        p_stop: pS,
+        p_neither: pN,
+        p_green: pG,
+        avg_R: avgR,
+        r_at_target: targetR,
+        edge_pct: edgePct,
+        verdict_tier: vTier,
+        verdict_label: vLbl,
+        verdict_text: vLbl + "：即時 1,500 次模擬先達標 " + (pT * 100).toFixed(1) + "% vs 先停損 " + (pS * 100).toFixed(1) + "%（均R " + (avgR > 0 ? "+" : "") + avgR.toFixed(2) + "）",
+        median_close: Number(endC[Math.floor(endC.length * 0.5)].toFixed(2)),
+        p5_close: Number(endC[Math.floor(endC.length * 0.05)].toFixed(2)),
+        p95_close: Number(endC[Math.floor(endC.length * 0.95)].toFixed(2)),
+        bands: bands,
+        history: {{}}
+      }},
+      dt_primary_score: score,
+      dt_final_score: score,
+      sentiment_score: score,
+      action: verdict === "BLOCK" ? "sell" : (score >= 66 ? "buy" : "hold"),
+      action_label: verdict === "BLOCK" ? "風控迴避" : (score >= 66 ? "偏多布局" : "觀察等待"),
+      ideal_buy: Number(lastC.toFixed(2)),
+      stop_loss: stopPx,
+      take_profit: targetPx,
+      risk_reward_ratio: targetR,
+      one_sentence: "網頁即時補齊 CNYES 160日 K 線與 DayTrader 時光機分析；點「複製 STOCK_LIST」可納入雲端排程。",
+      model_used: "網頁即時 DayTrader"
+    }};
+  }}
+
+  async function hydrateLocalStocksFromCnyes(bases) {{
+    if (!Array.isArray(bases) || !bases.length) return;
+    var nowSec = Math.floor(Date.now() / 1000);
+    var oldSec = nowSec - 260 * 86400;
+    var doneNames = [];
+    for (var i = 0; i < bases.length; i++) {{
+      var b = normBaseCode(bases[i]);
+      if (!b) continue;
+      try {{
+        var url = LIVE_HISTORY_API_BASE + "?symbol=" + encodeURIComponent("TWS:" + b + ":STOCK") + "&resolution=D&from=" + nowSec + "&to=" + oldSec;
+        var resp = await fetch(url);
+        if (!resp.ok) continue;
+        var payload = await resp.json();
+        var d = payload && payload.data;
+        if (!d || !Array.isArray(d.t) || d.t.length < 15) continue;
+        // CNYES returns newest first -> reverse to chronological order
+        var bars = [];
+        for (var idx = d.t.length - 1; idx >= 0; idx--) {{
+          var c = Number(d.c[idx]);
+          if (!(c > 0)) continue;
+          var dt = new Date(Number(d.t[idx]) * 1000 + 8 * 3600 * 1000);
+          var mmdd = String(dt.getUTCMonth() + 1).padStart(2, "0") + "-" + String(dt.getUTCDate()).padStart(2, "0");
+          bars.push([
+            mmdd,
+            Number((Number(d.o[idx]) || c).toFixed(2)),
+            Number((Number(d.h[idx]) || c).toFixed(2)),
+            Number((Number(d.l[idx]) || c).toFixed(2)),
+            Number(c.toFixed(2)),
+            Math.round((Number(d.v[idx]) || 0) / 1000)
+          ]);
+        }}
+        var analyzed = analyzeChartBarsClientSide(bars);
+        if (!analyzed) continue;
+        localWlAdded.forEach(function(rec) {{
+          if (normBaseCode(rec.base_code || rec.stock_code) === b) {{
+            rec.price = analyzed.price;
+            rec.change_pct = analyzed.change_pct;
+            rec.dt_hydrated = analyzed;
+            doneNames.push((rec.stock_name && rec.stock_name !== b ? (rec.stock_name + " ") : "") + b);
+          }}
+        }});
+      }} catch (e) {{}}
+    }}
+    if (doneNames.length) {{
+      saveLocalWatchlistState();
+      rebuildWatchlistAndFlags();
+      renderAll();
+      showToast("✅ 已完成即時 K 線與時光機分析：" + doneNames.join(", "));
+    }}
   }}
 
   function toggleWatchlistCode(rawCode) {{
@@ -1597,6 +2011,15 @@ def render_cloud_cockpit_html(
     var key = tfKey || state.tfKey || "1d";
     var tfs = it && it.dt_timeframes;
     if (tfs && tfs[key]) return tfs[key];
+    // Dynamically compute exact trading-day horizon from 130-day dt_chart_bars if available
+    if (it && Array.isArray(it.dt_chart_bars) && it.dt_chart_bars.length >= 2 && TF_DAYS_MAP[key]) {{
+      var dyn = computeTfFromChartBars(it.dt_chart_bars, TF_DAYS_MAP[key], TF_LABEL_MAP[key] || key);
+      if (dyn) {{
+        if (!it.dt_timeframes) it.dt_timeframes = {{}};
+        it.dt_timeframes[key] = dyn;
+        return dyn;
+      }}
+    }}
     // Graceful fallback if timeframe missing on locally added stock
     var chg = num(it && it.change_pct);
     var bias = num(it && (it.bias_ma5 != null ? it.bias_ma5 : it.dsa_bias_ma5));
@@ -1828,9 +2251,15 @@ def render_cloud_cockpit_html(
       bindBudgetBar();
       return;
     }}
-    var hasLocalDiff = localWlAdded.length > 0 || localWlRemoved.length > 0;
+    var hasLocalDiff = localWlAdded.length > 0 || localWlRemoved.length > 0 || Object.keys(localWlGroups).length > 0;
     var wlGroups = Array.isArray(DATA.watchlist_groups) ? DATA.watchlist_groups : [];
     var allWl = Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : [];
+    var addPlaceholder = (state.wlGroup && state.wlGroup !== "all")
+      ? ("輸入台股代號或股名加入「" + state.wlGroup + "」（如 2330, 00878, 3231）")
+      : "輸入台股代號或股名直接新增自選（如 2330, 00878, 3231）";
+    var addBtnLabel = (state.wlGroup && state.wlGroup !== "all")
+      ? ("＋ 加入 " + state.wlGroup)
+      : "＋ 加入自選";
     var groupRowHtml = "";
     if (wlGroups.length) {{
       var gChips = '<button type="button" class="chip' + (state.wlGroup === "all" ? ' active' : '') + '" data-wl-group="all">📂 全部群組 (' + allWl.length + ')</button>' +
@@ -1861,8 +2290,8 @@ def render_cloud_cockpit_html(
       renderTimeframeBarHtml() +
       renderBudgetBarHtml() +
       '<div class="wl-add-bar">' +
-        '<input type="text" class="input" id="inp-wl-add" style="min-width:240px;flex:1;max-width:360px;" placeholder="輸入台股代號直接新增自選（如 2330, 00878, 3231）" />' +
-        '<button type="button" class="btn" id="btn-wl-add">＋ 加入自選</button>' +
+        '<input type="text" class="input" id="inp-wl-add" style="min-width:260px;flex:1;max-width:400px;" placeholder="' + escHtml(addPlaceholder) + '" />' +
+        '<button type="button" class="btn" id="btn-wl-add">' + escHtml(addBtnLabel) + '</button>' +
         '<button type="button" class="btn" id="btn-wl-copy" title="複製目前自選清單，貼到 GitHub Variables STOCK_LIST 即可讓雲端排程永久分析">📋 複製 STOCK_LIST</button>' +
         (hasLocalDiff ? '<button type="button" class="btn" id="btn-wl-reset">↺ 還原雲端預設</button>' : '') +
       '</div>';
@@ -1873,12 +2302,13 @@ def render_cloud_cockpit_html(
 
   function renderTimeframeBarHtml() {{
     var tfBtns = TF_OPTIONS.map(function(o) {{
-      return '<button type="button" class="tf-btn' + (state.tfKey === o.key ? ' active' : '') + '" data-tf="' + o.key + '">' + escHtml(o.label) + '</button>';
+      return '<button type="button" class="tf-btn' + (state.tfKey === o.key ? ' active' : '') + '" data-tf="' + o.key + '" title="' + o.days + ' 個營業日">' + escHtml(o.label) + '</button>' +
+        (o.sepAfter ? '<span class="tf-sep" aria-hidden="true"></span>' : '');
     }}).join("");
     var pinCnt = pinnedCodes.length;
     return '<div class="tf-bar">' +
       '<div class="tf-group">' +
-        '<span class="tf-lbl">⏱️ 週期：</span>' + tfBtns +
+        '<span class="tf-lbl">⏱️ 營業日趨勢：</span>' + tfBtns +
       '</div>' +
       '<div class="tf-group">' +
         '<button type="button" class="chip' + (state.pinnedOnly ? ' active' : '') + '" id="btn-pinned-only" title="僅顯示已鎖定置頂的標的進行排列比較">📌 鎖定比較 (' + pinCnt + ')</button>' +
@@ -2131,6 +2561,7 @@ def render_cloud_cockpit_html(
     if (resetBtn) resetBtn.addEventListener("click", function() {{
       localWlAdded = [];
       localWlRemoved = [];
+      localWlGroups = {{}};
       saveLocalWatchlistState();
       rebuildWatchlistAndFlags();
       renderAll();
@@ -2346,10 +2777,12 @@ def render_cloud_cockpit_html(
       }}
       if (it.orange_highlight) sigs.push('<span class="badge b-orange">🔥橘框</span>');
 
-      var indTag = it.radar_industry || (Array.isArray(it.radar_groups) && it.radar_groups.length ? it.radar_groups[0] : (it.market_badge || "上市"));
+      var indTag = it.radar_industry || (/^00/.test(base) ? "ETF" : (it.market_badge || "上市"));
+      var showGrpBadge = (mode !== "watchlist" || state.wlGroup === "all") && Array.isArray(it.radar_groups) && it.radar_groups.length > 0;
+      var grpBadgeHtml = showGrpBadge ? (' <span class="badge b-muted" style="font-size:0.64rem;padding:1px 5px;">' + escHtml(it.radar_groups[0]) + '</span>') : '';
       var rowCls = "row-clickable" + (pinned ? " pinned-row" : (it.orange_highlight ? " orange-row" : ""));
       var wlActionBtn = mode === "watchlist"
-        ? '<button type="button" class="mini-btn danger" data-remove-wl="' + escHtml(code) + '" title="移除自選">移除</button>'
+        ? '<button type="button" class="mini-btn danger" data-remove-wl="' + escHtml(code) + '" title="' + (state.wlGroup !== "all" ? ('移出 ' + state.wlGroup) : '移除自選') + '">移除</button>'
         : '<button type="button" class="mini-btn' + (it.in_personal_watchlist ? ' starred' : '') + '" data-toggle-wl="' + escHtml(code) + '" title="加入或移除自選">' + (it.in_personal_watchlist ? '⭐' : '☆') + '</button>';
 
       return '<tr class="' + rowCls + '" data-open-detail="' + escHtml(code) + '">' +
@@ -2359,10 +2792,8 @@ def render_cloud_cockpit_html(
         '</td>' +
         '<td>' +
           '<div class="cell-stack">' +
-            '<div><strong style="color:var(--accent);">' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(base) + '</span>' +
-              (Array.isArray(it.radar_groups) && it.radar_groups.length ? ' <span class="badge b-muted" style="font-size:0.65rem;">' + escHtml(it.radar_groups[0]) + '</span>' : '') +
-            '</div>' +
-            '<div class="vol-mini"><span class="badge b-muted" style="font-size:0.65rem;padding:1px 5px;">' + escHtml(indTag) + '</span>' +
+            '<div><strong style="color:var(--accent);">' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(base) + '</span>' + grpBadgeHtml + '</div>' +
+            '<div class="vol-mini"><span class="badge b-muted" style="font-size:0.64rem;padding:1px 5px;">' + escHtml(indTag) + '</span>' +
               (volLots ? ('<span class="vol-bar-track"><span class="vol-bar-fill" style="width:' + volPct + '%"></span></span><span class="mono">' + fmtVolLots(volLots) + '</span>') : '') +
             '</div>' +
           '</div>' +
@@ -2542,7 +2973,8 @@ def render_cloud_cockpit_html(
   }}
 
   function renderDetailKlineSvg(it) {{
-    var bars = Array.isArray(it.dt_chart_bars) ? it.dt_chart_bars : [];
+    var rawBars = Array.isArray(it.dt_chart_bars) ? it.dt_chart_bars : [];
+    var bars = rawBars.slice(-60);
     if (bars.length < 3) return '<div class="empty-state" style="padding:20px;">尚無 60 日 K 線走勢資料</div>';
     var W = 560, H = 210, padL = 8, padR = 52, padT = 10, padB = 38;
     var plotW = W - padL - padR, plotH = H - padT - padB;

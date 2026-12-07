@@ -74,16 +74,29 @@ SETUP_LABELS_ZH: Dict[str, str] = {
     "oversold": "RSI 超賣警戒",
 }
 
-# 1日 ~ 6個月 multi-timeframe specs: (key, zh_label, trading_days)
+# 1日 ~ 6個月 (營業日 / trading days) multi-timeframe specs: (key, zh_label, trading_days)
 TIMEFRAME_SPECS: Tuple[Tuple[str, str, int], ...] = (
     ("1d", "1日", 1),
     ("2d", "2日", 2),
     ("3d", "3日", 3),
+    ("4d", "4日", 4),
     ("5d", "5日", 5),
+    ("7d", "7日", 7),
     ("10d", "10日", 10),
-    ("3w", "3週", 15),
+    ("11d", "11日", 11),
+    ("12d", "12日", 12),
+    ("13d", "13日", 13),
+    ("14d", "14日", 14),
+    ("15d", "15日", 15),
+    ("16d", "16日", 16),
+    ("18d", "18日", 18),
     ("1m", "1月", 20),
+    ("21d", "21日", 21),
+    ("23d", "23日", 23),
+    ("24d", "24日", 24),
+    ("1.5m", "1.5月", 30),
     ("2m", "2月", 40),
+    ("2.5m", "2.5月", 50),
     ("3m", "3月", 60),
     ("4m", "4月", 80),
     ("6m", "6月", 120),
@@ -367,7 +380,7 @@ def compute_multi_timeframe_metrics(daily_bars: Sequence[Dict[str, Any]]) -> Tup
             "vol_lots": avg_vol_lots,
         }
 
-    # Compact 60-day daily OHLCV bars for interactive Detail Modal chart: [date, o, h, l, c, vol_lots]
+    # Compact 130-trading-day daily OHLCV bars for interactive Detail Modal chart & dynamic client-side horizons
     chart_bars = [
         [
             b["date"][5:],  # MM-DD
@@ -377,7 +390,7 @@ def compute_multi_timeframe_metrics(daily_bars: Sequence[Dict[str, Any]]) -> Tup
             round(float(b["c"]), 2),
             int(round(float(b.get("v") or 0) / 1000.0)),
         ]
-        for b in bars[-60:]
+        for b in bars[-130:]
     ]
     return tf_map, chart_bars
 
