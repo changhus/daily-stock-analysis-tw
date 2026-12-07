@@ -659,6 +659,220 @@ def format_cloud_notification_markdown(bundle: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _run_compact_groq_aux_batch(
+    codes: Sequence[str],
+    *,
+    dt_results: Dict[str, Dict[str, Any]],
+    radar_picks_by_code: Dict[str, Dict[str, Any]],
+    radar_series_by_code: Dict[str, Dict[str, Any]],
+    groq_api_key: str,
+    batch_size: int = 5,
+    max_stocks: int = 50,
+) -> int:
+    """Run TPM/OTPM-safe batched Groq AI auxiliary commentary grounded in DayTrader facts.
+
+    Uses tiny prompts (~450 tokens) and max_tokens=700 (safely below Groq free-tier
+    qwen3.8-27b 1,000 OTPM and gpt-oss 8,000 TPM caps) while rotating across models.
+    """
+    import time
+    import urllib.error
+    import urllib.request
+    from src.storage import AnalysisHistory, get_db
+
+    key = str(groq_api_key or "").strip()
+    if not key or not codes:
+        return 0
+
+    models = [
+        "qwen/qwen3.8-27b",
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+    ]
+    selected = list(codes)[:max_stocks]
+    batches = [selected[i : i + batch_size] for i in range(0, len(selected), batch_size)]
+
+    saved_records: List[Dict[str, Any]] = []
+    for b_idx, batch in enumerate(batches):
+        if b_idx > 0:
+            time.sleep(1.8)
+
+        stock_lines: List[str] = []
+        for sc in batch:
+            dt = dt_results.get(sc) or {}
+            daily = dt.get("daily") or {}
+            entry = dt.get("entry") or {}
+            plan = dt.get("exit_plan") or {}
+            tm = dt.get("timemachine") or {}
+            risk = dt.get("risk_gate") or {}
+            rp = radar_picks_by_code.get(sc) or {}
+            rs = radar_series_by_code.get(sc) or {}
+            name = str(rp.get("name") or rs.get("name") or sc)
+            pt = f"{tm['p_target'] * 100:.0f}%" if isinstance(tm.get("p_target"), (int, float)) else "--"
+            ps = f"{tm['p_stop'] * 100:.0f}%" if isinstance(tm.get("p_stop"), (int, float)) else "--"
+            avgr = f"{tm['avg_R']:+.2f}R" if isinstance(tm.get("avg_R"), (int, float)) else "--"
+            setups = ",".join(entry.get("all_setup_labels") or []) or "無"
+            blocks = ";".join((risk.get("block_reasons") or [])[:1])
+            stock_lines.append(
+                f"{sc} {name}|價:{daily.get('close')}|5日:{daily.get('ret_5d_pct')}%|MA5乖離:{daily.get('bias_ma5')}%|"
+                f"RSI:{daily.get('rsi14')}|型態:{setups}|風控:{risk.get('verdict')}{('('+blocks+')') if blocks else ''}|"
+                f"時光機:達{pt}/損{ps}/{avgr}|營收YoY:{rp.get('rev_yoy_pct')}%"
+            )
+
+        prompt = (
+            "你是台股交易輔助分析師，請根據以下 DayTrader 主引擎實測數據，對每檔股票給出精簡繁體中文戰術輔助點評。\n"
+            "嚴格規則：若風控為 BLOCK，score 必須 <=45 且 advice 必為 賣出；僅輸出純 JSON 陣列，不要任何多餘文字或 markdown：\n"
+            '[{"code":"2330.TW","score":72,"advice":"買進|觀望|賣出","summary":"25~45字繁中精要點評"}]\n\n'
+            + "\n".join(stock_lines)
+        )
+
+        # Try up to 3 models round-robin starting at b_idx % len(models)
+        raw_content = ""
+        used_model = ""
+        for offset in range(len(models)):
+            m = models[(b_idx + offset) % len(models)]
+            body_dict: Dict[str, Any] = {
+                "model": m,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.2,
+                "max_tokens": 700,
+            }
+            if m.startswith("qwen/"):
+                body_dict["reasoning_effort"] = "none"
+            elif m.startswith("openai/gpt-oss"):
+                body_dict["reasoning_effort"] = "low"
+            body = json.dumps(body_dict).encode("utf-8")
+            req = urllib.request.Request(
+                "https://api.groq.com/openai/v1/chat/completions",
+                data=body,
+                headers={
+                    "Authorization": f"Bearer {key}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "Mozilla/5.0 (compatible; DSA-Cloud-Cockpit/2.0)",
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=20.0) as resp:
+                    resp_json = json.loads(resp.read().decode("utf-8", "replace"))
+                msg = ((resp_json.get("choices") or [{}])[0]).get("message") or {}
+                txt = str(msg.get("content") or "").strip()
+                if txt:
+                    raw_content = txt
+                    used_model = f"groq/{m}"
+                    break
+            except urllib.error.HTTPError as exc:
+                code_http = exc.code
+                try:
+                    exc.close()
+                except Exception:
+                    pass
+                logger.warning("[CloudCockpit] Compact Groq batch %d/%d model %s HTTP %d", b_idx + 1, len(batches), m, code_http)
+                if code_http == 429:
+                    time.sleep(2.0)
+                    continue
+            except Exception as exc:
+                logger.warning("[CloudCockpit] Compact Groq batch %d/%d model %s error: %s", b_idx + 1, len(batches), m, exc)
+                continue
+
+        if not raw_content:
+            continue
+
+        # Extract JSON array from response
+        start_i = raw_content.find("[")
+        end_i = raw_content.rfind("]")
+        if start_i < 0 or end_i <= start_i:
+            continue
+        try:
+            parsed = json.loads(raw_content[start_i : end_i + 1])
+        except Exception:
+            continue
+        if not isinstance(parsed, list):
+            continue
+
+        for row in parsed:
+            if not isinstance(row, dict):
+                continue
+            sc = _normalize_tw_code_simple(str(row.get("code") or ""))
+            if not sc or sc not in batch:
+                continue
+            try:
+                sc_val = int(round(max(10.0, min(95.0, float(row.get("score") or 55)))))
+            except (TypeError, ValueError):
+                sc_val = 55
+            adv = str(row.get("advice") or "觀望").strip()
+            if adv not in ("買進", "觀望", "賣出"):
+                adv = "買進" if sc_val >= 68 else ("觀望" if sc_val >= 50 else "賣出")
+            summary = str(row.get("summary") or "").strip()[:120]
+            if not summary:
+                continue
+            saved_records.append({
+                "code": sc,
+                "score": sc_val,
+                "advice": adv,
+                "summary": summary,
+                "model_used": used_model,
+            })
+
+    if not saved_records:
+        logger.warning("[CloudCockpit] Compact Groq AI batch produced 0 records; quant fallback will cover remaining stocks")
+        return 0
+
+    db = get_db()
+    persisted = 0
+    with db.session_scope() as session:
+        for rec in saved_records:
+            sc = rec["code"]
+            dt = dt_results.get(sc) or {}
+            plan = dt.get("exit_plan") or {}
+            rp = radar_picks_by_code.get(sc) or {}
+            rs = radar_series_by_code.get(sc) or {}
+            name = str(rp.get("name") or rs.get("name") or sc)
+            trend = "偏多格局" if rec["advice"] == "買進" else ("區間整理" if rec["advice"] == "觀望" else "轉弱警戒")
+            ideal_buy = plan.get("entry")
+            stop_loss = plan.get("stop")
+            take_profit = plan.get("target")
+            raw_obj = {
+                "code": sc,
+                "name": name,
+                "sentiment_score": rec["score"],
+                "operation_advice": rec["advice"],
+                "trend_prediction": trend,
+                "confidence_level": "高",
+                "analysis_summary": rec["summary"],
+                "model_used": rec["model_used"],
+                "dashboard": {
+                    "core_conclusion": {"one_sentence": rec["summary"]},
+                    "battle_plan": {
+                        "sniper_points": {
+                            "ideal_buy": ideal_buy,
+                            "stop_loss": stop_loss,
+                            "take_profit": take_profit,
+                        }
+                    },
+                },
+            }
+            session.add(
+                AnalysisHistory(
+                    query_id=f"cloud_ai_{uuid.uuid4().hex[:10]}",
+                    code=sc,
+                    name=name,
+                    report_type="simple",
+                    sentiment_score=rec["score"],
+                    operation_advice=rec["advice"],
+                    trend_prediction=trend,
+                    analysis_summary=rec["summary"],
+                    raw_result=json.dumps(raw_obj, ensure_ascii=False),
+                    ideal_buy=ideal_buy,
+                    stop_loss=stop_loss,
+                    take_profit=take_profit,
+                    created_at=datetime.now(),
+                )
+            )
+            persisted += 1
+
+    logger.info("[CloudCockpit] Compact Groq AI auxiliary persisted %d/%d stocks cleanly", persisted, len(selected))
+    return persisted
+
+
 def _send_cloud_notification(bundle: Dict[str, Any], *, force_notify: bool = False) -> bool:
     if not force_notify and not is_within_taipei_notify_window():
         logger.info("[CloudCockpit] Skipping notification outside Taipei 08:00-21:00 window")
@@ -805,7 +1019,25 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         len(target_codes),
     )
 
-    # 3. Run DSA AI auxiliary analysis (never skip due to old cloud_quant fallback cache).
+    # 3. Run Day-Trader-Skill PRIMARY engine FIRST across full universe (5 threads, 10,000 Monte Carlo replays + 5m ORB).
+    from src.services.day_trader_engine import run_day_trader_batch
+
+    dt_pre_context: Dict[str, Dict[str, Any]] = {}
+    for sc in target_codes:
+        rp = radar_picks_by_code.get(sc) or {}
+        dt_pre_context[sc] = {
+            "is_disposal": bool(rp.get("is_disposal")),
+            "radar_score": rp.get("score"),
+        }
+    dt_results = run_day_trader_batch(
+        target_codes,
+        context_by_code=dt_pre_context,
+        max_workers=args.max_workers,
+        replays=10000,
+        fetch_intraday=True,
+    )
+
+    # 3b. Run TPM/OTPM-safe Compact Batched Groq AI auxiliary commentary grounded in DayTrader results.
     analyzed_count = 0
     pending_codes = (
         list(target_codes)
@@ -816,25 +1048,36 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
             require_ai=bool(llm_meta["ai_enabled"]),
         )
     )
-    logger.info("[CloudCockpit] Pending DSA auxiliary analysis targets: %d / %d", len(pending_codes), len(target_codes))
+    logger.info("[CloudCockpit] Pending DSA AI auxiliary targets: %d / %d", len(pending_codes), len(target_codes))
 
     if llm_meta["ai_enabled"] and pending_codes:
-        from src.core.pipeline import StockAnalysisPipeline
-
-        pipeline = StockAnalysisPipeline(config=cfg, max_workers=args.max_workers)
-        try:
-            results = pipeline.run(
-                stock_codes=pending_codes,
-                dry_run=False,
-                send_notification=False,
-                merge_notification=False,
+        groq_key = _first_non_empty(os.getenv("GROQ_API_KEY"), os.getenv("GROQ_API_KEYS"))
+        if groq_key:
+            analyzed_count = _run_compact_groq_aux_batch(
+                pending_codes,
+                dt_results=dt_results,
+                radar_picks_by_code=radar_picks_by_code,
+                radar_series_by_code=radar_series_by_code,
+                groq_api_key=_split_keys(groq_key)[0],
+                batch_size=5,
+                max_stocks=60,
             )
-            analyzed_count = len(results or [])
-            logger.info("[CloudCockpit] DSA AI auxiliary pipeline completed (%d/%d results)", analyzed_count, len(pending_codes))
-        except Exception as pipe_exc:
-            logger.error("[CloudCockpit] DSA AI auxiliary pipeline encountered error: %s", pipe_exc)
+        else:
+            from src.core.pipeline import StockAnalysisPipeline
 
-    # Fill any unanalyzed targets with trend-aware deterministic quant fallback so DSA aux layer is always populated.
+            pipeline = StockAnalysisPipeline(config=cfg, max_workers=min(2, args.max_workers))
+            try:
+                results = pipeline.run(
+                    stock_codes=pending_codes[:25],
+                    dry_run=False,
+                    send_notification=False,
+                    merge_notification=False,
+                )
+                analyzed_count = len(results or [])
+            except Exception as pipe_exc:
+                logger.error("[CloudCockpit] DSA AI auxiliary pipeline encountered error: %s", pipe_exc)
+
+    # Fill any remaining targets with trend-aware deterministic quant fallback so DSA aux layer is always populated.
     if target_codes:
         fallback_saved = _persist_quant_fallback_records(
             target_codes,
@@ -843,7 +1086,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         )
         analyzed_count += fallback_saved
 
-    # 4. Aggregate Watchlist Cockpit + Dual-Engine Comparison, then run Day-Trader-Skill PRIMARY engine.
+    # 4. Aggregate Watchlist Cockpit + Dual-Engine Comparison & promote DayTrader to PRIMARY.
     watchlist_board = build_watchlist_board(watchlist_codes, force_refresh=True)
     # Enrich watchlist items with Radar watchlist groups (自選股1..5) and STOCK_SERIES telemetry when missing.
     watchlist_board["watchlist_groups"] = radar_watchlist_groups
@@ -873,40 +1116,21 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         force_refresh_quotes=True,
     )
 
-    # 4b. Run Day-Trader-Skill PRIMARY engine across all watchlist & comparison stocks (10,000 Monte Carlo replays + 5m ORB).
-    from src.services.day_trader_engine import run_day_trader_batch
+    # Cover any additional comparison items not yet in dt_results
+    extra_codes = [
+        str(it.get("stock_code") or "").upper()
+        for it in (comparison.get("all_items") or [])
+        if it.get("stock_code") and str(it.get("stock_code") or "").upper() not in dt_results
+    ]
+    if extra_codes:
+        extra_dt = run_day_trader_batch(
+            extra_codes[:40],
+            max_workers=args.max_workers,
+            replays=5000,
+            fetch_intraday=False,
+        )
+        dt_results.update(extra_dt)
 
-    dt_context: Dict[str, Dict[str, Any]] = {}
-    dt_universe: List[str] = []
-    seen_dt: set[str] = set()
-    for it in (watchlist_board.get("items") or []):
-        sc = str(it.get("stock_code") or "").upper()
-        if sc and sc not in seen_dt:
-            seen_dt.add(sc)
-            dt_universe.append(sc)
-        if sc:
-            dt_context.setdefault(sc, {})["dsa_score"] = it.get("sentiment_score")
-    for it in (comparison.get("all_items") or []):
-        sc = str(it.get("stock_code") or "").upper()
-        if sc and sc not in seen_dt:
-            seen_dt.add(sc)
-            dt_universe.append(sc)
-        if sc:
-            ctx = dt_context.setdefault(sc, {})
-            ctx["is_disposal"] = bool(it.get("is_disposal"))
-            ctx["is_notice"] = bool(it.get("is_notice"))
-            ctx["inst_streak_days"] = it.get("inst_streak_days")
-            ctx["radar_score"] = it.get("radar_score")
-            if it.get("dsa_score") is not None:
-                ctx["dsa_score"] = it.get("dsa_score")
-
-    dt_results = run_day_trader_batch(
-        dt_universe,
-        context_by_code=dt_context,
-        max_workers=args.max_workers,
-        replays=10000,
-        fetch_intraday=True,
-    )
     apply_daytrader_primary_layer(
         watchlist_board=watchlist_board,
         comparison=comparison,
