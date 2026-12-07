@@ -74,6 +74,21 @@ SETUP_LABELS_ZH: Dict[str, str] = {
     "oversold": "RSI 超賣警戒",
 }
 
+# 1日 ~ 6個月 multi-timeframe specs: (key, zh_label, trading_days)
+TIMEFRAME_SPECS: Tuple[Tuple[str, str, int], ...] = (
+    ("1d", "1日", 1),
+    ("2d", "2日", 2),
+    ("3d", "3日", 3),
+    ("5d", "5日", 5),
+    ("10d", "10日", 10),
+    ("3w", "3週", 15),
+    ("1m", "1月", 20),
+    ("2m", "2月", 40),
+    ("3m", "3月", 60),
+    ("4m", "4月", 80),
+    ("6m", "6月", 120),
+)
+
 
 # ---------------------------------------------------------------------------
 # Taiwan Tick-Size & Numeric Helpers
@@ -252,6 +267,119 @@ def compute_atr(bars: Sequence[Dict[str, Any]], period: int = 14) -> Optional[fl
     for tr in trs[period:]:
         atr = (atr * (period - 1) + tr) / period
     return round(atr, 3)
+
+
+def _ema_series(vals: Sequence[float], period: int) -> List[float]:
+    if not vals:
+        return []
+    k = 2.0 / (period + 1.0)
+    out = [float(vals[0])]
+    for v in vals[1:]:
+        out.append(float(v) * k + out[-1] * (1.0 - k))
+    return out
+
+
+def compute_multi_timeframe_metrics(daily_bars: Sequence[Dict[str, Any]]) -> Tuple[Dict[str, Dict[str, Any]], List[List[Any]]]:
+    """Compute 1日 ~ 6個月 multi-timeframe metrics (ret, OHLC candle, MACD, MA bias, trapped%, vol) + 60d chart bars."""
+    by_date: Dict[str, Dict[str, Any]] = {b["date"]: b for b in daily_bars}
+    bars = [by_date[d] for d in sorted(by_date)]
+    if len(bars) < 2:
+        return {}, []
+
+    closes = [float(b["c"]) for b in bars]
+    last_c = closes[-1]
+
+    # Daily MACD (12, 26, 9)
+    ema12 = _ema_series(closes, 12)
+    ema26 = _ema_series(closes, 26)
+    dif_series = [a - b for a, b in zip(ema12, ema26)]
+    dea_series = _ema_series(dif_series, 9)
+    hist_series = [d - e for d, e in zip(dif_series, dea_series)]
+
+    tf_map: Dict[str, Dict[str, Any]] = {}
+    for key, label, n_days in TIMEFRAME_SPECS:
+        if len(bars) < 2:
+            continue
+        win_len = min(n_days, len(bars))
+        window = bars[-win_len:]
+        # Reference close right before the window for period return
+        if len(bars) > n_days:
+            ref_c = float(bars[-n_days - 1]["c"])
+        else:
+            ref_c = float(window[0]["o"]) or float(window[0]["c"])
+        ret_pct = round(((last_c / ref_c) - 1.0) * 100.0, 2) if ref_c > 0 else 0.0
+
+        # Aggregated multi-day candlestick OHLC
+        agg_o = round(float(window[0]["o"]), 2)
+        agg_h = round(max(float(b["h"]) for b in window), 2)
+        agg_l = round(min(float(b["l"]) for b in window), 2)
+        agg_c = round(last_c, 2)
+
+        # Period moving average bias (for 1d use None/MA5, for >=2d use exact N-day MA)
+        if n_days >= 2 and len(closes) >= n_days:
+            ma_n = sum(closes[-n_days:]) / float(n_days)
+            bias_pct: Optional[float] = round(((last_c - ma_n) / ma_n) * 100.0, 2) if ma_n > 0 else None
+        elif n_days == 1 and len(closes) >= 5:
+            ma5 = sum(closes[-5:]) / 5.0
+            bias_pct = round(((last_c - ma5) / ma5) * 100.0, 2) if ma5 > 0 else None
+        else:
+            bias_pct = None
+
+        # Period MACD / momentum normalized to price (%)
+        if n_days <= 5:
+            hist_now = hist_series[-1]
+            hist_prev = hist_series[-2] if len(hist_series) >= 2 else hist_now
+        else:
+            # Average histogram slope over recent sub-window for medium/long horizons
+            sub = max(2, min(len(hist_series), n_days // 4))
+            hist_now = sum(hist_series[-sub:]) / float(sub)
+            prev_slice = hist_series[-2 * sub : -sub]
+            hist_prev = (sum(prev_slice) / float(len(prev_slice))) if prev_slice else hist_now
+
+        macd_norm = round((hist_now / last_c) * 100.0, 3) if last_c > 0 else 0.0
+        macd_rising = hist_now >= hist_prev
+
+        # Volume-weighted overhead trapped supply % within max(n_days, 20) lookback
+        trap_win = bars[-min(len(bars), max(n_days, 20)):]
+        tot_v = 0.0
+        above_v = 0.0
+        for b in trap_win:
+            typical = (float(b["h"]) + float(b["l"]) + float(b["c"])) / 3.0
+            w = max(1.0, float(b.get("v") or 1))
+            tot_v += w
+            if typical > last_c * 1.003:
+                above_v += w
+        trapped_pct = round((above_v / tot_v) * 100.0, 0) if tot_v > 0 else 0.0
+
+        avg_vol_lots = int(round((sum(float(b.get("v") or 0) for b in window) / float(len(window))) / 1000.0))
+        tf_map[key] = {
+            "label": label,
+            "days": n_days,
+            "ret": ret_pct,
+            "o": agg_o,
+            "h": agg_h,
+            "l": agg_l,
+            "c": agg_c,
+            "bias": bias_pct,
+            "macd": macd_norm,
+            "macd_up": bool(macd_rising),
+            "trapped": int(trapped_pct),
+            "vol_lots": avg_vol_lots,
+        }
+
+    # Compact 60-day daily OHLCV bars for interactive Detail Modal chart: [date, o, h, l, c, vol_lots]
+    chart_bars = [
+        [
+            b["date"][5:],  # MM-DD
+            round(float(b["o"]), 2),
+            round(float(b["h"]), 2),
+            round(float(b["l"]), 2),
+            round(float(b["c"]), 2),
+            int(round(float(b.get("v") or 0) / 1000.0)),
+        ]
+        for b in bars[-60:]
+    ]
+    return tf_map, chart_bars
 
 
 def scan_daily_setups(daily_bars: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
@@ -1174,6 +1302,7 @@ def analyze_stock_from_bars(
 ) -> Dict[str, Any]:
     """Run complete offline-pure Day-Trader-Skill analysis on pre-fetched bars."""
     daily = scan_daily_setups(daily_bars)
+    timeframes, chart_bars = compute_multi_timeframe_metrics(daily_bars)
     days_5m = split_tw_5m_sessions(intraday_bars) if intraday_bars else {}
     orb = scan_intraday_orb(days_5m, or_minutes=15) if days_5m else {"available": False, "triggered": False}
 
@@ -1255,6 +1384,8 @@ def analyze_stock_from_bars(
     return {
         "stock_code": stock_code.upper(),
         "daily": daily,
+        "timeframes": timeframes,
+        "chart_bars": chart_bars,
         "orb": orb,
         "entry": entry_info,
         "exit_plan": exit_plan,
@@ -1279,9 +1410,9 @@ def analyze_stock_live(
     replays: int = 10000,
     seed: int = 19,
 ) -> Dict[str, Any]:
-    """Fetch Yahoo v8 daily + 5m bars for a Taiwan stock and run full Day-Trader-Skill analysis."""
+    """Fetch Yahoo v8 daily (9mo for full 1d-6m horizons) + 5m bars for a Taiwan stock and run Day-Trader-Skill."""
     sym = stock_code.strip().upper()
-    daily_payload = _yahoo_fetch_json(sym, rng="6mo", interval="1d")
+    daily_payload = _yahoo_fetch_json(sym, rng="9mo", interval="1d")
     _, daily_bars = parse_yahoo_chart_bars(daily_payload or {})
     intraday_bars: List[Dict[str, Any]] = []
     if fetch_intraday:

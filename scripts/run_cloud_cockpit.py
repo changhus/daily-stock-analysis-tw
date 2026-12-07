@@ -547,17 +547,43 @@ def apply_daytrader_primary_layer(
         item["dt_down_streak"] = int(daily.get("down_streak") or 0)
         item["dt_up_streak"] = int(daily.get("up_streak") or 0)
         item["dt_ret_5d_pct"] = daily.get("ret_5d_pct")
+        item["dt_ma5"] = daily.get("ma5")
+        item["dt_ma20"] = daily.get("ma20")
+        item["dt_ma60"] = daily.get("ma60")
+        item["dt_timeframes"] = dt.get("timeframes") or {}
+        item["dt_chart_bars"] = dt.get("chart_bars") or []
         item["dt_orb"] = orb
         item["dt_plan"] = plan
         item["dt_tm"] = tm
         item["dt_tm_intraday"] = _compact_tm_intraday(tm_intra)
         item["dt_position_size"] = sizing
 
+    all_items = list(comparison.get("all_items") or [])
+    cmp_by_code = {str(x.get("stock_code") or "").upper(): x for x in all_items if x.get("stock_code")}
+
     wl_items = list(watchlist_board.get("items") or [])
     for it in wl_items:
+        sc = str(it.get("stock_code") or "").upper()
+        c_ref = cmp_by_code.get(sc) or {}
+        if c_ref:
+            for k in (
+                "radar_industry",
+                "radar_score",
+                "radar_rev_yoy",
+                "radar_rev_cum_yoy",
+                "radar_foreign_5d",
+                "radar_trust_5d",
+                "inst_streak_days",
+                "inst_streak_label",
+                "orange_highlight",
+                "orange_score",
+                "is_disposal",
+                "is_notice",
+            ):
+                if it.get(k) is None and c_ref.get(k) is not None:
+                    it[k] = c_ref[k]
         _attach_to_item(it, is_watchlist=True)
 
-    all_items = list(comparison.get("all_items") or [])
     for it in all_items:
         _attach_to_item(it, is_watchlist=False)
 

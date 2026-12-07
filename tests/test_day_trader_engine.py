@@ -195,6 +195,24 @@ class TestDayTraderEngineTW(unittest.TestCase):
         self.assertIn("inp-dt-budget", html)
         self.assertIn("tm-prob-bar", html)
         self.assertIn("renderFanChartSvg", html)
+        self.assertIn('dualView: "table"', html)
+        self.assertIn('wlView: "table"', html)
+        self.assertIn("dsa_cloud_pinned_v1", html)
+        self.assertIn("data-pin-code", html)
+        self.assertIn("data-sort-col", html)
+        self.assertIn("stock-detail-modal", html)
+        self.assertIn("renderDetailKlineSvg", html)
+        self.assertIn("renderMiniCandleSvg", html)
+        self.assertIn("renderMiniMacdSvg", html)
+        self.assertIn('"6m"', html)
+
+        # Verify 1d ~ 6m multi-timeframe telemetry attached on items
+        tfs = watchlist_board["items"][0]["dt_timeframes"]
+        for k in ("1d", "5d", "1m", "3m", "6m"):
+            self.assertIn(k, tfs)
+            self.assertIn("ret", tfs[k])
+            self.assertIn("trapped", tfs[k])
+        self.assertGreaterEqual(len(watchlist_board["items"][0]["dt_chart_bars"]), 20)
 
 
 if __name__ == "__main__":

@@ -767,6 +767,200 @@ def render_cloud_cockpit_html(
   }}
   .toast-msg.show {{ opacity: 1; transform: translateY(0); }}
 
+  /* Horizontal Quant Comparison Table + Timeframe Bar + Pin Lock + Detail Modal */
+  .tf-bar {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 0 4px;
+    border-top: 1px dashed var(--border);
+  }}
+  .tf-group {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }}
+  .tf-lbl {{
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--muted);
+    margin-right: 4px;
+  }}
+  .tf-btn {{
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-2);
+    border-radius: 7px;
+    padding: 4px 9px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.14s ease;
+    white-space: nowrap;
+  }}
+  .tf-btn:hover {{ border-color: var(--accent); color: var(--text); }}
+  .tf-btn.active {{
+    background: #2563eb;
+    border-color: #3b82f6;
+    color: #ffffff;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
+  }}
+  .pin-btn {{
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1.5px solid var(--border-strong);
+    background: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: all 0.15s ease;
+    vertical-align: middle;
+  }}
+  .pin-btn:hover {{ border-color: var(--orange); transform: scale(1.08); }}
+  .pin-btn.pinned {{
+    border-color: var(--orange);
+    background: rgba(249, 115, 22, 0.22);
+    box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.25);
+  }}
+  .pin-btn .pin-dot {{
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: transparent;
+    transition: background 0.15s ease;
+  }}
+  .pin-btn.pinned .pin-dot {{ background: var(--orange); }}
+  tr.pinned-row {{
+    background: rgba(249, 115, 22, 0.11);
+    box-shadow: inset 3.5px 0 0 var(--orange);
+  }}
+  tr.row-clickable {{ cursor: pointer; }}
+  tr.row-clickable:hover td {{ background: rgba(56, 189, 248, 0.08); }}
+  tr.pinned-row:hover td {{ background: rgba(249, 115, 22, 0.16); }}
+  th.sortable {{
+    cursor: pointer;
+    user-select: none;
+    transition: color 0.14s ease;
+  }}
+  th.sortable:hover {{ color: var(--accent); }}
+  th.sortable.sorted {{ color: var(--accent); }}
+  .sort-arrow {{ font-size: 0.68rem; opacity: 0.65; margin-left: 3px; }}
+  th.sortable.sorted .sort-arrow {{ opacity: 1; }}
+  .cell-stack {{ display: flex; flex-direction: column; gap: 2px; line-height: 1.25; }}
+  .cell-sub {{ font-size: 0.70rem; color: var(--muted); }}
+  .vol-mini {{
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.69rem;
+    color: var(--muted);
+  }}
+  .vol-bar-track {{
+    width: 34px;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.2);
+    overflow: hidden;
+    display: inline-block;
+  }}
+  .vol-bar-fill {{
+    height: 100%;
+    background: linear-gradient(90deg, #10b981, #38bdf8);
+    border-radius: 999px;
+  }}
+  .tm-mini-bar {{
+    width: 78px;
+    height: 6px;
+    border-radius: 999px;
+    overflow: hidden;
+    display: flex;
+    background: rgba(148, 163, 184, 0.2);
+    margin: 2px 0 2px auto;
+  }}
+  .sig-wrap {{ display: flex; flex-wrap: wrap; gap: 3px; max-width: 215px; white-space: normal; }}
+  .sig-danger {{ background: rgba(220, 38, 38, 0.85); color: #fff; border-color: rgba(248, 113, 113, 0.6); }}
+
+  /* Stock Detail Modal */
+  .modal-backdrop {{
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    background: rgba(2, 6, 23, 0.72);
+    backdrop-filter: blur(6px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+  }}
+  .modal-backdrop.open {{ display: flex; }}
+  .detail-modal {{
+    width: min(1080px, 96vw);
+    max-height: 92vh;
+    overflow-y: auto;
+    background: var(--surface-solid);
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }}
+  .detail-head {{
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }}
+  .detail-grid {{
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 14px;
+  }}
+  .detail-panel {{
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }}
+  .detail-panel-title {{
+    font-size: 0.82rem;
+    font-weight: 800;
+    color: var(--text);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }}
+  .detail-tf-table {{
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.75rem;
+  }}
+  .detail-tf-table th, .detail-tf-table td {{
+    padding: 5px 7px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+  }}
+  .detail-tf-table th:first-child, .detail-tf-table td:first-child {{ text-align: left; }}
+  .detail-tf-table tr.active-tf-row {{ background: var(--accent-soft); font-weight: 700; }}
+  @media (max-width: 900px) {{
+    .detail-grid {{ grid-template-columns: 1fr; }}
+  }}
+
   /* Table view */
   .table-wrap {{
     background: var(--surface);
@@ -917,6 +1111,7 @@ def render_cloud_cockpit_html(
     </footer>
   </main>
   <div id="cloud-toast" class="toast-msg" role="status" aria-live="polite"></div>
+  <div id="stock-detail-modal" class="modal-backdrop" aria-hidden="true"></div>
 
 <script>
 (function() {{
@@ -927,18 +1122,42 @@ def render_cloud_cockpit_html(
   var LS_WL_REMOVED_KEY = "dsa_cloud_wl_removed_v1";
   var LS_BUDGET_KEY = "dsa_cloud_dt_budget_v1";
   var LS_MAXLOSS_KEY = "dsa_cloud_dt_maxloss_v1";
+  var LS_PINNED_KEY = "dsa_cloud_pinned_v1";
+  var LS_TF_KEY = "dsa_cloud_tf_v1";
   var LIVE_QUOTE_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/";
   var INITIAL_CLOUD_WL = Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items.slice() : [];
   var localWlAdded = [];
   var localWlRemoved = [];
+  var pinnedCodes = [];
+
+  var TF_OPTIONS = [
+    {{ key: "1d", label: "1日" }},
+    {{ key: "2d", label: "2日" }},
+    {{ key: "3d", label: "3日" }},
+    {{ key: "5d", label: "5日" }},
+    {{ key: "10d", label: "10日" }},
+    {{ key: "3w", label: "3週" }},
+    {{ key: "1m", label: "1月" }},
+    {{ key: "2m", label: "2月" }},
+    {{ key: "3m", label: "3月" }},
+    {{ key: "4m", label: "4月" }},
+    {{ key: "6m", label: "6月" }}
+  ];
+  var TF_LABEL_MAP = {{}};
+  TF_OPTIONS.forEach(function(o) {{ TF_LABEL_MAP[o.key] = o.label; }});
 
   var savedBudget = 500000;
   var savedMaxLoss = 5000;
+  var savedTf = "1d";
   try {{
     var sb = Number(localStorage.getItem(LS_BUDGET_KEY));
     if (Number.isFinite(sb) && sb >= 10000) savedBudget = sb;
     var sm = Number(localStorage.getItem(LS_MAXLOSS_KEY));
     if (Number.isFinite(sm) && sm >= 500) savedMaxLoss = sm;
+    var stf = localStorage.getItem(LS_TF_KEY);
+    if (stf && TF_LABEL_MAP[stf]) savedTf = stf;
+    var sp = JSON.parse(localStorage.getItem(LS_PINNED_KEY) || "[]");
+    if (Array.isArray(sp)) pinnedCodes = sp.map(function(x) {{ return String(x || "").trim().toUpperCase(); }}).filter(Boolean);
   }} catch (e) {{}}
 
   var state = {{
@@ -948,11 +1167,16 @@ def render_cloud_cockpit_html(
     dualIndustry: "all",
     dualSort: "daytrader",
     dualSearch: "",
-    dualView: "cards",
+    dualView: "table",
     wlGroup: "all",
     wlFilter: "all",
     wlSearch: "",
-    wlView: "cards",
+    wlView: "table",
+    tfKey: savedTf,
+    pinnedOnly: false,
+    sortCol: "score",
+    sortDir: "desc",
+    detailCode: null,
     budgetTwd: savedBudget,
     maxLossTwd: savedMaxLoss,
     liveBusy: false,
@@ -1341,8 +1565,111 @@ def render_cloud_cockpit_html(
     return Array.isArray(DATA.all_items) ? DATA.all_items : [];
   }}
 
+  function isPinnedCode(rawCode) {{
+    var b = normBaseCode(rawCode);
+    return !!b && pinnedCodes.indexOf(b) >= 0;
+  }}
+
+  function savePinnedCodes() {{
+    try {{ localStorage.setItem(LS_PINNED_KEY, JSON.stringify(pinnedCodes)); }} catch (e) {{}}
+  }}
+
+  function togglePinCode(rawCode) {{
+    var b = normBaseCode(rawCode);
+    if (!b) return;
+    var idx = pinnedCodes.indexOf(b);
+    if (idx >= 0) {{
+      pinnedCodes.splice(idx, 1);
+      showToast("已解除鎖定 " + b);
+    }} else {{
+      pinnedCodes.unshift(b);
+      showToast("📌 已鎖定置頂 " + b + "（共 " + pinnedCodes.length + " 檔排列比較）");
+    }}
+    savePinnedCodes();
+    renderToolbar();
+    renderContent();
+    if (state.detailCode && normBaseCode(state.detailCode) === b) {{
+      openStockDetail(state.detailCode);
+    }}
+  }}
+
+  function getTfObj(it, tfKey) {{
+    var key = tfKey || state.tfKey || "1d";
+    var tfs = it && it.dt_timeframes;
+    if (tfs && tfs[key]) return tfs[key];
+    // Graceful fallback if timeframe missing on locally added stock
+    var chg = num(it && it.change_pct);
+    var bias = num(it && (it.bias_ma5 != null ? it.bias_ma5 : it.dsa_bias_ma5));
+    return {{
+      label: TF_LABEL_MAP[key] || key,
+      ret: chg,
+      o: num(it && it.price),
+      h: num(it && it.price),
+      l: num(it && it.price),
+      c: num(it && it.price),
+      bias: bias,
+      macd: null,
+      macd_up: false,
+      trapped: null,
+      vol_lots: num(it && it.volume_lots)
+    }};
+  }}
+
+  function getSortMetricValue(it, col) {{
+    var tf = getTfObj(it, state.tfKey);
+    var tm = it.dt_tm || {{}};
+    var plan = it.dt_plan || {{}};
+    if (col === "code") return String(it.base_code || it.stock_code || "");
+    if (col === "price") return num(it.price);
+    if (col === "tf_ret") return num(tf.ret);
+    if (col === "tf_macd") return num(tf.macd);
+    if (col === "tf_bias") return num(tf.bias);
+    if (col === "trapped") return num(tf.trapped);
+    if (col === "pe") return num(it.pe_ratio != null ? it.pe_ratio : it.radar_pe);
+    if (col === "inst") {{
+      var f = num(it.radar_foreign_5d != null ? it.radar_foreign_5d : it.foreign_net_lots);
+      var t = num(it.radar_trust_5d != null ? it.radar_trust_5d : it.trust_net_lots);
+      return (f === null && t === null) ? null : ((f || 0) + (t || 0));
+    }}
+    if (col === "tm_ev") return num(tm.avg_R);
+    if (col === "tm_win") return num(tm.p_target);
+    if (col === "rr") return num(plan.target_r != null ? plan.target_r : it.risk_reward_ratio);
+    if (col === "radar") return num(it.radar_score);
+    if (col === "dsa") return num(it.dsa_aux_score != null ? it.dsa_aux_score : (it.dsa_score != null ? it.dsa_score : it.sentiment_score));
+    if (col === "chg") return num(it.change_pct);
+    return num(it.dt_final_score != null ? it.dt_final_score : (it.consensus_score != null ? it.consensus_score : it.sentiment_score));
+  }}
+
+  function sortItemsWithPins(list, sortCol, sortDir) {{
+    var col = sortCol || state.sortCol || "score";
+    var dir = sortDir === "asc" ? 1 : -1;
+    var vRank = {{ PASS: 3, WARN: 2, BLOCK: 1 }};
+    return list.slice().sort(function(a, b) {{
+      var pa = isPinnedCode(a.base_code || a.stock_code) ? 1 : 0;
+      var pb = isPinnedCode(b.base_code || b.stock_code) ? 1 : 0;
+      if (pb !== pa) return pb - pa;
+      if (col === "code") {{
+        return dir * String(a.base_code || "").localeCompare(String(b.base_code || ""));
+      }}
+      if (col === "score" && dir === -1) {{
+        var va = vRank[a.dt_risk_verdict] || 0, vb = vRank[b.dt_risk_verdict] || 0;
+        if (vb !== va) return vb - va;
+      }}
+      var ma = getSortMetricValue(a, col);
+      var mb = getSortMetricValue(b, col);
+      if (ma === null && mb === null) return 0;
+      if (ma === null) return 1;
+      if (mb === null) return -1;
+      if (ma !== mb) return dir * (ma - mb);
+      return (num(b.dt_final_score) || -1) - (num(a.dt_final_score) || -1);
+    }});
+  }}
+
   function getFilteredDualItems() {{
     var list = getDualBaseList().slice();
+    if (state.pinnedOnly) {{
+      list = list.filter(function(it) {{ return isPinnedCode(it.base_code || it.stock_code); }});
+    }}
     var q = state.dualSearch.trim().toLowerCase();
     if (q) {{
       list = list.filter(function(it) {{
@@ -1367,21 +1694,11 @@ def render_cloud_cockpit_html(
     else if (state.dualFilter === "rr1") list = list.filter(function(it) {{ return num(it.risk_reward_ratio) !== null && num(it.risk_reward_ratio) > 1.0; }});
     else if (state.dualFilter === "watchlist") list = list.filter(function(it) {{ return !!it.in_personal_watchlist; }});
 
-    var vRank = {{ PASS: 3, WARN: 2, BLOCK: 1 }};
-    list.sort(function(a, b) {{
-      if (state.dualSort === "tm_ev") return (num(b.dt_tm && b.dt_tm.avg_R) || -99) - (num(a.dt_tm && a.dt_tm.avg_R) || -99);
-      if (state.dualSort === "tm_win") return (num(b.dt_tm && b.dt_tm.p_target) || -1) - (num(a.dt_tm && a.dt_tm.p_target) || -1);
-      if (state.dualSort === "radar") return (num(b.radar_score) || -1) - (num(a.radar_score) || -1);
-      if (state.dualSort === "dsa") return (num(b.dsa_aux_score != null ? b.dsa_aux_score : b.dsa_score) || -1) - (num(a.dsa_aux_score != null ? a.dsa_aux_score : a.dsa_score) || -1);
-      if (state.dualSort === "chg") return (num(b.change_pct) || -999) - (num(a.change_pct) || -999);
-      if (state.dualSort === "rev") return (num(b.radar_rev_yoy) || -999) - (num(a.radar_rev_yoy) || -999);
-      if (state.dualSort === "rr") return (num(b.risk_reward_ratio) || -999) - (num(a.risk_reward_ratio) || -999);
-      if (state.dualSort === "inst") return ((num(b.radar_foreign_5d) || 0) + (num(b.radar_trust_5d) || 0)) - ((num(a.radar_foreign_5d) || 0) + (num(a.radar_trust_5d) || 0));
-      var va = vRank[a.dt_risk_verdict] || 0, vb = vRank[b.dt_risk_verdict] || 0;
-      if (vb !== va) return vb - va;
-      return (num(b.dt_final_score != null ? b.dt_final_score : b.consensus_score) || -1) - (num(a.dt_final_score != null ? a.dt_final_score : a.consensus_score) || -1);
-    }});
-    return list;
+    var mappedCol = state.sortCol;
+    if (state.dualSort !== "daytrader" && mappedCol === "score") {{
+      mappedCol = state.dualSort;
+    }}
+    return sortItemsWithPins(list, mappedCol, state.sortDir);
   }}
 
   function getWatchlistByActiveGroup() {{
@@ -1396,6 +1713,9 @@ def render_cloud_cockpit_html(
 
   function getFilteredWatchlistItems() {{
     var list = getWatchlistByActiveGroup();
+    if (state.pinnedOnly) {{
+      list = list.filter(function(it) {{ return isPinnedCode(it.base_code || it.stock_code); }});
+    }}
     var q = state.wlSearch.trim().toLowerCase();
     if (q) {{
       list = list.filter(function(it) {{
@@ -1414,7 +1734,7 @@ def render_cloud_cockpit_html(
     else if (state.wlFilter === "up") list = list.filter(function(it) {{ return (num(it.change_pct) || 0) > 0; }});
     else if (state.wlFilter === "down") list = list.filter(function(it) {{ return (num(it.change_pct) || 0) < 0; }});
     else if (state.wlFilter === "mops") list = list.filter(function(it) {{ return Number(it.mops_count || 0) > 0; }});
-    return list;
+    return sortItemsWithPins(list, state.sortCol, state.sortDir);
   }}
 
   /* === Render KPI Strip === */
@@ -1497,12 +1817,14 @@ def render_cloud_cockpit_html(
           '</select>' +
           '<input type="search" class="input" id="inp-dual-search" placeholder="搜尋代號 / 股名 / 產業…" value="' + escHtml(state.dualSearch) + '" />' +
           '<div class="segmented">' +
+            '<button type="button" class="seg-btn' + (state.dualView === "table" ? ' active' : '') + '" data-dview="table">橫式表</button>' +
             '<button type="button" class="seg-btn' + (state.dualView === "cards" ? ' active' : '') + '" data-dview="cards">卡片</button>' +
-            '<button type="button" class="seg-btn' + (state.dualView === "table" ? ' active' : '') + '" data-dview="table">表格</button>' +
           '</div>' +
         '</div>' +
+        renderTimeframeBarHtml() +
         renderBudgetBarHtml();
       bindDualToolbar();
+      bindTimeframeBar();
       bindBudgetBar();
       return;
     }}
@@ -1532,10 +1854,11 @@ def render_cloud_cockpit_html(
       '<div class="toolbar-right">' +
         '<input type="search" class="input" id="inp-wl-search" placeholder="搜尋自選代號或股名…" value="' + escHtml(state.wlSearch) + '" />' +
         '<div class="segmented">' +
+          '<button type="button" class="seg-btn' + (state.wlView === "table" ? ' active' : '') + '" data-wview="table">橫式表</button>' +
           '<button type="button" class="seg-btn' + (state.wlView === "cards" ? ' active' : '') + '" data-wview="cards">卡片</button>' +
-          '<button type="button" class="seg-btn' + (state.wlView === "table" ? ' active' : '') + '" data-wview="table">表格</button>' +
         '</div>' +
       '</div>' +
+      renderTimeframeBarHtml() +
       renderBudgetBarHtml() +
       '<div class="wl-add-bar">' +
         '<input type="text" class="input" id="inp-wl-add" style="min-width:240px;flex:1;max-width:360px;" placeholder="輸入台股代號直接新增自選（如 2330, 00878, 3231）" />' +
@@ -1544,7 +1867,50 @@ def render_cloud_cockpit_html(
         (hasLocalDiff ? '<button type="button" class="btn" id="btn-wl-reset">↺ 還原雲端預設</button>' : '') +
       '</div>';
     bindWatchlistToolbar();
+    bindTimeframeBar();
     bindBudgetBar();
+  }}
+
+  function renderTimeframeBarHtml() {{
+    var tfBtns = TF_OPTIONS.map(function(o) {{
+      return '<button type="button" class="tf-btn' + (state.tfKey === o.key ? ' active' : '') + '" data-tf="' + o.key + '">' + escHtml(o.label) + '</button>';
+    }}).join("");
+    var pinCnt = pinnedCodes.length;
+    return '<div class="tf-bar">' +
+      '<div class="tf-group">' +
+        '<span class="tf-lbl">⏱️ 週期：</span>' + tfBtns +
+      '</div>' +
+      '<div class="tf-group">' +
+        '<button type="button" class="chip' + (state.pinnedOnly ? ' active' : '') + '" id="btn-pinned-only" title="僅顯示已鎖定置頂的標的進行排列比較">📌 鎖定比較 (' + pinCnt + ')</button>' +
+        (pinCnt > 0 ? '<button type="button" class="mini-btn" id="btn-clear-pins" title="清除全部鎖定">✕ 清除鎖定</button>' : '') +
+      '</div>' +
+    '</div>';
+  }}
+
+  function bindTimeframeBar() {{
+    document.querySelectorAll("[data-tf]").forEach(function(b) {{
+      b.addEventListener("click", function() {{
+        state.tfKey = b.getAttribute("data-tf") || "1d";
+        try {{ localStorage.setItem(LS_TF_KEY, state.tfKey); }} catch (e) {{}}
+        renderToolbar();
+        renderContent();
+      }});
+    }});
+    var poBtn = document.getElementById("btn-pinned-only");
+    if (poBtn) poBtn.addEventListener("click", function() {{
+      state.pinnedOnly = !state.pinnedOnly;
+      renderToolbar();
+      renderContent();
+    }});
+    var cpBtn = document.getElementById("btn-clear-pins");
+    if (cpBtn) cpBtn.addEventListener("click", function() {{
+      pinnedCodes = [];
+      state.pinnedOnly = false;
+      savePinnedCodes();
+      renderToolbar();
+      renderContent();
+      showToast("已清除全部鎖定標的");
+    }});
   }}
 
   function renderBudgetBarHtml() {{
@@ -1722,7 +2088,12 @@ def render_cloud_cockpit_html(
     var indEl = document.getElementById("sel-dual-ind");
     if (indEl) indEl.addEventListener("change", function() {{ state.dualIndustry = indEl.value; renderContent(); }});
     var sortEl = document.getElementById("sel-dual-sort");
-    if (sortEl) sortEl.addEventListener("change", function() {{ state.dualSort = sortEl.value; renderContent(); }});
+    if (sortEl) sortEl.addEventListener("change", function() {{
+      state.dualSort = sortEl.value;
+      state.sortCol = sortEl.value === "daytrader" ? "score" : sortEl.value;
+      state.sortDir = "desc";
+      renderContent();
+    }});
     var srchEl = document.getElementById("inp-dual-search");
     if (srchEl) srchEl.addEventListener("input", function() {{ state.dualSearch = srchEl.value; renderContent(); }});
   }}
@@ -1877,33 +2248,197 @@ def render_cloud_cockpit_html(
     '</article>';
   }}
 
-  function renderDualTable(items) {{
+  function fmtVolLots(lots) {{
+    var n = num(lots);
+    if (n === null || n <= 0) return "--";
+    if (n >= 10000) return (n / 10000).toFixed(1) + "萬張";
+    return Math.round(n).toLocaleString("en-US") + "張";
+  }}
+
+  function renderMiniCandleSvg(tf) {{
+    var o = num(tf && tf.o), h = num(tf && tf.h), l = num(tf && tf.l), c = num(tf && tf.c);
+    if (o === null || h === null || l === null || c === null || h <= 0) return '<span class="muted">-</span>';
+    var up = c >= o;
+    var color = c > o ? "#ef4444" : (c < o ? "#22c55e" : "#94a3b8");
+    var span = (h - l) || Math.max(c * 0.005, 0.01);
+    var H = 26, W = 18;
+    function yOf(v) {{ return 2 + ((h - v) / span) * (H - 4); }}
+    var yH = yOf(h), yL = yOf(l), yTop = yOf(Math.max(o, c)), yBot = yOf(Math.min(o, c));
+    var bodyH = Math.max(2, yBot - yTop);
+    return '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" style="display:block;margin:0 auto;" aria-hidden="true">' +
+      '<line x1="9" x2="9" y1="' + yH.toFixed(1) + '" y2="' + yL.toFixed(1) + '" stroke="' + color + '" stroke-width="1.4"/>' +
+      '<rect x="4" y="' + yTop.toFixed(1) + '" width="10" height="' + bodyH.toFixed(1) + '" fill="' + (up && c > o ? "none" : color) + '" stroke="' + color + '" stroke-width="1.4" rx="1"/>' +
+    '</svg>';
+  }}
+
+  function renderMiniMacdSvg(tf) {{
+    var m = num(tf && tf.macd);
+    if (m === null) return '<span class="muted">-</span>';
+    var up = m >= 0;
+    var color = m > 0 ? "#ef4444" : (m < 0 ? "#22c55e" : "#94a3b8");
+    var dotColor = tf.macd_up ? "#f59e0b" : "#38bdf8";
+    var barH = Math.max(2.5, Math.min(9, Math.abs(m) * 4.2));
+    var y = up ? (13 - barH) : 13;
+    return '<svg width="24" height="26" viewBox="0 0 24 26" style="display:block;margin:0 auto;" title="MACD動能 ' + (m > 0 ? '+' : '') + m.toFixed(2) + '%">' +
+      '<line x1="3" x2="21" y1="13" y2="13" stroke="rgba(148,163,184,0.35)" stroke-width="1"/>' +
+      '<rect x="7" y="' + y.toFixed(1) + '" width="10" height="' + barH.toFixed(1) + '" fill="' + color + '" rx="1"/>' +
+      '<circle cx="12" cy="' + (up ? 21 : 5) + '" r="2" fill="' + dotColor + '"/>' +
+    '</svg>';
+  }}
+
+  function renderHorizontalTable(items, mode) {{
+    var tfLbl = TF_LABEL_MAP[state.tfKey] || "1日";
+    var maxVol = 1;
+    items.forEach(function(it) {{
+      var tf = getTfObj(it, state.tfKey);
+      var vl = num(tf.vol_lots) || 0;
+      if (vl > maxVol) maxVol = vl;
+    }});
+
+    function thSort(col, label, extraCls) {{
+      var isSorted = state.sortCol === col;
+      var arrow = isSorted ? (state.sortDir === "asc" ? "↑" : "↓") : "⇅";
+      return '<th class="sortable ' + (extraCls || "") + (isSorted ? " sorted" : "") + '" data-sort-col="' + col + '">' +
+        escHtml(label) + '<span class="sort-arrow">' + arrow + '</span></th>';
+    }}
+
     var rows = items.map(function(it, idx) {{
+      var code = it.stock_code || "";
+      var base = it.base_code || normBaseCode(code);
+      var pinned = isPinnedCode(base);
+      var tf = getTfObj(it, state.tfKey);
       var tm = it.dt_tm || {{}};
       var plan = it.dt_plan || {{}};
-      var sz = calcLivePositionSize(plan.entry != null ? plan.entry : it.dsa_ideal_buy, plan.stop != null ? plan.stop : it.dsa_stop_loss);
-      var dtScore = num(it.dt_final_score != null ? it.dt_final_score : it.consensus_score);
+      var ePx = plan.entry != null ? plan.entry : (mode === "watchlist" ? it.ideal_buy : it.dsa_ideal_buy);
+      var sPx = plan.stop != null ? plan.stop : (mode === "watchlist" ? it.stop_loss : it.dsa_stop_loss);
+      var rr = num(plan.target_r != null ? plan.target_r : it.risk_reward_ratio);
+      var sz = calcLivePositionSize(ePx, sPx);
+      var dtScore = num(it.dt_final_score != null ? it.dt_final_score : (mode === "watchlist" ? it.sentiment_score : it.consensus_score));
+      var dsaAux = num(it.dsa_aux_score != null ? it.dsa_aux_score : (mode === "watchlist" ? it.sentiment_score : it.dsa_score));
+      var rScore = num(it.radar_score);
       var avgR = num(tm.avg_R);
       var pt = num(tm.p_target), ps = num(tm.p_stop);
-      return '<tr class="' + (it.orange_highlight ? 'orange-row' : '') + '">' +
-        '<td class="mono">#' + (idx + 1) + '</td>' +
-        '<td><strong>' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(it.base_code) + '</span> ' + renderRiskBadge(it) + ' ' + renderEntryBadge(it) + '</td>' +
-        '<td class="num mono ' + clsSign(it.change_pct) + '" data-live-price="' + escHtml(it.stock_code) + '">' + fmtPrice(it.price) + '</td>' +
-        '<td class="num mono ' + clsSign(it.change_pct) + '" data-live-chg="' + escHtml(it.stock_code) + '">' + fmtPct(it.change_pct) + '</td>' +
-        '<td class="num mono"><strong>' + (dtScore !== null ? dtScore.toFixed(1) : "--") + '</strong></td>' +
-        '<td class="num mono"><span class="tw-up">' + (pt !== null ? (pt * 100).toFixed(0) + '%' : '--') + '</span> / <span class="tw-down">' + (ps !== null ? (ps * 100).toFixed(0) + '%' : '--') + '</span></td>' +
-        '<td class="num mono ' + clsSign(avgR) + '">' + (avgR !== null ? ((avgR > 0 ? '+' : '') + avgR.toFixed(2) + 'R') : '--') + '</td>' +
-        '<td class="num mono">' + fmtPrice(plan.entry != null ? plan.entry : it.dsa_ideal_buy) + ' / ' + fmtPrice(plan.stop != null ? plan.stop : it.dsa_stop_loss) + ' / ' + fmtPrice(plan.target != null ? plan.target : it.dsa_take_profit) + '</td>' +
-        '<td class="num mono" style="color:var(--accent);">' + (sz ? escHtml(sz.label) : '--') + '</td>' +
-        '<td class="num mono">' + (num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score) !== null ? num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score).toFixed(0) : '--') + ' / ' + (num(it.radar_score) !== null ? num(it.radar_score).toFixed(0) : '--') + '</td>' +
-        '<td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;">' + escHtml((Array.isArray(it.dt_block_reasons) && it.dt_block_reasons.length ? it.dt_block_reasons[0] : (tm.verdict_label || it.dt_entry_reason || "--"))) + '</td>' +
+      var ptPct = pt !== null ? pt * 100 : 0;
+      var psPct = ps !== null ? ps * 100 : 0;
+      var pnPct = Math.max(0, 100 - ptPct - psPct);
+      var pe = num(it.pe_ratio != null ? it.pe_ratio : it.radar_pe);
+      var f5 = num(it.radar_foreign_5d != null ? it.radar_foreign_5d : it.foreign_net_lots);
+      var t5 = num(it.radar_trust_5d != null ? it.radar_trust_5d : it.trust_net_lots);
+      var volLots = num(tf.vol_lots);
+      var volPct = volLots ? Math.max(8, Math.min(100, Math.round((Math.log(volLots + 1) / Math.log(maxVol + 1)) * 100))) : 0;
+      var trap = num(tf.trapped);
+
+      var sigs = [];
+      var rb = renderRiskBadge(it);
+      if (rb) sigs.push(rb);
+      var eb = renderEntryBadge(it);
+      if (eb) sigs.push(eb);
+      if (it.dt_trend_regime === "downtrend" || Number(it.dt_down_streak || 0) >= 3) {{
+        sigs.push('<span class="badge sig-danger">🔪 接刀警</span>');
+      }}
+      if (Number(it.inst_streak_days || 0) <= -3) {{
+        sigs.push('<span class="badge sig-danger">三逃</span>');
+      }} else if (it.inst_streak_label) {{
+        sigs.push(renderStreakBadge(it));
+      }}
+      if (Array.isArray(it.dt_setup_labels) && it.dt_setup_labels.length) {{
+        sigs.push('<span class="badge b-accent">' + escHtml(it.dt_setup_labels[0]) + '</span>');
+      }}
+      if (it.orange_highlight) sigs.push('<span class="badge b-orange">🔥橘框</span>');
+
+      var indTag = it.radar_industry || (Array.isArray(it.radar_groups) && it.radar_groups.length ? it.radar_groups[0] : (it.market_badge || "上市"));
+      var rowCls = "row-clickable" + (pinned ? " pinned-row" : (it.orange_highlight ? " orange-row" : ""));
+      var wlActionBtn = mode === "watchlist"
+        ? '<button type="button" class="mini-btn danger" data-remove-wl="' + escHtml(code) + '" title="移除自選">移除</button>'
+        : '<button type="button" class="mini-btn' + (it.in_personal_watchlist ? ' starred' : '') + '" data-toggle-wl="' + escHtml(code) + '" title="加入或移除自選">' + (it.in_personal_watchlist ? '⭐' : '☆') + '</button>';
+
+      return '<tr class="' + rowCls + '" data-open-detail="' + escHtml(code) + '">' +
+        '<td style="text-align:center;">' +
+          '<button type="button" class="pin-btn' + (pinned ? ' pinned' : '') + '" data-pin-code="' + escHtml(code) + '" title="' + (pinned ? '解除鎖定置頂' : '鎖定置頂以排列比較') + '"><span class="pin-dot"></span></button>' +
+          ' <span class="mono muted" style="font-size:0.74rem;margin-left:3px;">' + (idx + 1) + '</span>' +
+        '</td>' +
+        '<td>' +
+          '<div class="cell-stack">' +
+            '<div><strong style="color:var(--accent);">' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(base) + '</span>' +
+              (Array.isArray(it.radar_groups) && it.radar_groups.length ? ' <span class="badge b-muted" style="font-size:0.65rem;">' + escHtml(it.radar_groups[0]) + '</span>' : '') +
+            '</div>' +
+            '<div class="vol-mini"><span class="badge b-muted" style="font-size:0.65rem;padding:1px 5px;">' + escHtml(indTag) + '</span>' +
+              (volLots ? ('<span class="vol-bar-track"><span class="vol-bar-fill" style="width:' + volPct + '%"></span></span><span class="mono">' + fmtVolLots(volLots) + '</span>') : '') +
+            '</div>' +
+          '</div>' +
+        '</td>' +
+        '<td class="num mono">' +
+          '<div class="cell-stack">' +
+            '<strong data-live-price="' + escHtml(code) + '">' + fmtPrice(it.price) + '</strong>' +
+            '<span class="cell-sub ' + clsSign(it.change_pct) + '" data-live-chg="' + escHtml(code) + '">今 ' + fmtPct(it.change_pct) + '</span>' +
+          '</div>' +
+        '</td>' +
+        '<td class="num mono ' + clsSign(tf.ret) + '"><strong>' + fmtPct(tf.ret) + '</strong></td>' +
+        '<td style="text-align:center;">' + renderMiniCandleSvg(tf) + '</td>' +
+        '<td style="text-align:center;">' + renderMiniMacdSvg(tf) + '</td>' +
+        '<td class="num mono">' +
+          '<div class="cell-stack">' +
+            '<strong class="' + (it.dt_risk_verdict === "PASS" ? 'tw-up' : (it.dt_risk_verdict === "BLOCK" ? 'tw-down' : '')) + '" style="font-size:0.9rem;">' + (dtScore !== null ? dtScore.toFixed(1) : "--") + '</strong>' +
+            '<span class="cell-sub">D:' + (dsaAux !== null ? dsaAux.toFixed(0) : '-') + ' R:' + (rScore !== null ? rScore.toFixed(0) : '-') + '</span>' +
+          '</div>' +
+        '</td>' +
+        '<td class="num mono">' +
+          (tm.p_target != null ? (
+            '<div class="cell-stack">' +
+              '<span class="' + clsSign(avgR) + '"><strong>' + (avgR !== null ? ((avgR > 0 ? '+' : '') + avgR.toFixed(2) + 'R') : '--') + '</strong></span>' +
+              '<div class="tm-mini-bar" title="先達標 ' + ptPct.toFixed(0) + '% vs 先停損 ' + psPct.toFixed(0) + '%">' +
+                '<div class="tm-seg-target" style="width:' + ptPct.toFixed(1) + '%"></div>' +
+                '<div class="tm-seg-neither" style="width:' + pnPct.toFixed(1) + '%"></div>' +
+                '<div class="tm-seg-stop" style="width:' + psPct.toFixed(1) + '%"></div>' +
+              '</div>' +
+              '<span class="cell-sub"><span class="tw-up">' + ptPct.toFixed(0) + '%</span>/<span class="tw-down">' + psPct.toFixed(0) + '%</span></span>' +
+            '</div>'
+          ) : '<span class="muted">--</span>') +
+        '</td>' +
+        '<td class="num mono ' + clsSign(tf.bias) + '">' + fmtPct(tf.bias) + '</td>' +
+        '<td class="num mono ' + (trap !== null && trap >= 65 ? 'tw-down' : (trap !== null && trap <= 20 ? 'tw-up' : '')) + '">' + (trap !== null ? trap.toFixed(0) + '%' : '--') + '</td>' +
+        '<td class="num mono">' +
+          '<div class="cell-stack">' +
+            '<span>' + (pe !== null ? pe.toFixed(1) : '--') + '</span>' +
+            '<span class="cell-sub"><span class="' + clsSign(f5) + '">' + fmtLots(f5) + '</span>/<span class="' + clsSign(t5) + '">' + fmtLots(t5) + '</span></span>' +
+          '</div>' +
+        '</td>' +
+        '<td><div class="sig-wrap">' + sigs.join("") + '</div></td>' +
+        '<td class="num mono">' +
+          '<div class="cell-stack">' +
+            '<strong class="' + (rr !== null && rr >= 1.5 ? 'tw-up' : '') + '">' + (rr !== null ? rr.toFixed(2) + 'x' : '--') + '</strong>' +
+            '<span class="cell-sub" style="color:var(--accent);">' + (sz ? escHtml(sz.label) : '--') + '</span>' +
+          '</div>' +
+        '</td>' +
+        '<td>' +
+          '<div style="display:flex;gap:4px;align-items:center;">' +
+            '<button type="button" class="mini-btn" data-open-detail="' + escHtml(code) + '">詳情</button>' +
+            wlActionBtn +
+          '</div>' +
+        '</td>' +
       '</tr>';
     }}).join("");
+
     return '<div class="table-wrap"><table><thead><tr>' +
-      '<th>排名</th><th>個股 / 風控 / 進場狀態</th><th class="num">現價</th><th class="num">漲跌%</th>' +
-      '<th class="num">主評分</th><th class="num">達標/停損%</th><th class="num">時光機均R</th>' +
-      '<th class="num">進場 / 停損 / 目標</th><th class="num">建議部位</th><th class="num">DSA/Radar輔</th><th>判決 / 攔截理由</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+      '<th style="text-align:center;" title="點前端圓點鎖定置頂排列比較">📌 #</th>' +
+      thSort("code", "標的 / 類股量能") +
+      thSort("price", "現價", "num") +
+      thSort("tf_ret", tfLbl + "漲跌", "num") +
+      '<th style="text-align:center;">' + escHtml(tfLbl) + 'K線</th>' +
+      thSort("tf_macd", tfLbl + "MACD", "num") +
+      thSort("score", "主評分", "num") +
+      thSort("tm_ev", "時光機 10K", "num") +
+      thSort("tf_bias", tfLbl + "乖離", "num") +
+      thSort("trapped", "套牢%", "num") +
+      thSort("pe", "PE / 外投", "num") +
+      '<th>風控 / 建議 / 訊號</th>' +
+      thSort("rr", "風報比 / 部位", "num") +
+      '<th>操作</th>' +
+    '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }}
+
+  function renderDualTable(items) {{
+    return renderHorizontalTable(items, "dual");
   }}
 
   function renderWatchlistCard(it, idx) {{
@@ -1980,32 +2515,212 @@ def render_cloud_cockpit_html(
   }}
 
   function renderWatchlistTable(items) {{
-    var rows = items.map(function(it, idx) {{
-      var tm = it.dt_tm || {{}};
-      var plan = it.dt_plan || {{}};
-      var sz = calcLivePositionSize(plan.entry != null ? plan.entry : it.ideal_buy, plan.stop != null ? plan.stop : it.stop_loss);
-      var dtScore = num(it.dt_final_score != null ? it.dt_final_score : it.sentiment_score);
-      var avgR = num(tm.avg_R);
-      var pt = num(tm.p_target), ps = num(tm.p_stop);
-      return '<tr>' +
-        '<td class="mono">#' + (idx + 1) + '</td>' +
-        '<td><strong>' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(it.base_code) + '</span> ' + renderRiskBadge(it) + '</td>' +
-        '<td>' + (Array.isArray(it.radar_groups) && it.radar_groups.length ? escHtml(it.radar_groups.join(", ")) : "--") + '</td>' +
-        '<td class="num mono ' + clsSign(it.change_pct) + '" data-live-price="' + escHtml(it.stock_code) + '">' + fmtPrice(it.price) + '</td>' +
-        '<td class="num mono ' + clsSign(it.change_pct) + '" data-live-chg="' + escHtml(it.stock_code) + '">' + fmtPct(it.change_pct) + '</td>' +
-        '<td class="num mono"><strong>' + (dtScore !== null ? dtScore.toFixed(1) : "--") + '</strong></td>' +
-        '<td class="num mono"><span class="tw-up">' + (pt !== null ? (pt * 100).toFixed(0) + '%' : '--') + '</span>/<span class="tw-down">' + (ps !== null ? (ps * 100).toFixed(0) + '%' : '--') + '</span></td>' +
-        '<td class="num mono ' + clsSign(avgR) + '">' + (avgR !== null ? ((avgR > 0 ? '+' : '') + avgR.toFixed(2) + 'R') : '--') + '</td>' +
-        '<td class="num mono">' + fmtPrice(plan.entry != null ? plan.entry : it.ideal_buy) + ' / ' + fmtPrice(plan.stop != null ? plan.stop : it.stop_loss) + ' / ' + fmtPrice(plan.target != null ? plan.target : it.take_profit) + '</td>' +
-        '<td class="num mono" style="color:var(--accent);">' + (sz ? escHtml(sz.label) : '--') + '</td>' +
-        '<td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;">' + escHtml((Array.isArray(it.dt_block_reasons) && it.dt_block_reasons.length ? it.dt_block_reasons[0] : (it.dsa_aux_summary || it.one_sentence || "--"))) + '</td>' +
+    return renderHorizontalTable(items, "watchlist");
+  }}
+
+  /* === Interactive Stock Detail Modal (60d Candlestick + 1d~6m Multi-TF + Time Machine) === */
+  function findStockByCode(rawCode) {{
+    var b = normBaseCode(rawCode);
+    var lists = [DATA.watchlist_items, DATA.all_items, DATA.top100, DATA.top35];
+    var best = null;
+    for (var i = 0; i < lists.length; i++) {{
+      var arr = lists[i];
+      if (!Array.isArray(arr)) continue;
+      for (var j = 0; j < arr.length; j++) {{
+        if (normBaseCode(arr[j].base_code || arr[j].stock_code) === b) {{
+          if (!best) best = Object.assign({{}}, arr[j]);
+          else {{
+            Object.keys(arr[j]).forEach(function(k) {{
+              if (best[k] == null && arr[j][k] != null) best[k] = arr[j][k];
+            }});
+          }}
+          break;
+        }}
+      }}
+    }}
+    return best;
+  }}
+
+  function renderDetailKlineSvg(it) {{
+    var bars = Array.isArray(it.dt_chart_bars) ? it.dt_chart_bars : [];
+    if (bars.length < 3) return '<div class="empty-state" style="padding:20px;">尚無 60 日 K 線走勢資料</div>';
+    var W = 560, H = 210, padL = 8, padR = 52, padT = 10, padB = 38;
+    var plotW = W - padL - padR, plotH = H - padT - padB;
+    var plan = it.dt_plan || {{}};
+    var hi = -Infinity, lo = Infinity, maxV = 1;
+    bars.forEach(function(b) {{
+      if (b[2] > hi) hi = b[2];
+      if (b[3] < lo) lo = b[3];
+      if (b[5] > maxV) maxV = b[5];
+    }});
+    if (plan.target && plan.target > hi) hi = plan.target;
+    if (plan.stop && plan.stop < lo) lo = plan.stop;
+    var span = (hi - lo) || 1;
+    function xOf(i) {{ return padL + (i + 0.5) * (plotW / bars.length); }}
+    function yOf(v) {{ return padT + ((hi - v) / span) * plotH; }}
+
+    var cw = Math.max(2.5, Math.min(7, (plotW / bars.length) * 0.65));
+    var candles = bars.map(function(b, i) {{
+      var x = xOf(i), o = b[1], h = b[2], l = b[3], c = b[4], v = b[5];
+      var col = c >= o ? "#ef4444" : "#22c55e";
+      var yTop = yOf(Math.max(o, c)), yBot = yOf(Math.min(o, c));
+      var bh = Math.max(1.5, yBot - yTop);
+      var vh = Math.max(1, (v / maxV) * 24);
+      return '<rect x="' + (x - cw / 2).toFixed(1) + '" y="' + (H - 12 - vh).toFixed(1) + '" width="' + cw.toFixed(1) + '" height="' + vh.toFixed(1) + '" fill="' + col + '" opacity="0.25"/>' +
+        '<line x1="' + x.toFixed(1) + '" x2="' + x.toFixed(1) + '" y1="' + yOf(h).toFixed(1) + '" y2="' + yOf(l).toFixed(1) + '" stroke="' + col + '" stroke-width="1"/>' +
+        '<rect x="' + (x - cw / 2).toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="' + cw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="' + col + '"/>';
+    }}).join("");
+
+    function maPolyline(period, color) {{
+      var pts = [];
+      for (var i = period - 1; i < bars.length; i++) {{
+        var s = 0;
+        for (var j = i - period + 1; j <= i; j++) s += bars[j][4];
+        pts.push(xOf(i).toFixed(1) + "," + yOf(s / period).toFixed(1));
+      }}
+      return pts.length >= 2 ? '<polyline fill="none" stroke="' + color + '" stroke-width="1.3" points="' + pts.join(" ") + '"/>' : "";
+    }}
+
+    var levels = "";
+    if (plan.target) {{
+      var yt = yOf(plan.target);
+      levels += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yt.toFixed(1) + '" y2="' + yt.toFixed(1) + '" stroke="#ef4444" stroke-dasharray="4,3" stroke-width="1.1"/>' +
+        '<text x="' + (W - padR + 4) + '" y="' + (yt + 3).toFixed(1) + '" fill="#f87171" font-size="9">目標 ' + fmtPrice(plan.target) + '</text>';
+    }}
+    if (plan.stop) {{
+      var ys = yOf(plan.stop);
+      levels += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + ys.toFixed(1) + '" y2="' + ys.toFixed(1) + '" stroke="#22c55e" stroke-dasharray="4,3" stroke-width="1.1"/>' +
+        '<text x="' + (W - padR + 4) + '" y="' + (ys + 3).toFixed(1) + '" fill="#4ade80" font-size="9">停損 ' + fmtPrice(plan.stop) + '</text>';
+    }}
+    var lastB = bars[bars.length - 1];
+    var yLast = yOf(lastB[4]);
+    levels += '<text x="' + (W - padR + 4) + '" y="' + (yLast + 3).toFixed(1) + '" fill="#38bdf8" font-size="9" font-weight="700">' + fmtPrice(lastB[4]) + '</text>';
+
+    var dStart = bars[0][0], dMid = bars[Math.floor(bars.length / 2)][0], dEnd = lastB[0];
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block;">' +
+      candles +
+      maPolyline(5, "#f59e0b") +
+      maPolyline(20, "#38bdf8") +
+      levels +
+      '<text x="' + padL + '" y="' + (H - 1) + '" fill="#94a3b8" font-size="9">' + escHtml(dStart) + '</text>' +
+      '<text x="' + (W / 2 - 20) + '" y="' + (H - 1) + '" fill="#94a3b8" font-size="9">' + escHtml(dMid) + '</text>' +
+      '<text x="' + (W - padR - 28) + '" y="' + (H - 1) + '" fill="#94a3b8" font-size="9">' + escHtml(dEnd) + '</text>' +
+    '</svg>';
+  }}
+
+  function openStockDetail(rawCode) {{
+    var it = findStockByCode(rawCode);
+    var modal = document.getElementById("stock-detail-modal");
+    if (!it || !modal) return;
+    state.detailCode = it.stock_code;
+    var base = it.base_code || normBaseCode(it.stock_code);
+    var pinned = isPinnedCode(base);
+    var tm = it.dt_tm || {{}};
+    var intra = it.dt_tm_intraday || {{}};
+    var plan = it.dt_plan || {{}};
+    var ePx = plan.entry != null ? plan.entry : (it.ideal_buy != null ? it.ideal_buy : it.dsa_ideal_buy);
+    var sPx = plan.stop != null ? plan.stop : (it.stop_loss != null ? it.stop_loss : it.dsa_stop_loss);
+    var tPx = plan.target != null ? plan.target : (it.take_profit != null ? it.take_profit : it.dsa_take_profit);
+    var dsaComment = it.dsa_aux_summary || it.one_sentence || it.dsa_one_sentence || "尚無 DSA AI 輔助點評";
+
+    var tfRows = TF_OPTIONS.map(function(o) {{
+      var tf = getTfObj(it, o.key);
+      var activeCls = state.tfKey === o.key ? "active-tf-row" : "";
+      return '<tr class="' + activeCls + '">' +
+        '<td><strong>' + escHtml(o.label) + '</strong></td>' +
+        '<td class="mono ' + clsSign(tf.ret) + '">' + fmtPct(tf.ret) + '</td>' +
+        '<td style="text-align:center;">' + renderMiniCandleSvg(tf) + '</td>' +
+        '<td style="text-align:center;">' + renderMiniMacdSvg(tf) + '</td>' +
+        '<td class="mono ' + clsSign(tf.bias) + '">' + fmtPct(tf.bias) + '</td>' +
+        '<td class="mono">' + (num(tf.trapped) !== null ? num(tf.trapped).toFixed(0) + '%' : '--') + '</td>' +
+        '<td class="mono">' + fmtVolLots(tf.vol_lots) + '</td>' +
       '</tr>';
     }}).join("");
-    return '<div class="table-wrap"><table><thead><tr>' +
-      '<th>#</th><th>個股 / 風控</th><th>自選群組</th><th class="num">現價</th><th class="num">漲跌%</th>' +
-      '<th class="num">主評分</th><th class="num">達標/損%</th><th class="num">時光機均R</th>' +
-      '<th class="num">進 / 損 / 目標</th><th class="num">建議部位</th><th>風控理由 / DSA 輔助</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+
+    var blocks = Array.isArray(it.dt_block_reasons) ? it.dt_block_reasons : [];
+    var warns = Array.isArray(it.dt_warn_reasons) ? it.dt_warn_reasons : [];
+    var riskListHtml = "";
+    if (blocks.length) {{
+      riskListHtml += '<div class="risk-alert"><strong>⛔ 風控攔截原因：</strong><br>' + blocks.map(escHtml).join("<br>") + '</div>';
+    }}
+    if (warns.length) {{
+      riskListHtml += '<div class="risk-alert warn" style="margin-top:6px;"><strong>⚠️ 風控提醒：</strong><br>' + warns.map(escHtml).join("<br>") + '</div>';
+    }}
+    if (!blocks.length && !warns.length) {{
+      riskListHtml = '<div class="badge b-pass" style="padding:6px 10px;">✅ 全數通過 DayTrader 紀律風控檢核</div>';
+    }}
+
+    modal.innerHTML =
+      '<div class="detail-modal" role="dialog" aria-modal="true">' +
+        '<div class="detail-head">' +
+          '<div>' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              '<span style="font-size:1.25rem;font-weight:900;">' + escHtml(it.stock_name) + '</span>' +
+              '<span class="stock-code mono" style="font-size:0.95rem;">' + escHtml(it.stock_code) + '</span>' +
+              renderRiskBadge(it) + renderEntryBadge(it) +
+              (it.radar_industry ? '<span class="badge b-muted">' + escHtml(it.radar_industry) + '</span>' : '') +
+              (Array.isArray(it.radar_groups) ? it.radar_groups.map(function(g) {{ return '<span class="badge b-accent">📁 ' + escHtml(g) + '</span>'; }}).join("") : '') +
+            '</div>' +
+            '<div style="margin-top:6px;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;" class="mono">' +
+              '<span style="font-size:1.3rem;font-weight:900;" class="' + clsSign(it.change_pct) + '">' + fmtPrice(it.price) + '</span>' +
+              '<span style="font-weight:800;" class="' + clsSign(it.change_pct) + '">' + fmtPct(it.change_pct) + '</span>' +
+              '<span class="muted" style="font-size:0.78rem;">DayTrader 主評分 <strong>' + (num(it.dt_final_score) !== null ? num(it.dt_final_score).toFixed(1) : "--") + '</strong> · RSI14 ' + (num(it.dt_rsi14) !== null ? num(it.dt_rsi14).toFixed(1) : "--") + ' · ATR% ' + (num(it.dt_atr_pct) !== null ? num(it.dt_atr_pct).toFixed(1) + '%' : '--') + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
+            '<button type="button" class="btn" data-pin-code="' + escHtml(it.stock_code) + '">' + (pinned ? '📌 已鎖定置頂' : '○ 鎖定比較') + '</button>' +
+            '<button type="button" class="btn" data-toggle-wl="' + escHtml(it.stock_code) + '">' + (it.in_personal_watchlist ? '⭐ 已自選' : '☆ 加自選') + '</button>' +
+            '<a class="btn" href="' + escHtml(it.yahoo_url || "#") + '" target="_blank" rel="noopener">Yahoo ↗</a>' +
+            '<a class="btn" href="' + escHtml(it.mops_url || "#") + '" target="_blank" rel="noopener">重訊 ↗</a>' +
+            '<button type="button" class="btn" id="btn-close-detail">✕ 關閉</button>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="detail-grid">' +
+          '<div class="detail-panel">' +
+            '<div class="detail-panel-title"><span>📈 60 日 K 線走勢（黃 MA5 · 藍 MA20 · 紅目標 · 綠停損）</span><span class="muted" style="font-size:0.72rem;">' + escHtml(it.dt_entry_reason || "") + '</span></div>' +
+            renderDetailKlineSvg(it) +
+            renderPlanAndSizeRow(it, ePx, sPx, tPx) +
+            riskListHtml +
+            '<div class="aux-box" style="margin-top:4px;">' +
+              '<div class="aux-head"><span>🤖 DSA Groq AI &amp; Radar 輔助分析</span><span>DSA:' + (num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score) !== null ? num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score).toFixed(0) : '--') + ' · Radar:' + (num(it.radar_score) !== null ? num(it.radar_score).toFixed(0) : '--') + '</span></div>' +
+              '<div style="font-size:0.78rem;color:var(--text-2);line-height:1.5;">' + escHtml(dsaComment) + '</div>' +
+            '</div>' +
+          '</div>' +
+
+          '<div style="display:flex;flex-direction:column;gap:12px;">' +
+            '<div class="detail-panel">' +
+              '<div class="detail-panel-title"><span>⏳ 時光機 10,000 次蒙地卡羅回測</span><span class="badge b-muted">' + escHtml(tm.horizon_label || "10交易日") + '</span></div>' +
+              (tm.p_target != null ? (
+                renderTimeMachineBlock(it) +
+                '<div style="font-size:0.74rem;color:var(--text-2);line-height:1.45;">' + escHtml(tm.verdict_text || "") + '</div>' +
+                '<div class="metrics-grid" style="margin-top:4px;">' +
+                  '<div class="m-item"><span class="m-k">模擬中位數價</span><span class="m-v mono">' + fmtPrice(tm.median_close) + '</span></div>' +
+                  '<div class="m-item"><span class="m-k">5% ~ 95% 區間</span><span class="m-v mono">' + fmtPrice(tm.p5_close) + ' ~ ' + fmtPrice(tm.p95_close) + '</span></div>' +
+                  (intra.verdict_label ? '<div class="m-item"><span class="m-k">盤中5分K時光機</span><span class="m-v">' + escHtml(intra.verdict_label) + '</span></div>' : '') +
+                  (intra.avg_R != null ? '<div class="m-item"><span class="m-k">盤中5分K均R</span><span class="m-v mono ' + clsSign(intra.avg_R) + '">' + (intra.avg_R > 0 ? '+' : '') + Number(intra.avg_R).toFixed(2) + 'R</span></div>' : '') +
+                '</div>'
+              ) : '<div class="muted">尚無時光機回測數據</div>') +
+            '</div>' +
+
+            '<div class="detail-panel">' +
+              '<div class="detail-panel-title"><span>⏱️ 1日 ～ 6個月 多週期分析矩陣</span><span class="muted" style="font-size:0.7rem;">目前檢視：' + escHtml(TF_LABEL_MAP[state.tfKey] || "1日") + '</span></div>' +
+              '<table class="detail-tf-table"><thead><tr><th>週期</th><th>漲跌</th><th style="text-align:center;">K線</th><th style="text-align:center;">MACD</th><th>乖離</th><th>套牢</th><th>均量</th></tr></thead><tbody>' + tfRows + '</tbody></table>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    modal.classList.add("open");
+    modal.setAttribute("aria-hidden", "false");
+  }}
+
+  function closeStockDetail() {{
+    var modal = document.getElementById("stock-detail-modal");
+    if (!modal) return;
+    modal.classList.remove("open");
+    modal.setAttribute("aria-hidden", "true");
+    state.detailCode = null;
   }}
 
   function renderDivergenceBoard() {{
@@ -2030,7 +2745,7 @@ def render_cloud_cockpit_html(
         var reason = (Array.isArray(it.dt_block_reasons) && it.dt_block_reasons.length)
           ? it.dt_block_reasons[0]
           : ((Array.isArray(it.dt_warn_reasons) && it.dt_warn_reasons.length) ? it.dt_warn_reasons[0] : (tm.verdict_label || it.dt_entry_reason || ""));
-        return '<div class="bucket-item' + (it.orange_highlight ? ' orange-card' : '') + '">' +
+        return '<div class="bucket-item row-clickable' + (it.orange_highlight ? ' orange-card' : '') + '" data-open-detail="' + escHtml(it.stock_code) + '">' +
           '<div style="display:flex;justify-content:space-between;gap:6px;">' +
             '<span><strong>' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(it.base_code) + '</span></span>' +
             '<span class="mono ' + clsSign(it.change_pct) + '">' + fmtPrice(it.price) + ' (' + fmtPct(it.change_pct) + ')</span>' +
@@ -2226,13 +2941,33 @@ def render_cloud_cockpit_html(
   var contentEl = document.getElementById("content-area");
   if (contentEl) {{
     contentEl.addEventListener("click", function(ev) {{
+      var pinBtn = ev.target && ev.target.closest ? ev.target.closest("[data-pin-code]") : null;
+      if (pinBtn) {{
+        ev.stopPropagation();
+        togglePinCode(pinBtn.getAttribute("data-pin-code"));
+        return;
+      }}
+      var sortTh = ev.target && ev.target.closest ? ev.target.closest("[data-sort-col]") : null;
+      if (sortTh) {{
+        var col = sortTh.getAttribute("data-sort-col");
+        if (state.sortCol === col) {{
+          state.sortDir = state.sortDir === "desc" ? "asc" : "desc";
+        }} else {{
+          state.sortCol = col;
+          state.sortDir = "desc";
+        }}
+        renderContent();
+        return;
+      }}
       var toggleBtn = ev.target && ev.target.closest ? ev.target.closest("[data-toggle-wl]") : null;
       if (toggleBtn) {{
+        ev.stopPropagation();
         toggleWatchlistCode(toggleBtn.getAttribute("data-toggle-wl"));
         return;
       }}
       var remBtn = ev.target && ev.target.closest ? ev.target.closest("[data-remove-wl]") : null;
       if (remBtn) {{
+        ev.stopPropagation();
         removeWatchlistCode(remBtn.getAttribute("data-remove-wl"));
         return;
       }}
@@ -2244,10 +2979,42 @@ def render_cloud_cockpit_html(
       var clearFilterBtn = ev.target && ev.target.closest ? ev.target.closest("#btn-wl-clear-filter") : null;
       if (clearFilterBtn) {{
         state.wlFilter = "all";
+        state.pinnedOnly = false;
         renderAll();
+        return;
+      }}
+      if (ev.target && ev.target.closest && ev.target.closest("a")) return;
+      var detailEl = ev.target && ev.target.closest ? ev.target.closest("[data-open-detail], article.stock-card[data-code]") : null;
+      if (detailEl) {{
+        var dCode = detailEl.getAttribute("data-open-detail") || detailEl.getAttribute("data-code");
+        if (dCode) openStockDetail(dCode);
       }}
     }});
   }}
+
+  var modalEl = document.getElementById("stock-detail-modal");
+  if (modalEl) {{
+    modalEl.addEventListener("click", function(ev) {{
+      if (ev.target === modalEl || (ev.target && ev.target.closest && ev.target.closest("#btn-close-detail"))) {{
+        closeStockDetail();
+        return;
+      }}
+      var pinBtn = ev.target && ev.target.closest ? ev.target.closest("[data-pin-code]") : null;
+      if (pinBtn) {{
+        togglePinCode(pinBtn.getAttribute("data-pin-code"));
+        return;
+      }}
+      var wlBtn = ev.target && ev.target.closest ? ev.target.closest("[data-toggle-wl]") : null;
+      if (wlBtn) {{
+        var c = wlBtn.getAttribute("data-toggle-wl");
+        toggleWatchlistCode(c);
+        openStockDetail(c);
+      }}
+    }});
+  }}
+  document.addEventListener("keydown", function(ev) {{
+    if (ev.key === "Escape" && state.detailCode) closeStockDetail();
+  }});
 
   var liveBtn = document.getElementById("btn-live-refresh");
   if (liveBtn) liveBtn.addEventListener("click", function() {{ refreshLiveQuotes(true); }});
