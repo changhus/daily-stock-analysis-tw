@@ -43,10 +43,34 @@
 | `STOCK_LIST` | 建議 | 例如：`2330.TW,2317.TW,2454.TW,2308.TW,2382.TW,0050.TW`（未填時使用內建 10 檔台股權值預設清單） |
 | `RADAR_PAGES_URL` | 選填 | 預設自動讀取 `https://changhus.github.io/tw-stock-radar/`（零改動 `tw_stock_radar`） |
 | `CLOUD_PRIMARY_MODEL` | 選填 | 覆蓋主力模型（預設 `groq/llama-3.3-70b-versatile`） |
+| `TAIFEX_PCR_PANIC_MA5` / `TAIFEX_PCR_CAPITULATION_DAY` / `TAIFEX_PCR_OI_CONFIRM` | 選填 | 低位區 TAIFEX PCR 門檻（預設 `1.00` / `1.15` / `0.65`，暫定值，待校準；切勿套用 CBOE 的 0.9 / 1.0 / 1.2） |
+| `LOW_ZONE_VIX_CAPITULATION` / `LOW_ZONE_VIX_ELEVATED` | 選填 | 低位區 VIX 門檻（預設 `30` / `20`） |
+
+> **持股隱私**：`DSA_ENABLE_LOCAL_HOLDINGS`、`RADAR_LOCAL_ROOT`、`DSA_HOLDINGS_PATH` 是**本機專用**環境變數，**不要**填入 GitHub Actions Secrets/Variables。雲端流程永遠不讀取 `holdings.yaml`，也不會把持股寫入產出的 HTML/JSON。
 
 ---
 
-## 3. 1366 / 1080P / 4K 自動顯示切換
+## 3. 低位區 / 三刀流 / 一鍵買賣（2026-12-08 新增）
+
+每次雲端執行會額外產出三組資訊，顯示在戰情室頁面與 `cloud_cockpit_latest.json`：
+
+| 功能 | 內容 | 資料來源 |
+| :--- | :--- | :--- |
+| **低位區** | TAIFEX 台指選 PCR（5 日均、單日、OI PCR）與 VIX 的恐慌區／投降日狀態 | TAIFEX 官方 PCR 表（`https://www.taifex.com.tw/cht/3/pcRatio`）＋ `^VIX`（經 `cross_asset_context_service`） |
+| **三刀流 60m** | 每檔的張飛 20MA（藍）／關羽 60MA（綠）／劉備 240MA（橘）陣型：多頭排列／空頭排列／糾結觀望／資料不足 | Yahoo 60 分 K（`range=3mo`，另存，不混入日線 SQLite） |
+| **一鍵選 / 一鍵賣** | 買進清單（三層全過）與賣出清單（任一觸發） | 見下方規則 |
+
+**低位區門檻（暫定、待校準）**：以 TAIFEX 官方 PCR 表 22 個交易日（2026-11-09..2026-12-08）百分位法定出——恐慌區 = PCR 5 日均 > 1.00（約 5 日均 p75）；投降日 = 單日 PCR > 1.15（約單日 p90）且 VIX ≥ 30；OI PCR > 0.65 為佐證（約 OI p90）。只有 22 天歷史、區間內無投降事件，門檻標明「暫定、待校準」，須與 tw-stock-radar 那邊對齊同一組數值；校準方法與數值詳見 `src/services/low_zone_service.py`。
+
+**三刀流台股適配**：台股 09:00–13:30 一天約 4 根完整 60 分 K 加一根 30 分鐘尾巴，所以 240MA ≈ 53–60 個交易日 ≈ 季線。20／60／240 的數字與顏色保持不變，頁面以 tooltip 註明天數對應。Yahoo 60m 回溯約 60 天，240 根可能取不滿；樣本不足時該檔顯示「資料不足」，絕不編數字。
+
+**一鍵選（三層都要過）**：市場層出現投降日或恐慌區；個股層三刀流收復小橘（240MA）或多頭排列、日線站上 MA20／MA60、評分 ≥ 60、成交額 ≥ 5,000 萬（未知時不阻擋）；風險層停損價明確且風報比 ≥ 1.5。**一鍵賣（任一觸發）**：60 分 K 跌破小綠（關羽 60MA）、日線跌破 MA20／MA60、評分 < 40 或風控 BLOCK 或處置股、停損／停利觸發、VIX ≥ 30 且持股虧損擴大（僅本機持股開啟時）。
+
+**共用自選股**：雲端執行會從 radar bridge 匯出（遠端 Pages 或本機 `exports/`）讀取 `radar_watchlist`，併入標的宇宙（與 `STOCK_LIST` + Radar Top N 並列）。注意：radar 那邊尚未把自選股加入 bridge 匯出時，此路徑為空，需由 tw-stock-radar 側補上（見 `src/services/radar_compare_service.py` 的 `extract_shared_watchlist`）。
+
+---
+
+## 4. 1366 / 1080P / 4K 自動顯示切換
 
 本雲端戰情室與本地 DSA Web UI 皆內建螢幕解析度自適應引擎：
 - **自動偵測門檻**：

@@ -56,13 +56,201 @@ from src.storage import Base, RadarCompareSnapshot, StockDaily, get_db
 logger = logging.getLogger(__name__)
 
 _TAIPEI_TZ = timezone(timedelta(hours=8))
-_DEFAULT_RADAR_OUTPUTS_DIR = r"E:\Gdriver\0 gu\tw_stock_radar\outputs"
+# tw_stock_radar local root (the folder that holds outputs/ and config/).
+# Set RADAR_LOCAL_ROOT to the Drive checkout, e.g.
+#   E:\Gdriver\0 Ai agent\0 gu\tw_stock_radar
+# The old hard-coded paths below are kept only as a deprecated fallback
+# for existing local setups and log a warning when used.
+RADAR_LOCAL_ROOT_ENV = "RADAR_LOCAL_ROOT"
+RADAR_HOLDINGS_PATH_ENV = "DSA_HOLDINGS_PATH"
+# Opt-in flag for local-only holdings sharing. Default OFF: the cloud
+# GitHub Actions workflow never sets it and therefore never reads
+# holdings.yaml. Local runs must set DSA_ENABLE_LOCAL_HOLDINGS=1.
+LOCAL_HOLDINGS_ENABLED_ENV = "DSA_ENABLE_LOCAL_HOLDINGS"
+_DEFAULT_RADAR_OUTPUTS_DIR = r"E:\Gdriver\0 Ai agent\0 gu\tw_stock_radar\outputs"
 _FALLBACK_RADAR_OUTPUTS_DIRS: Tuple[str, ...] = (
-    r"D:\Gdriver\0 gu\tw_stock_radar\outputs",
+    r"E:\Gdriver\0 Ai agent\0 gu\tw_stock_radar\outputs",
+    r"D:\Gdriver\0 Ai agent\0 gu\tw_stock_radar\outputs",
+)
+# Legacy paths from before the `0 Ai agent` layer was added (missing the
+# layer, kept only as a last-resort fallback for old local checkouts).
+_LEGACY_RADAR_OUTPUTS_DIRS: Tuple[str, ...] = (
     r"E:\Gdriver\0 gu\tw_stock_radar\outputs",
+    r"D:\Gdriver\0 gu\tw_stock_radar\outputs",
 )
 DEFAULT_RADAR_PAGES_URL = "https://changhus.github.io/tw-stock-radar/"
 _REMOTE_USER_AGENT = "Mozilla/5.0 (compatible; DSA-Cloud-Cockpit/1.0)"
+
+
+def resolve_radar_local_root() -> Optional[Path]:
+    """Resolve the tw_stock_radar local root from RADAR_LOCAL_ROOT.
+
+    Falls back to the parent of a known outputs dir when the env var is
+    unset. Returns None when nothing exists on this machine (e.g. cloud).
+    """
+    env_root = os.getenv(RADAR_LOCAL_ROOT_ENV, "").strip()
+    if env_root:
+        candidate = Path(env_root)
+        if candidate.is_dir():
+            return candidate
+        logger.warning("[RadarCompare] RADAR_LOCAL_ROOT does not exist: %s", env_root)
+    for outputs_dir in list(_FALLBACK_RADAR_OUTPUTS_DIRS) + list(_LEGACY_RADAR_OUTPUTS_DIRS):
+        outputs_path = Path(outputs_dir)
+        if outputs_path.is_dir():
+            if outputs_dir in _LEGACY_RADAR_OUTPUTS_DIRS:
+                logger.warning(
+                    "[RadarCompare] Using legacy radar outputs dir (missing '0 Ai agent' layer): %s; "
+                    "set RADAR_LOCAL_ROOT to the correct tw_stock_radar root",
+                    outputs_dir,
+                )
+            return outputs_path.parent
+    return None
+
+
+def resolve_radar_outputs_dir() -> Optional[Path]:
+    """Resolve tw_stock_radar/outputs (env-driven, legacy fallback)."""
+    root = resolve_radar_local_root()
+    if root is not None:
+        outputs = root / "outputs"
+        if outputs.is_dir():
+            return outputs
+    return None
+
+
+def resolve_radar_config_dir() -> Optional[Path]:
+    """Resolve tw_stock_radar/config (holds watchlist.yaml / holdings.yaml)."""
+    root = resolve_radar_local_root()
+    if root is not None:
+        config = root / "config"
+        if config.is_dir():
+            return config
+    return None
+
+
+def resolve_radar_holdings_path() -> Optional[Path]:
+    """Resolve the shared holdings.yaml path (local Drive only).
+
+    Explicit DSA_HOLDINGS_PATH wins; otherwise <radar root>/config/
+    holdings.yaml. Returns None when the file is not present.
+    """
+    env_path = os.getenv(RADAR_HOLDINGS_PATH_ENV, "").strip()
+    if env_path:
+        candidate = Path(env_path)
+        return candidate if candidate.is_file() else None
+    config_dir = resolve_radar_config_dir()
+    if config_dir is not None:
+        candidate = config_dir / "holdings.yaml"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def is_local_holdings_enabled() -> bool:
+    """True only when the local run explicitly opts into holdings sharing."""
+    return os.getenv(LOCAL_HOLDINGS_ENABLED_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def extract_shared_watchlist(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Canonicalize the radar bridge watchlist into shared entries.
+
+    Accepts the radar bridge ``radar_watchlist`` entries (code/name/
+    groups/market, in either English or Chinese field names) and returns
+    deduplicated entries: stock_code, base_code, stock_name, market,
+    groups. Returns [] when the payload carries no watchlist — the radar
+    side has not added it to its bridge export yet.
+    """
+    raw_list = payload.get("radar_watchlist") or []
+    entries: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in raw_list:
+        if not isinstance(raw, dict):
+            continue
+        stock_code = _canonical_tw_code(raw.get("stock_code") or raw.get("code"), raw.get("market"))
+        if not stock_code or stock_code in seen:
+            continue
+        seen.add(stock_code)
+        groups_raw = raw.get("groups") or raw.get("group") or raw.get("watchlist_groups") or []
+        if isinstance(groups_raw, list):
+            groups = [str(g).strip() for g in groups_raw if str(g).strip()]
+        else:
+            groups = [str(groups_raw).strip()] if str(groups_raw).strip() else []
+        entries.append(
+            {
+                "stock_code": stock_code,
+                "base_code": stock_code.rsplit(".", 1)[0],
+                "stock_name": str(raw.get("stock_name") or raw.get("name") or stock_code),
+                "market": str(raw.get("market") or ("TWO" if stock_code.endswith(".TWO") else "TW")),
+                "groups": groups,
+            }
+        )
+    return entries
+
+
+def load_shared_holdings(
+    holdings_path: Optional[str | Path] = None,
+) -> Dict[str, Any]:
+    """Load the shared holdings.yaml (local Drive only, never cloud).
+
+    The file is the same one tw-stock-radar reads (HoldingLot fields:
+    lot_id, code, name, market, buy_date, buy_price, shares, buy_fee,
+    fee_discount). Callers must gate on ``is_local_holdings_enabled()``;
+    this loader itself never raises and returns ``available=False`` when
+    the file is missing or unparsable.
+    """
+    result: Dict[str, Any] = {"available": False, "source": None, "lots": [], "realized_trades": [], "dividends": []}
+    path = Path(holdings_path) if holdings_path else resolve_radar_holdings_path()
+    if path is None or not path.is_file():
+        return result
+    try:
+        import yaml  # lazy: PyYAML is a declared dependency, not needed at import time
+    except ImportError:
+        logger.warning("[RadarCompare] PyYAML unavailable, cannot read holdings.yaml")
+        return result
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except Exception as exc:  # noqa: BLE001 - bad local file must not break the run
+        logger.warning("[RadarCompare] Failed to parse holdings file %s (%s): %s", path, type(exc).__name__, exc)
+        return result
+    lots: List[Dict[str, Any]] = []
+    for raw in data.get("holdings") or []:
+        if not isinstance(raw, dict):
+            continue
+        stock_code = _canonical_tw_code(raw.get("code") or raw.get("stock_code"), raw.get("market"))
+        if not stock_code:
+            continue
+        try:
+            buy_price = float(raw.get("buy_price"))
+            shares = int(raw.get("shares"))
+        except (TypeError, ValueError):
+            continue
+        if buy_price <= 0 or shares <= 0:
+            continue
+        lots.append(
+            {
+                "lot_id": str(raw.get("lot_id") or ""),
+                "code": stock_code.rsplit(".", 1)[0],
+                "stock_code": stock_code,
+                "name": str(raw.get("name") or ""),
+                "market": str(raw.get("market") or ("TWO" if stock_code.endswith(".TWO") else "TW")),
+                "buy_date": str(raw.get("buy_date") or ""),
+                "buy_price": buy_price,
+                "shares": shares,
+                "buy_fee": raw.get("buy_fee"),
+                "fee_discount": raw.get("fee_discount", 0.6),
+                "note": str(raw.get("note") or ""),
+            }
+        )
+    result.update(
+        {
+            "available": True,
+            "source": str(path),
+            "lots": lots,
+            "realized_trades": list(data.get("realized_trades") or []),
+            "dividends": list(data.get("dividends") or []),
+        }
+    )
+    logger.info("[RadarCompare] Loaded shared holdings: %d lots from %s", len(lots), path)
+    return result
 
 
 def _ensure_snapshot_table() -> None:
@@ -280,6 +468,11 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
             "disposal_codes": disposal_codes,
             "notice_codes": notice_codes,
             "notes": [str(n) for n in (screener.get("notes") or [])],
+            # Format 2 (audit JSON) carries no watchlist; keep the keys so
+            # callers can rely on the same contract as Format 1.
+            "watchlist_groups": [],
+            "radar_watchlist": [],
+            "radar_series_by_code": {},
             "frozen_dsa_baselines": {},
         }
 
@@ -529,9 +722,11 @@ def find_latest_local_radar_file(outputs_dir: Optional[str] = None) -> Optional[
     if outputs_dir:
         candidate_dirs.append(Path(outputs_dir))
     elif os.getenv("RADAR_EXPORT_DIR"):
-        candidate_dirs.append(Path(os.getenv("RADAR_EXPORT_DIR") or _DEFAULT_RADAR_OUTPUTS_DIR))
+        candidate_dirs.append(Path(os.getenv("RADAR_EXPORT_DIR") or ""))
     else:
-        candidate_dirs.extend(Path(p) for p in _FALLBACK_RADAR_OUTPUTS_DIRS)
+        resolved = resolve_radar_outputs_dir()
+        if resolved is not None:
+            candidate_dirs.append(resolved)
 
     base = next((p for p in candidate_dirs if p.exists()), None)
     if base is None:

@@ -293,6 +293,58 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertIn("🔥橘框", md)
         self.assertIn("https://changhus.github.io/daily-stock-analysis-tw/", md)
 
+    def test_low_zone_and_action_lists_render(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        low_zone = {
+            "status": "panic_zone",
+            "status_label": "恐慌區",
+            "pcr_day": 0.98,
+            "pcr_5d_ma": 1.02,
+            "oi_pcr": 0.62,
+            "vix": 28.5,
+            "thresholds_provisional": True,
+        }
+        buy_list = [{
+            "stock_code": "2330.TW", "base_code": "2330", "stock_name": "台積電",
+            "price": 1065.0, "score": 82.0, "formation": "bull", "formation_label": "多頭排列",
+            "stop_loss": 995.0, "target": 1185.0, "risk_reward": 2.35,
+            "reasons": ["市場層：恐慌區已出現", "個股層：三刀流多頭排列"],
+        }]
+        sell_list = [{
+            "stock_code": "2317.TW", "base_code": "2317", "stock_name": "鴻海",
+            "price": 180.0, "score": 35.0,
+            "triggers": ["60 分 K 跌破小綠（關羽 60MA）"], "holdings_note": None,
+        }]
+        comparison["top35"][0]["san_dao_liu"] = {
+            "bars": 260, "price": 1065.0, "ma20": 1050.0, "ma60": 1020.0, "ma240": 980.0,
+            "formation": "bull", "formation_label": "多頭排列",
+            "above_ma60": True, "above_ma240": True,
+            "reclaimed_ma240": True, "broke_below_ma60": False, "last_bar_date": "2026-12-05",
+        }
+        bundle = build_cloud_cockpit_bundle(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta,
+            low_zone=low_zone, buy_list=buy_list, sell_list=sell_list,
+        )
+        self.assertEqual(bundle["low_zone"]["status"], "panic_zone")
+        self.assertEqual(len(bundle["buy_list"]), 1)
+        self.assertEqual(len(bundle["sell_list"]), 1)
+
+        html_text = render_cloud_cockpit_html(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta,
+            low_zone=low_zone, buy_list=buy_list, sell_list=sell_list,
+        )
+        self.assertIn("低位區", html_text)
+        self.assertIn("恐慌區", html_text)
+        self.assertIn("三刀流 60m", html_text)
+        self.assertIn("多頭排列", html_text)
+        self.assertIn("一鍵選", html_text)
+        self.assertIn("一鍵賣", html_text)
+        self.assertIn("60 分 K 跌破小綠", html_text)
+
+        md = format_cloud_notification_markdown(bundle)
+        self.assertIn("低位區", md)
+        self.assertIn("一鍵選", md)
+
 
 if __name__ == "__main__":
     unittest.main()

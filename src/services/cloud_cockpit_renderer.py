@@ -38,6 +38,9 @@ def build_cloud_cockpit_bundle(
     comparison: Dict[str, Any],
     watchlist: Dict[str, Any],
     run_meta: Optional[Dict[str, Any]] = None,
+    low_zone: Optional[Dict[str, Any]] = None,
+    buy_list: Optional[List[Dict[str, Any]]] = None,
+    sell_list: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Assemble the canonical JSON payload embedded into the static Cloud Cockpit HTML."""
     meta = dict(run_meta or {})
@@ -91,6 +94,12 @@ def build_cloud_cockpit_bundle(
         "top100": top100,
         "all_items": all_items,
         "watchlist_items": wl_items_sorted,
+        # Low zone (TAIFEX PCR + VIX) and one-click buy/sell lists.
+        # low_zone is {} when the evaluation could not run; the page
+        # renders "資料不足" instead of failing.
+        "low_zone": dict(low_zone) if isinstance(low_zone, dict) else {},
+        "buy_list": list(buy_list or []),
+        "sell_list": list(sell_list or []),
     }
 
 
@@ -99,12 +108,18 @@ def render_cloud_cockpit_html(
     comparison: Dict[str, Any],
     watchlist: Dict[str, Any],
     run_meta: Optional[Dict[str, Any]] = None,
+    low_zone: Optional[Dict[str, Any]] = None,
+    buy_list: Optional[List[Dict[str, Any]]] = None,
+    sell_list: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
     """Render a self-contained static HTML dashboard for GitHub Pages."""
     bundle = build_cloud_cockpit_bundle(
         comparison=comparison,
         watchlist=watchlist,
         run_meta=run_meta,
+        low_zone=low_zone,
+        buy_list=buy_list,
+        sell_list=sell_list,
     )
     payload_json = _js_safe_json(bundle)
     title_date = _esc(bundle["trade_date"])
@@ -414,6 +429,29 @@ def render_cloud_cockpit_html(
   .kpi-label {{ font-size: 0.75rem; color: var(--muted); font-weight: 600; }}
   .kpi-val {{ font-size: 1.42rem; font-weight: 800; margin-top: 3px; line-height: 1.15; }}
   .kpi-sub {{ font-size: 0.72rem; color: var(--muted); margin-top: 3px; }}
+
+  /* One-click buy / sell lists */
+  .action-lists {{
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--card-gap);
+    margin-bottom: 14px;
+  }}
+  .action-col {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 11px 13px;
+    box-shadow: var(--shadow);
+  }}
+  .action-head {{ font-size: 0.86rem; font-weight: 700; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 8px; }}
+  .action-grid {{ display: flex; flex-direction: column; gap: 6px; }}
+  .action-chip {{
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+    border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px;
+    font-size: 0.82rem; background: var(--surface-2);
+  }}
+  .action-sub {{ color: var(--muted); font-size: 0.76rem; }}
 
   /* Filter Toolbar */
   .toolbar {{
@@ -1061,6 +1099,7 @@ def render_cloud_cockpit_html(
     .card-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }}
     .kpi-grid {{ grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }}
     .bucket-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }}
+    .action-lists {{ grid-template-columns: 1fr !important; }}
   }}
   @media (max-width: 680px) {{
     .card-grid {{ grid-template-columns: 1fr !important; }}
@@ -2160,6 +2199,85 @@ def render_cloud_cockpit_html(
     return sortItemsWithPins(list, state.sortCol, state.sortDir);
   }}
 
+  /* === Low Zone (TAIFEX PCR + VIX) + SanDaoLiu (60m) + Action Lists === */
+  /* 三刀流 colors are fixed by the framework: 張飛 20MA blue, 關羽 60MA green, 劉備 240MA orange.
+     TW session: 240MA on 60m bars ≈ 53-60 trading days ≈ 季線. */
+  function lowZoneKpiCards() {{
+    var lz = DATA.low_zone || {{}};
+    var status = lz.status || "insufficient_data";
+    var label = lz.status_label || "資料不足";
+    var ma5 = num(lz.pcr_5d_ma);
+    var day = num(lz.pcr_day);
+    var vix = num(lz.vix);
+    var sub = "TAIFEX PCR 5日均 " + (ma5 !== null ? ma5.toFixed(2) : "--") +
+      " / 單日 " + (day !== null ? day.toFixed(2) : "--") +
+      " · VIX " + (vix !== null ? vix.toFixed(1) : "--");
+    if (lz.thresholds_provisional) sub += " · 門檻暫定，待校準";
+    var valCls = "";
+    var isOrange = false;
+    if (status === "capitulation_day") valCls = "tw-up";
+    else if (status === "panic_zone") isOrange = true;
+    return kpiCard("📉 低位區", label, sub, valCls, isOrange) +
+      kpiCard("🛒 一鍵選 / 一鍵賣", (DATA.buy_list || []).length + " / " + (DATA.sell_list || []).length,
+        "買進須三層全過 · 賣出任一觸發", "", false);
+  }}
+
+  function sanDaoLiuDots() {{
+    return '<span style="color:#3b82f6">●</span><span style="color:#22c55e">●</span><span style="color:#f59e0b">●</span> ';
+  }}
+
+  function sanDaoLiuCellHtml(it) {{
+    var s = it.san_dao_liu || null;
+    if (!s || !s.formation || s.formation === "insufficient") {{
+      return '<div class="m-item"><span class="m-k">三刀流 60m</span><span class="m-v mono muted">資料不足</span></div>';
+    }}
+    var cls = s.formation === "bull" ? "tw-up" : (s.formation === "bear" ? "tw-down" : "");
+    var title = "張飛20MA " + (s.ma20 !== null && s.ma20 !== undefined ? Number(s.ma20).toFixed(2) : "--") +
+      " · 關羽60MA " + (s.ma60 !== null && s.ma60 !== undefined ? Number(s.ma60).toFixed(2) : "--") +
+      " · 劉備240MA " + (s.ma240 !== null && s.ma240 !== undefined ? Number(s.ma240).toFixed(2) : "--") +
+      "（60分K " + (s.bars || 0) + " 根；台股 240MA ≈ 季線）";
+    return '<div class="m-item" title="' + escHtml(title) + '"><span class="m-k">三刀流 60m</span><span class="m-v mono ' + cls + '">' +
+      sanDaoLiuDots() + escHtml(s.formation_label || s.formation) + '</span></div>';
+  }}
+
+  function sanDaoLiuBadge(it) {{
+    var s = it.san_dao_liu || null;
+    if (!s || !s.formation || s.formation === "insufficient") return "";
+    var badgeCls = s.formation === "bull" ? "b-pass" : (s.formation === "bear" ? "b-block" : "b-muted");
+    return '<span class="badge ' + badgeCls + '" title="三刀流 60m：張飛20MA 藍 / 關羽60MA 綠 / 劉備240MA 橘（台股 240MA ≈ 季線）">' +
+      sanDaoLiuDots() + escHtml(s.formation_label || s.formation) + '</span>';
+  }}
+
+  function renderActionListsHtml() {{
+    var buy = DATA.buy_list || [];
+    var sell = DATA.sell_list || [];
+    if (!buy.length && !sell.length) return "";
+    function listChips(list, kind) {{
+      return list.map(function(e) {{
+        var detail = kind === "buy"
+          ? escHtml((e.reasons || []).join("；"))
+          : escHtml((e.triggers || []).join("；"));
+        var sub = kind === "buy"
+          ? ("停損 " + (e.stop_loss != null ? Number(e.stop_loss).toFixed(2) : "--") + " · 目標 " + (e.target != null ? Number(e.target).toFixed(2) : "--") + " · 風報比 " + (e.risk_reward != null ? Number(e.risk_reward).toFixed(2) + "x" : "--"))
+          : (e.holdings_note ? escHtml(e.holdings_note) : "");
+        return '<div class="action-chip" title="' + detail + '">' +
+          '<strong>' + escHtml(e.stock_name) + ' <span class="mono">' + escHtml(e.base_code || e.stock_code) + '</span></strong>' +
+          '<span class="mono">' + (e.price != null ? Number(e.price).toFixed(2) : "--") + '</span>' +
+          '<span class="action-sub">' + detail + '</span>' +
+          (sub ? '<span class="action-sub">' + sub + '</span>' : '') +
+        '</div>';
+      }}).join("");
+    }}
+    return '<section class="action-lists">' +
+      '<div class="action-col"><div class="action-head">🛒 一鍵選（市場＋個股＋風險三層全過）<span class="mono">' + buy.length + ' 檔</span></div>' +
+        (buy.length ? '<div class="action-grid">' + listChips(buy, "buy") + '</div>' : '<div class="muted" style="font-size:0.82rem;">目前無符合三層條件的買進候選（需先出現恐慌區或投降日）。</div>') +
+      '</div>' +
+      '<div class="action-col"><div class="action-head">🚪 一鍵賣（任一觸發）<span class="mono">' + sell.length + ' 檔</span></div>' +
+        (sell.length ? '<div class="action-grid">' + listChips(sell, "sell") + '</div>' : '<div class="muted" style="font-size:0.82rem;">目前無觸發賣出條件。</div>') +
+      '</div>' +
+    '</section>';
+  }}
+
   /* === Render KPI Strip === */
   function renderKpis() {{
     var el = document.getElementById("kpi-strip");
@@ -2178,7 +2296,8 @@ def render_cloud_cockpit_html(
         kpiCard("⚡ 已觸發型態", gTrig, "突破/旗形/ORB/站月線", "", true) +
         kpiCard("⏳ 時光機正期望", gPosEv, "10,000次模擬 均R > 0", "tw-up") +
         kpiCard("⚠️ WARN 觀察", gWarn, "需等待訊號確認") +
-        kpiCard("⛔ BLOCK 攔截", gBlock, "轉弱/連跌/處置迴避", "tw-down");
+        kpiCard("⛔ BLOCK 攔截", gBlock, "轉弱/連跌/處置迴避", "tw-down") +
+        lowZoneKpiCards();
       return;
     }}
     el.innerHTML =
@@ -2187,7 +2306,8 @@ def render_cloud_cockpit_html(
       kpiCard("⚡ 已觸發進場", cs.dt_triggered_count || 0, "盤中 ORB 觸發 " + (cs.dt_orb_count || 0) + " 檔", "", true) +
       kpiCard("⏳ 時光機正期望", cs.dt_positive_ev_count || 0, "10,000次模擬 均R > 0", "tw-up") +
       kpiCard("⚠️ WARN 觀察等待", cs.dt_warn_count || 0, "🔥 橘框輔助 " + (cs.orange_highlight_count || 0) + " 檔") +
-      kpiCard("⛔ BLOCK 風控攔截", cs.dt_block_count || 0, "破線轉弱/處置自動擋下", "tw-down");
+      kpiCard("⛔ BLOCK 風控攔截", cs.dt_block_count || 0, "破線轉弱/處置自動擋下", "tw-down") +
+      lowZoneKpiCards();
   }}
 
   function kpiCard(label, val, sub, valCls, isOrange) {{
@@ -2658,6 +2778,7 @@ def render_cloud_cockpit_html(
         '<div class="m-item"><span class="m-k">MA5 乖離 / 5日</span><span class="m-v mono"><span class="' + clsSign(it.dsa_bias_ma5) + '">' + fmtPct(it.dsa_bias_ma5) + '</span> / <span class="' + clsSign(it.dt_ret_5d_pct) + '">' + fmtPct(it.dt_ret_5d_pct) + '</span></span></div>' +
         '<div class="m-item"><span class="m-k">Radar 體質 / 營收</span><span class="m-v mono">' + (rScore !== null ? rScore.toFixed(0) : "--") + ' / <span class="' + clsSign(it.radar_rev_yoy) + '">' + fmtPct(it.radar_rev_yoy) + '</span></span></div>' +
         '<div class="m-item"><span class="m-k">5日外/投(張)</span><span class="m-v mono">' + instHtml + '</span></div>' +
+        sanDaoLiuCellHtml(it) +
       '</div>' +
 
       '<div class="aux-box">' +
@@ -2776,6 +2897,8 @@ def render_cloud_cockpit_html(
         sigs.push('<span class="badge b-accent">' + escHtml(it.dt_setup_labels[0]) + '</span>');
       }}
       if (it.orange_highlight) sigs.push('<span class="badge b-orange">🔥橘框</span>');
+      var sdlBadge = sanDaoLiuBadge(it);
+      if (sdlBadge) sigs.push(sdlBadge);
 
       var indTag = it.radar_industry || (/^00/.test(base) ? "ETF" : (it.market_badge || "上市"));
       var showGrpBadge = (mode !== "watchlist" || state.wlGroup === "all") && Array.isArray(it.radar_groups) && it.radar_groups.length > 0;
@@ -2925,6 +3048,7 @@ def render_cloud_cockpit_html(
         '<div class="m-item"><span class="m-k">MA5 乖離</span><span class="m-v mono ' + clsSign(it.bias_ma5) + '">' + fmtPct(it.bias_ma5) + '</span></div>' +
         '<div class="m-item"><span class="m-k">三大法人(張)</span><span class="m-v mono ' + clsSign(instNet) + '">' + fmtLots(instNet) + '</span></div>' +
         '<div class="m-item"><span class="m-k">外資 / 投信</span><span class="m-v mono"><span class="' + clsSign(it.foreign_net_lots) + '">' + fmtLots(it.foreign_net_lots) + '</span>/<span class="' + clsSign(it.trust_net_lots) + '">' + fmtLots(it.trust_net_lots) + '</span></span></div>' +
+        sanDaoLiuCellHtml(it) +
       '</div>' +
 
       '<div class="aux-box">' +
@@ -3198,15 +3322,16 @@ def render_cloud_cockpit_html(
 
   function renderContent() {{
     var el = document.getElementById("content-area");
+    var actionHtml = renderActionListsHtml();
     if (state.tab === "dual") {{
       var items = getFilteredDualItems();
       if (!items.length) {{
         el.innerHTML = '<div class="empty-state">查無符合目前篩選條件的雙引擎個股，請放寬篩選或切換「全部名單」。</div>';
         return;
       }}
-      el.innerHTML = state.dualView === "table"
+      el.innerHTML = actionHtml + (state.dualView === "table"
         ? renderDualTable(items)
-        : '<div class="card-grid">' + items.map(renderDualCard).join("") + '</div>';
+        : '<div class="card-grid">' + items.map(renderDualCard).join("") + '</div>');
       return;
     }}
     if (state.tab === "watchlist") {{
@@ -3227,9 +3352,9 @@ def render_cloud_cockpit_html(
         el.innerHTML = '<div class="empty-state"><div>查無符合條件的自選股。</div>' + extraHtml + '</div>';
         return;
       }}
-      el.innerHTML = state.wlView === "table"
+      el.innerHTML = actionHtml + (state.wlView === "table"
         ? renderWatchlistTable(wl)
-        : '<div class="card-grid">' + wl.map(renderWatchlistCard).join("") + '</div>';
+        : '<div class="card-grid">' + wl.map(renderWatchlistCard).join("") + '</div>');
       return;
     }}
     el.innerHTML = renderDivergenceBoard();
@@ -3476,6 +3601,9 @@ def write_cloud_cockpit_pages(
     comparison: Dict[str, Any],
     watchlist: Dict[str, Any],
     run_meta: Optional[Dict[str, Any]] = None,
+    low_zone: Optional[Dict[str, Any]] = None,
+    buy_list: Optional[List[Dict[str, Any]]] = None,
+    sell_list: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Write index.html, cloud_cockpit_latest.json, dated archive HTML, and .nojekyll."""
     out_dir = Path(output_dir)
@@ -3487,11 +3615,17 @@ def write_cloud_cockpit_pages(
         comparison=comparison,
         watchlist=watchlist,
         run_meta=run_meta,
+        low_zone=low_zone,
+        buy_list=buy_list,
+        sell_list=sell_list,
     )
     html_text = render_cloud_cockpit_html(
         comparison=comparison,
         watchlist=watchlist,
         run_meta=run_meta,
+        low_zone=low_zone,
+        buy_list=buy_list,
+        sell_list=sell_list,
     )
 
     index_path = out_dir / "index.html"

@@ -7,14 +7,21 @@ Designed for GitHub Actions (Mon-Fri 11:30 intraday & 16:45 post-market) and loc
    (explicitly disables local Strata loopback 127.0.0.1:8080; degrades cleanly to
    deterministic quantitative scoring if no API keys are provided).
 2. Fetches the latest Top 100 + Industry Top 35 + disposal/notice lists from
-   tw_stock_radar Public GitHub Pages (zero changes to tw_stock_radar required).
-3. Builds deduplicated target universe = Watchlist (STOCK_LIST) + Radar Top N (default 45),
-   runs DSA analysis with bounded concurrency, and persists results into SQLite.
+   tw_stock_radar Public GitHub Pages (zero changes to tw_stock_radar required),
+   including the shared radar watchlist when the bridge export carries it.
+3. Builds deduplicated target universe = Radar Watchlist + Watchlist (STOCK_LIST)
+   + Radar Top N (default 45), runs DSA analysis with bounded concurrency,
+   and persists results into SQLite.
 4. Builds Watchlist Cockpit + Dual-Engine Comparison Top 35/100 and renders
    self-contained static HTML (with 1366/1080P/4K auto-adaptive display & live CNYES quotes)
-   into `outputs/pages/` ready for GitHub Pages deployment.
+   into `outputs/pages/` ready for GitHub Pages deployment. The render also
+   attaches 60-min 三刀流 status per stock, a low-zone (TAIFEX PCR + VIX)
+   block, and one-click buy/sell lists.
 5. Sends an optional concise summary notification (Discord / Telegram / configured channels)
    within Taipei quiet-hours guardrail (08:00-21:00).
+   Local-only holdings (holdings.yaml) are read only when the local run
+   explicitly opts in via DSA_ENABLE_LOCAL_HOLDINGS=1; the cloud workflow
+   never reads holdings and never writes them into the output HTML/JSON.
 """
 
 from __future__ import annotations
@@ -651,6 +658,23 @@ def format_cloud_notification_markdown(bundle: Dict[str, Any]) -> str:
         f"- 掃描精選 Top 35：{len(top35)} 檔（✅PASS {cs.get('dt_pass_count', 0)} · ⚡已觸發 {cs.get('dt_triggered_count', 0)} · ⏳正期望值 {cs.get('dt_positive_ev_count', 0)} · ⛔攔截 {cs.get('dt_block_count', 0)}）",
     ]
 
+    low_zone = bundle.get("low_zone") or {}
+    if low_zone:
+        pcr_ma5 = low_zone.get("pcr_5d_ma")
+        pcr_day = low_zone.get("pcr_day")
+        vix_val = low_zone.get("vix")
+        pcr_ma5_str = f"{pcr_ma5:.2f}" if isinstance(pcr_ma5, (int, float)) else "--"
+        pcr_day_str = f"{pcr_day:.2f}" if isinstance(pcr_day, (int, float)) else "--"
+        vix_str = f"{vix_val:.1f}" if isinstance(vix_val, (int, float)) else "--"
+        prov = "（暫定門檻，待校準）" if low_zone.get("thresholds_provisional") else ""
+        lines.append(
+            f"- 低位區：{low_zone.get('status_label', '資料不足')}{prov}（TAIFEX PCR 5日均 `{pcr_ma5_str}` / 單日 `{pcr_day_str}` · VIX `{vix_str}`）"
+        )
+    buy_list = bundle.get("buy_list") or []
+    sell_list = bundle.get("sell_list") or []
+    if buy_list or sell_list:
+        lines.append(f"- 一鍵選：{len(buy_list)} 檔 / 一鍵賣：{len(sell_list)} 檔")
+
     if top35:
         lines.append("")
         lines.append("### 🏆 今日 DayTrader 主引擎優先名單前 5 名")
@@ -972,6 +996,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     radar_groups_by_code: Dict[str, List[str]] = {}
     radar_series_by_code: Dict[str, Dict[str, Any]] = {}
     try:
+        from src.services.radar_compare_service import extract_shared_watchlist
         from src.storage import RadarCompareSnapshot, get_db
 
         db = get_db()
@@ -986,14 +1011,11 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 radar_watchlist_groups = [
                     str(g).strip() for g in (snap_payload.get("watchlist_groups") or []) if str(g).strip()
                 ]
-                radar_watchlist_entries = list(snap_payload.get("radar_watchlist") or [])
+                # Canonical shared watchlist (radar bridge export or HTML bridge).
+                radar_watchlist_entries = extract_shared_watchlist(snap_payload)
                 radar_series_by_code = dict(snap_payload.get("radar_series_by_code") or {})
                 for entry in radar_watchlist_entries:
-                    sc = _normalize_tw_code_simple(str(entry.get("stock_code") or entry.get("code") or ""))
-                    if sc:
-                        radar_groups_by_code[sc] = [
-                            str(g).strip() for g in (entry.get("groups") or []) if str(g).strip()
-                        ]
+                    radar_groups_by_code[entry["stock_code"]] = list(entry.get("groups") or [])
     except Exception as snap_exc:
         logger.warning("[CloudCockpit] Could not read Radar watchlist groups from snapshot: %s", snap_exc)
 
@@ -1163,6 +1185,96 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         dt_results=dt_results,
     )
 
+    # 4b. 60-min 三刀流 (20/60/240 MA formation) per stock. Fail-open: a
+    # symbol that cannot fetch 60m bars gets formation "insufficient".
+    san_dao_liu_by_code: Dict[str, Dict[str, Any]] = {}
+    try:
+        from src.services.sixty_min_trend_service import evaluate_sixty_min_trends
+
+        san_codes = sorted(
+            {
+                str(it.get("stock_code") or "").upper()
+                for it in list(comparison.get("all_items") or []) + list(watchlist_board.get("items") or [])
+                if it.get("stock_code")
+            }
+        )
+        san_dao_liu_by_code = evaluate_sixty_min_trends(
+            san_codes, max_workers=args.max_workers, timeout=15.0
+        )
+        _san_fields = (
+            "bars", "price", "ma20", "ma60", "ma240", "formation", "formation_label",
+            "above_ma60", "above_ma240", "reclaimed_ma240", "broke_below_ma60", "last_bar_date",
+        )
+        for _item in list(comparison.get("all_items") or []) + list(watchlist_board.get("items") or []):
+            _trend = san_dao_liu_by_code.get(str(_item.get("stock_code") or "").upper())
+            if _trend:
+                _item["san_dao_liu"] = {k: _trend.get(k) for k in _san_fields}
+    except Exception as san_exc:
+        logger.warning("[CloudCockpit] 60m SanDaoLiu evaluation failed: %s", san_exc)
+
+    # 4c. Low zone: TAIFEX PCR (5-day avg + single day) + VIX panic /
+    # capitulation status. Thresholds are provisional TAIFEX calibrations
+    # (see src/services/low_zone_service.py) — never CBOE values.
+    trade_date_str = (comparison.get("active_snapshot") or {}).get("trade_date") or now_tpe.strftime("%Y-%m-%d")
+    low_zone: Dict[str, Any] = {}
+    try:
+        from data_provider.taifex_pcr_fetcher import fetch_taifex_pcr_history
+        from src.services.cross_asset_context_service import get_default_cross_asset_context_service
+        from src.services.low_zone_service import evaluate_low_zone
+
+        pcr_rows = fetch_taifex_pcr_history(timeout=15.0)
+        vix_value: Optional[float] = None
+        try:
+            cross_ctx = get_default_cross_asset_context_service().get_context("tw", trade_date_str)
+            vix_entry = ((cross_ctx or {}).get("volatility") or {}).get("VIX") or {}
+            vix_value = vix_entry.get("value")
+            if vix_value is not None:
+                vix_value = float(vix_value)
+        except Exception as ctx_exc:
+            logger.warning("[CloudCockpit] Cross-asset VIX context failed: %s", ctx_exc)
+        low_zone = evaluate_low_zone(pcr_rows, vix_value)
+    except Exception as lz_exc:
+        logger.warning("[CloudCockpit] Low-zone evaluation failed: %s", lz_exc)
+        from src.services.low_zone_service import evaluate_low_zone as _eval_lz
+
+        low_zone = _eval_lz([], None)
+
+    # 4d. Local-only holdings sharing (opt-in). The cloud workflow never
+    # sets DSA_ENABLE_LOCAL_HOLDINGS, so cloud runs never read
+    # holdings.yaml and never write holdings into the output HTML/JSON.
+    holdings_lots: List[Dict[str, Any]] = []
+    try:
+        from src.services.radar_compare_service import is_local_holdings_enabled, load_shared_holdings
+
+        if is_local_holdings_enabled():
+            holdings_data = load_shared_holdings()
+            holdings_lots = list(holdings_data.get("lots") or [])
+            logger.info("[CloudCockpit] Local holdings loaded: %d lots", len(holdings_lots))
+    except Exception as holdings_exc:
+        logger.warning("[CloudCockpit] Local holdings load failed: %s", holdings_exc)
+
+    # 4e. One-click buy / sell lists (three-layer buy gate, any-trigger sell).
+    buy_list: List[Dict[str, Any]] = []
+    sell_list: List[Dict[str, Any]] = []
+    try:
+        from src.services.buy_sell_list_service import build_buy_list, build_sell_list
+
+        _all_candidates: Dict[str, Dict[str, Any]] = {}
+        for _item in list(comparison.get("all_items") or []) + list(watchlist_board.get("items") or []):
+            _code = str(_item.get("stock_code") or "").upper()
+            if _code and _code not in _all_candidates:
+                _all_candidates[_code] = _item
+        _candidates = list(_all_candidates.values())
+        buy_list = build_buy_list(_candidates, san_dao_liu_by_code=san_dao_liu_by_code, low_zone=low_zone)
+        sell_list = build_sell_list(
+            _candidates,
+            san_dao_liu_by_code=san_dao_liu_by_code,
+            low_zone=low_zone,
+            holdings_lots=holdings_lots,
+        )
+    except Exception as bs_exc:
+        logger.warning("[CloudCockpit] Buy/sell list build failed: %s", bs_exc)
+
     primary_engine_label = f"DayTrader 主引擎 (10,000次回測) ＋ {llm_meta['ai_mode_label']} 輔助"
     run_meta = {
         "generated_at": datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds"),
@@ -1184,12 +1296,18 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         comparison=comparison,
         watchlist=watchlist_board,
         run_meta=run_meta,
+        low_zone=low_zone,
+        buy_list=buy_list,
+        sell_list=sell_list,
     )
 
     bundle = build_cloud_cockpit_bundle(
         comparison=comparison,
         watchlist=watchlist_board,
         run_meta=run_meta,
+        low_zone=low_zone,
+        buy_list=buy_list,
+        sell_list=sell_list,
     )
 
     # 5. Optional summary notification.
