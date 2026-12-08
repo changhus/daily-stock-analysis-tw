@@ -150,7 +150,7 @@ def render_cloud_cockpit_html(
 
     /* Display mode adaptive tokens (1080p default) */
     --page-max-w: 1720px;
-    --base-font: 14px;
+    --base-font: 17px;
     --page-px: 20px;
     --card-gap: 14px;
     --card-pad: 14px;
@@ -183,7 +183,7 @@ def render_cloud_cockpit_html(
   /* 1366 Laptop Mode: compact density, 3 cards max, zero horizontal clipping */
   html[data-display-mode="1366"] {{
     --page-max-w: 1324px;
-    --base-font: 13px;
+    --base-font: 16px;
     --page-px: 12px;
     --card-gap: 10px;
     --card-pad: 11px;
@@ -195,7 +195,7 @@ def render_cloud_cockpit_html(
   /* 1080P Desktop Mode: balanced 4-column desktop cockpit */
   html[data-display-mode="1080p"] {{
     --page-max-w: 1760px;
-    --base-font: 14px;
+    --base-font: 17px;
     --page-px: 20px;
     --card-gap: 14px;
     --card-pad: 14px;
@@ -207,7 +207,7 @@ def render_cloud_cockpit_html(
   /* 4K Ultra-Wide / High-Res Mode: expansive 5-column command wall with scaled typography */
   html[data-display-mode="4k"] {{
     --page-max-w: 2520px;
-    --base-font: 16px;
+    --base-font: 19px;
     --page-px: 30px;
     --card-gap: 18px;
     --card-pad: 18px;
