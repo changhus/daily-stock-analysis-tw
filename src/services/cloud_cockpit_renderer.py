@@ -1002,6 +1002,115 @@ def render_cloud_cockpit_html(
     .split-wrap {{ grid-template-columns: 1fr; }}
     #detail-pane {{ position: static; max-height: none; overflow-y: visible; }}
   }}
+  /* Room mode (radar-style workbench): narrow compact list rail on the
+     left, fluid wide detail on the right. The left list scrolls on its
+     own; the right pane flows with the page like radar's .split-right.
+     Only applies when the view-mode switcher is on "room" and the tab
+     is not the divergence board (which keeps the full-width layout). */
+  .split-wrap.room {{
+    grid-template-columns: 320px minmax(0, 1fr);
+  }}
+  .split-wrap.room #detail-pane {{
+    position: static;
+    max-height: none;
+    overflow-y: visible;
+  }}
+  .split-wrap.room #detail-pane .detail-grid {{ grid-template-columns: 1.35fr 1fr; }}
+  @media (min-width: 1600px) {{
+    .split-wrap.room {{ grid-template-columns: 360px minmax(0, 1fr); }}
+  }}
+  @media (min-width: 2240px) {{
+    .split-wrap.room {{ grid-template-columns: 400px minmax(0, 1fr); }}
+  }}
+  @media (max-width: 980px) {{
+    .split-wrap.room {{ grid-template-columns: 1fr; }}
+  }}
+  .view-mode-switch {{ display: flex; gap: 6px; align-items: center; }}
+  .view-mode-btn {{
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    cursor: pointer;
+  }}
+  .view-mode-btn.active {{ background: var(--accent); border-color: var(--accent); color: #fff; }}
+  .room-list-head {{
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-bottom: none;
+    border-radius: var(--radius) var(--radius) 0 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 700;
+    font-size: 0.86rem;
+    background: var(--surface);
+  }}
+  .room-list {{
+    max-height: 760px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0 0 var(--radius) var(--radius);
+    box-shadow: var(--shadow);
+  }}
+  .room-row {{
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    transition: background 0.12s;
+  }}
+  .room-row:last-child {{ border-bottom: none; }}
+  .room-row:hover {{ background: var(--surface-2); }}
+  .room-row.detail-selected {{
+    background: var(--accent-soft);
+    border-left: 3px solid var(--accent);
+    outline: none !important;
+  }}
+  .room-row-l {{ display: flex; flex-direction: column; gap: 2px; min-width: 0; }}
+  .room-row-r {{ text-align: right; flex-shrink: 0; }}
+  .room-row-name {{ font-weight: 800; font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+  .room-row-sub {{ display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 0.76rem; color: var(--muted); }}
+  .room-row-price {{ font-size: 0.92rem; font-weight: 800; }}
+  /* Detail-pane tabs (room mode and table mode alike): one panel visible
+     at a time, so the long stacked detail no longer needs one long scroll. */
+  .detail-tabs {{
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 12px 0 4px;
+  }}
+  .detail-tab-btn {{
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+  }}
+  .detail-tab-btn.active {{ background: var(--accent); border-color: var(--accent); color: #fff; }}
+  .detail-tab-panel {{ display: none; margin-top: 10px; }}
+  .detail-tab-panel.active {{ display: block; }}
+  /* OHLC stats strip under the detail head (radar-style). */
+  .ohlc-strip {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin-top: 8px;
+    font-size: 0.82rem;
+    color: var(--text-2);
+  }}
+  .ohlc-strip .mono {{ font-weight: 700; }}
   .detail-head {{
     display: flex;
     flex-wrap: wrap;
@@ -1189,6 +1298,10 @@ def render_cloud_cockpit_html(
           ⏳ 時光機回測 &amp; 風控排雷 <span class="tab-badge mono" id="tab-cnt-div">0</span>
         </button>
       </div>
+      <div class="view-mode-switch" role="group" aria-label="看盤模式">
+        <button type="button" class="view-mode-btn" data-view-mode="table">📊 量化表</button>
+        <button type="button" class="view-mode-btn active" data-view-mode="room">🖥️ 左右分欄看盤室</button>
+      </div>
       <div class="pill-meta" id="viewport-indicator">螢幕偵測中…</div>
     </div>
 
@@ -1219,6 +1332,7 @@ def render_cloud_cockpit_html(
   var LS_MAXLOSS_KEY = "dsa_cloud_dt_maxloss_v1";
   var LS_PINNED_KEY = "dsa_cloud_pinned_v1";
   var LS_TF_KEY = "dsa_cloud_tf_v1";
+  var LS_VIEW_KEY = "dsa_cloud_view_mode_v1";
   var LIVE_QUOTE_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/";
   var LIVE_HISTORY_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/charting/history";
   var INITIAL_CLOUD_WL = Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items.slice() : [];
@@ -1260,6 +1374,7 @@ def render_cloud_cockpit_html(
   var savedBudget = 500000;
   var savedMaxLoss = 5000;
   var savedTf = "1d";
+  var savedViewMode = "room";
   try {{
     var sb = Number(localStorage.getItem(LS_BUDGET_KEY));
     if (Number.isFinite(sb) && sb >= 10000) savedBudget = sb;
@@ -1267,6 +1382,8 @@ def render_cloud_cockpit_html(
     if (Number.isFinite(sm) && sm >= 500) savedMaxLoss = sm;
     var stf = localStorage.getItem(LS_TF_KEY);
     if (stf && TF_LABEL_MAP[stf]) savedTf = stf;
+    var svm = localStorage.getItem(LS_VIEW_KEY);
+    if (svm === "table" || svm === "room") savedViewMode = svm;
     var sp = JSON.parse(localStorage.getItem(LS_PINNED_KEY) || "[]");
     if (Array.isArray(sp)) pinnedCodes = sp.map(function(x) {{ return String(x || "").trim().toUpperCase(); }}).filter(Boolean);
   }} catch (e) {{}}
@@ -1289,6 +1406,8 @@ def render_cloud_cockpit_html(
     sortDir: "desc",
     detailCode: null,
     detailRenderedCode: null,
+    detailTab: "overview",
+    viewMode: savedViewMode,
     workbench: null,
     budgetTwd: savedBudget,
     maxLossTwd: savedMaxLoss,
@@ -2536,10 +2655,11 @@ def render_cloud_cockpit_html(
             opt("chg", "排序：今日漲跌幅", state.dualSort) +
           '</select>' +
           '<input type="search" class="input" id="inp-dual-search" placeholder="搜尋代號 / 股名 / 產業…" value="' + escHtml(state.dualSearch) + '" />' +
+          (isRoomMode() ? '' :
           '<div class="segmented">' +
             '<button type="button" class="seg-btn' + (state.dualView === "table" ? ' active' : '') + '" data-dview="table">橫式表</button>' +
             '<button type="button" class="seg-btn' + (state.dualView === "cards" ? ' active' : '') + '" data-dview="cards">卡片</button>' +
-          '</div>' +
+          '</div>') +
         '</div>' +
         renderTimeframeBarHtml() +
         renderBudgetBarHtml();
@@ -2579,10 +2699,11 @@ def render_cloud_cockpit_html(
       '</div>' +
       '<div class="toolbar-right">' +
         '<input type="search" class="input" id="inp-wl-search" placeholder="搜尋自選代號或股名…" value="' + escHtml(state.wlSearch) + '" />' +
+        (isRoomMode() ? '' :
         '<div class="segmented">' +
           '<button type="button" class="seg-btn' + (state.wlView === "table" ? ' active' : '') + '" data-wview="table">橫式表</button>' +
           '<button type="button" class="seg-btn' + (state.wlView === "cards" ? ' active' : '') + '" data-wview="cards">卡片</button>' +
-        '</div>' +
+        '</div>') +
       '</div>' +
       renderTimeframeBarHtml() +
       renderBudgetBarHtml() +
@@ -3327,6 +3448,25 @@ def render_cloud_cockpit_html(
 
   /* Detail content for the right split-pane. Returns the HTML string;
      renderDetailPane() places it in #detail-pane. Reuses it.san_dao_liu. */
+  /* OHLC stats strip under the detail head (radar-style): open/high/low/
+     amplitude/volume/PE from the latest daily bar in dt_chart_bars. */
+  function ohlcStripHtml(it) {{
+    var bars = Array.isArray(it.dt_chart_bars) ? it.dt_chart_bars : [];
+    if (!bars.length) return "";
+    var lastB = bars[bars.length - 1];
+    var prevClose = bars.length > 1 ? bars[bars.length - 2][4] : lastB[4];
+    var amp = prevClose ? ((lastB[2] - lastB[3]) / prevClose * 100) : null;
+    var pe = num(it.pe_ratio != null ? it.pe_ratio : it.radar_pe);
+    return '<div class="ohlc-strip mono">' +
+      '<span>開 ' + fmtPrice(lastB[1]) + '</span>' +
+      '<span>高 ' + fmtPrice(lastB[2]) + '</span>' +
+      '<span>低 ' + fmtPrice(lastB[3]) + '</span>' +
+      '<span>振幅 ' + (amp !== null ? amp.toFixed(2) + '%' : '--') + '</span>' +
+      '<span>量 ' + fmtVolLots(lastB[5]) + '</span>' +
+      '<span>PE ' + (pe !== null ? pe.toFixed(1) : '--') + '</span>' +
+    '</div>';
+  }}
+
   function stockDetailHtml(it) {{
     var base = it.base_code || normBaseCode(it.stock_code);
     var pinned = isPinnedCode(base);
@@ -3389,39 +3529,50 @@ def render_cloud_cockpit_html(
             '<button type="button" class="btn" data-clear-detail>✕ 清除</button>' +
           '</div>' +
         '</div>' +
+        ohlcStripHtml(it) +
+        sanDaoLiuDetailHtml(it) +
 
-        '<div class="detail-grid">' +
-          '<div class="detail-panel">' +
-            '<div class="detail-panel-title"><span>📈 60 日 K 線走勢（黃 MA5 · 藍 MA20 · 紅目標 · 綠停損）</span><span class="muted" style="font-size:0.72rem;">' + escHtml(it.dt_entry_reason || "") + '</span></div>' +
-            renderDetailKlineSvg(it) +
-            renderPlanAndSizeRow(it, ePx, sPx, tPx) +
-            riskListHtml +
-            sanDaoLiuDetailHtml(it) +
-            '<div class="aux-box" style="margin-top:4px;">' +
-              '<div class="aux-head"><span>🤖 DSA Groq AI &amp; Radar 輔助分析</span><span>DSA:' + (num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score) !== null ? num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score).toFixed(0) : '--') + ' · Radar:' + (num(it.radar_score) !== null ? num(it.radar_score).toFixed(0) : '--') + '</span></div>' +
+        '<div class="detail-tabs" role="tablist">' +
+          '<button type="button" class="detail-tab-btn' + (state.detailTab === "overview" ? " active" : "") + '" data-detail-tab="overview">📊 綜合看盤</button>' +
+          '<button type="button" class="detail-tab-btn' + (state.detailTab === "timemachine" ? " active" : "") + '" data-detail-tab="timemachine">⏳ 時光機 10,000次</button>' +
+          '<button type="button" class="detail-tab-btn' + (state.detailTab === "tfmatrix" ? " active" : "") + '" data-detail-tab="tfmatrix">⏱️ 多週期矩陣</button>' +
+        '</div>' +
+
+        '<div class="detail-tab-panel' + (state.detailTab === "overview" ? " active" : "") + '" data-detail-panel="overview">' +
+          '<div class="detail-grid">' +
+            '<div class="detail-panel">' +
+              '<div class="detail-panel-title"><span>📈 60 日 K 線走勢（黃 MA5 · 藍 MA20 · 紅目標 · 綠停損）</span><span class="muted" style="font-size:0.72rem;">' + escHtml(it.dt_entry_reason || "") + '</span></div>' +
+              renderDetailKlineSvg(it) +
+              renderPlanAndSizeRow(it, ePx, sPx, tPx) +
+              riskListHtml +
+            '</div>' +
+            '<div class="detail-panel">' +
+              '<div class="detail-panel-title"><span>🤖 DSA Groq AI &amp; Radar 輔助分析</span><span>DSA:' + (num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score) !== null ? num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score).toFixed(0) : '--') + ' · Radar:' + (num(it.radar_score) !== null ? num(it.radar_score).toFixed(0) : '--') + '</span></div>' +
               '<div style="font-size:0.78rem;color:var(--text-2);line-height:1.5;">' + escHtml(dsaComment) + '</div>' +
             '</div>' +
           '</div>' +
+        '</div>' +
 
-          '<div style="display:flex;flex-direction:column;gap:12px;">' +
-            '<div class="detail-panel">' +
-              '<div class="detail-panel-title"><span>⏳ 時光機 10,000 次蒙地卡羅回測</span><span class="badge b-muted">' + escHtml(tm.horizon_label || "10交易日") + '</span></div>' +
-              (tm.p_target != null ? (
-                renderTimeMachineBlock(it) +
-                '<div style="font-size:0.74rem;color:var(--text-2);line-height:1.45;">' + escHtml(tm.verdict_text || "") + '</div>' +
-                '<div class="metrics-grid" style="margin-top:4px;">' +
-                  '<div class="m-item"><span class="m-k">模擬中位數價</span><span class="m-v mono">' + fmtPrice(tm.median_close) + '</span></div>' +
-                  '<div class="m-item"><span class="m-k">5% ~ 95% 區間</span><span class="m-v mono">' + fmtPrice(tm.p5_close) + ' ~ ' + fmtPrice(tm.p95_close) + '</span></div>' +
-                  (intra.verdict_label ? '<div class="m-item"><span class="m-k">盤中5分K時光機</span><span class="m-v">' + escHtml(intra.verdict_label) + '</span></div>' : '') +
-                  (intra.avg_R != null ? '<div class="m-item"><span class="m-k">盤中5分K均R</span><span class="m-v mono ' + clsSign(intra.avg_R) + '">' + (intra.avg_R > 0 ? '+' : '') + Number(intra.avg_R).toFixed(2) + 'R</span></div>' : '') +
-                '</div>'
-              ) : '<div class="muted">尚無時光機回測數據</div>') +
-            '</div>' +
+        '<div class="detail-tab-panel' + (state.detailTab === "timemachine" ? " active" : "") + '" data-detail-panel="timemachine">' +
+          '<div class="detail-panel">' +
+            '<div class="detail-panel-title"><span>⏳ 時光機 10,000 次蒙地卡羅回測</span><span class="badge b-muted">' + escHtml(tm.horizon_label || "10交易日") + '</span></div>' +
+            (tm.p_target != null ? (
+              renderTimeMachineBlock(it) +
+              '<div style="font-size:0.74rem;color:var(--text-2);line-height:1.45;">' + escHtml(tm.verdict_text || "") + '</div>' +
+              '<div class="metrics-grid" style="margin-top:4px;">' +
+                '<div class="m-item"><span class="m-k">模擬中位數價</span><span class="m-v mono">' + fmtPrice(tm.median_close) + '</span></div>' +
+                '<div class="m-item"><span class="m-k">5% ~ 95% 區間</span><span class="m-v mono">' + fmtPrice(tm.p5_close) + ' ~ ' + fmtPrice(tm.p95_close) + '</span></div>' +
+                (intra.verdict_label ? '<div class="m-item"><span class="m-k">盤中5分K時光機</span><span class="m-v">' + escHtml(intra.verdict_label) + '</span></div>' : '') +
+                (intra.avg_R != null ? '<div class="m-item"><span class="m-k">盤中5分K均R</span><span class="m-v mono ' + clsSign(intra.avg_R) + '">' + (intra.avg_R > 0 ? '+' : '') + Number(intra.avg_R).toFixed(2) + 'R</span></div>' : '') +
+              '</div>'
+            ) : '<div class="muted">尚無時光機回測數據</div>') +
+          '</div>' +
+        '</div>' +
 
-            '<div class="detail-panel">' +
-              '<div class="detail-panel-title"><span>⏱️ 1日 ～ 6個月 多週期分析矩陣</span><span class="muted" style="font-size:0.94rem;">目前檢視：' + escHtml(TF_LABEL_MAP[state.tfKey] || "1日") + '</span></div>' +
-              '<table class="detail-tf-table"><thead><tr><th>週期</th><th>漲跌</th><th style="text-align:center;">K線</th><th style="text-align:center;">MACD</th><th>乖離</th><th>套牢</th><th>均量</th></tr></thead><tbody>' + tfRows + '</tbody></table>' +
-            '</div>' +
+        '<div class="detail-tab-panel' + (state.detailTab === "tfmatrix" ? " active" : "") + '" data-detail-panel="tfmatrix">' +
+          '<div class="detail-panel">' +
+            '<div class="detail-panel-title"><span>⏱️ 1日 ～ 6個月 多週期分析矩陣</span><span class="muted" style="font-size:0.94rem;">目前檢視：' + escHtml(TF_LABEL_MAP[state.tfKey] || "1日") + '</span></div>' +
+            '<table class="detail-tf-table"><thead><tr><th>週期</th><th>漲跌</th><th style="text-align:center;">K線</th><th style="text-align:center;">MACD</th><th>乖離</th><th>套牢</th><th>均量</th></tr></thead><tbody>' + tfRows + '</tbody></table>' +
           '</div>' +
         '</div>' +
       '</div>';
@@ -3571,6 +3722,34 @@ def render_cloud_cockpit_html(
     }}).join("") + '</div>';
   }}
 
+  /* Compact radar-style left list for room mode: two-line rows
+     (name+code / verdict+score+三刀流 | price+change). Reuses the same
+     filtered items, sorting and click-to-detail as the table. */
+  function renderRoomList(items, title) {{
+    var head = '<div class="room-list-head"><span>' + escHtml(title) + '（點選同步右側詳細資料）</span><span class="mono">' + items.length + ' 檔</span></div>';
+    if (!items.length) return head + '<div class="empty-state">查無符合目前篩選條件的個股。</div>';
+    var rows = items.map(function(it) {{
+      var code = it.stock_code || "";
+      var base = it.base_code || normBaseCode(code);
+      var dtScore = num(it.dt_final_score != null ? it.dt_final_score : it.consensus_score);
+      var pinned = isPinnedCode(base);
+      var alerts = "";
+      if (it.is_disposal) alerts += '<span class="badge b-block">處置</span>';
+      else if (it.is_notice) alerts += '<span class="badge b-amber">注意</span>';
+      return '<div class="room-row row-clickable" data-open-detail="' + escHtml(code) + '">' +
+        '<div class="room-row-l">' +
+          '<div class="room-row-name">' + (pinned ? '📌 ' : '') + escHtml(it.stock_name) + ' <span class="stock-code mono">' + escHtml(base) + '</span>' + alerts + '</div>' +
+          '<div class="room-row-sub">' + renderRiskBadge(it) + '<span class="mono">分 ' + (dtScore !== null ? dtScore.toFixed(1) : '--') + '</span>' + sanDaoLiuBadge(it) + '</div>' +
+        '</div>' +
+        '<div class="room-row-r">' +
+          '<div class="room-row-price mono ' + clsSign(it.change_pct) + '">' + fmtPrice(it.price) + '</div>' +
+          '<div class="mono ' + clsSign(it.change_pct) + '" style="font-size:0.78rem;">' + fmtPct(it.change_pct) + '</div>' +
+        '</div>' +
+      '</div>';
+    }}).join("");
+    return head + '<div class="room-list">' + rows + '</div>';
+  }}
+
   function renderContent() {{
     var el = document.getElementById("content-area");
     if (state.workbench) {{
@@ -3584,9 +3763,11 @@ def render_cloud_cockpit_html(
         el.innerHTML = '<div class="empty-state">查無符合目前篩選條件的雙引擎個股，請放寬篩選或切換「全部名單」。</div>';
         return;
       }}
-      el.innerHTML = actionHtml + (state.dualView === "table"
-        ? renderDualTable(items)
-        : '<div class="card-grid">' + items.map(renderDualCard).join("") + '</div>');
+      el.innerHTML = actionHtml + (isRoomMode()
+        ? renderRoomList(items, "DayTrader 主引擎精選")
+        : (state.dualView === "table"
+          ? renderDualTable(items)
+          : '<div class="card-grid">' + items.map(renderDualCard).join("") + '</div>'));
       return;
     }}
     if (state.tab === "watchlist") {{
@@ -3607,12 +3788,28 @@ def render_cloud_cockpit_html(
         el.innerHTML = '<div class="empty-state"><div>查無符合條件的自選股。</div>' + extraHtml + '</div>';
         return;
       }}
-      el.innerHTML = actionHtml + (state.wlView === "table"
-        ? renderWatchlistTable(wl)
-        : '<div class="card-grid">' + wl.map(renderWatchlistCard).join("") + '</div>');
+      el.innerHTML = actionHtml + (isRoomMode()
+        ? renderRoomList(wl, "自選群組計畫")
+        : (state.wlView === "table"
+          ? renderWatchlistTable(wl)
+          : '<div class="card-grid">' + wl.map(renderWatchlistCard).join("") + '</div>'));
       return;
     }}
     el.innerHTML = renderDivergenceBoard();
+  }}
+
+  /* Room mode (radar-style workbench) applies to the dual and watchlist
+     tabs; the divergence board keeps the full-width layout. */
+  function isRoomMode() {{
+    return state.viewMode === "room" && state.tab !== "divergence";
+  }}
+  function applyViewMode() {{
+    var wrap = document.querySelector(".split-wrap");
+    if (wrap) wrap.classList.toggle("room", isRoomMode());
+    document.querySelectorAll("[data-view-mode]").forEach(function(b) {{
+      b.classList.toggle("active", b.getAttribute("data-view-mode") === state.viewMode);
+    }});
+    try {{ localStorage.setItem(LS_VIEW_KEY, state.viewMode); }} catch (e) {{}}
   }}
 
   function renderAll() {{
@@ -3625,6 +3822,7 @@ def render_cloud_cockpit_html(
     renderKpis();
     renderMaXinfa();
     renderToolbar();
+    applyViewMode();
     renderContent();
     renderDetailPane();
   }}
@@ -3753,6 +3951,17 @@ def render_cloud_cockpit_html(
     }});
   }});
 
+  document.querySelectorAll("[data-view-mode]").forEach(function(btn) {{
+    btn.addEventListener("click", function() {{
+      var m = btn.getAttribute("data-view-mode");
+      if (m !== "table" && m !== "room") return;
+      state.viewMode = m;
+      applyViewMode();
+      renderToolbar();
+      renderContent();
+    }});
+  }});
+
   var contentEl = document.getElementById("content-area");
   if (contentEl) {{
     contentEl.addEventListener("click", function(ev) {{
@@ -3815,6 +4024,12 @@ def render_cloud_cockpit_html(
   var paneEl = document.getElementById("detail-pane");
   if (paneEl) {{
     paneEl.addEventListener("click", function(ev) {{
+      var tabBtn = ev.target && ev.target.closest ? ev.target.closest("[data-detail-tab]") : null;
+      if (tabBtn) {{
+        state.detailTab = tabBtn.getAttribute("data-detail-tab");
+        renderDetailPane(true);
+        return;
+      }}
       var clearBtn = ev.target && ev.target.closest ? ev.target.closest("[data-clear-detail]") : null;
       if (clearBtn) {{
         clearDetailPane();

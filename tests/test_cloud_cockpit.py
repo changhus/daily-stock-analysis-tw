@@ -589,6 +589,28 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertNotIn("closeStockDetail", html_text)
         self.assertNotIn("btn-close-detail", html_text)
 
+    def test_room_mode_split_pane(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        html_text = render_cloud_cockpit_html(comparison=comparison, watchlist=watchlist, run_meta=run_meta)
+        # Radar-style room mode: view switcher (default room), compact list,
+        # detail tabs, OHLC strip, and the room grid proportions.
+        self.assertIn('data-view-mode="room"', html_text)
+        self.assertIn('data-view-mode="table"', html_text)
+        self.assertIn("renderRoomList", html_text)
+        self.assertIn("room-list-head", html_text)
+        self.assertIn("room-row", html_text)
+        self.assertIn("detail-tabs", html_text)
+        self.assertIn('data-detail-tab="overview"', html_text)
+        self.assertIn('data-detail-tab="timemachine"', html_text)
+        self.assertIn('data-detail-tab="tfmatrix"', html_text)
+        self.assertIn("ohlcStripHtml", html_text)
+        self.assertIn(".split-wrap.room", html_text)
+        self.assertIn("isRoomMode", html_text)
+        # Table mode stays available: the full 14-column table is untouched.
+        self.assertIn("renderHorizontalTable", html_text)
+        self.assertIn("renderDualTable", html_text)
+        self.assertIn("renderWatchlistTable", html_text)
+
     def test_name_column_badges_and_verdict_only_on_right(self) -> None:
         comparison, watchlist, run_meta = self._sample_data()
         item = comparison["top35"][0]
