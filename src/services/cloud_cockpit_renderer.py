@@ -680,7 +680,7 @@ def render_cloud_cockpit_html(
     min-width: 58px;
   }}
   .consensus-num {{ font-size: 1.25rem; font-weight: 900; line-height: 1.05; }}
-  .consensus-lbl {{ font-size: 0.67rem; color: var(--muted); margin-top: 2px; }}
+  .consensus-lbl {{ font-size: 0.85rem; color: var(--muted); margin-top: 2px; }}
 
   /* Compact Metric Grid */
   .metrics-grid {{
@@ -704,7 +704,7 @@ def render_cloud_cockpit_html(
     font-size: 0.73rem;
   }}
   .sniper-cell {{ text-align: center; }}
-  .sniper-lbl {{ color: var(--muted); font-size: 0.67rem; }}
+  .sniper-lbl {{ color: var(--muted); font-size: 0.85rem; }}
   .sniper-val {{ font-weight: 800; margin-top: 1px; }}
 
   .summary-text {{
@@ -866,7 +866,7 @@ def render_cloud_cockpit_html(
   }}
   th.sortable:hover {{ color: var(--accent); }}
   th.sortable.sorted {{ color: var(--accent); }}
-  .sort-arrow {{ font-size: 0.68rem; opacity: 0.65; margin-left: 3px; }}
+  .sort-arrow {{ font-size: 0.86rem; opacity: 0.65; margin-left: 3px; }}
   th.sortable.sorted .sort-arrow {{ opacity: 1; }}
   .cell-stack {{ display: flex; flex-direction: column; gap: 2px; line-height: 1.25; }}
   .cell-sub {{ font-size: 0.70rem; color: var(--muted); }}
@@ -2779,7 +2779,7 @@ def render_cloud_cockpit_html(
 
       var indTag = it.radar_industry || (/^00/.test(base) ? "ETF" : (it.market_badge || "上市"));
       var showGrpBadge = (mode !== "watchlist" || state.wlGroup === "all") && Array.isArray(it.radar_groups) && it.radar_groups.length > 0;
-      var grpBadgeHtml = showGrpBadge ? (' <span class="badge b-muted" style="font-size:0.64rem;padding:1px 5px;">' + escHtml(it.radar_groups[0]) + '</span>') : '';
+      var grpBadgeHtml = showGrpBadge ? (' <span class="badge b-muted" style="font-size:0.82rem;padding:1px 5px;">' + escHtml(it.radar_groups[0]) + '</span>') : '';
       var rowCls = "row-clickable" + (pinned ? " pinned-row" : (it.orange_highlight ? " orange-row" : ""));
       var wlActionBtn = mode === "watchlist"
         ? '<button type="button" class="mini-btn danger" data-remove-wl="' + escHtml(code) + '" title="' + (state.wlGroup !== "all" ? ('移出 ' + state.wlGroup) : '移除自選') + '">移除</button>'
@@ -2793,7 +2793,7 @@ def render_cloud_cockpit_html(
         '<td>' +
           '<div class="cell-stack">' +
             '<div><strong style="color:var(--accent);">' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(base) + '</span>' + grpBadgeHtml + '</div>' +
-            '<div class="vol-mini"><span class="badge b-muted" style="font-size:0.64rem;padding:1px 5px;">' + escHtml(indTag) + '</span>' +
+            '<div class="vol-mini"><span class="badge b-muted" style="font-size:0.82rem;padding:1px 5px;">' + escHtml(indTag) + '</span>' +
               (volLots ? ('<span class="vol-bar-track"><span class="vol-bar-fill" style="width:' + volPct + '%"></span></span><span class="mono">' + fmtVolLots(volLots) + '</span>') : '') +
             '</div>' +
           '</div>' +
