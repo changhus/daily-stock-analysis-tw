@@ -2246,7 +2246,8 @@ def render_cloud_cockpit_html(
   function sanDaoLiuBadge(it) {{
     var s = it.san_dao_liu || null;
     if (!s || !s.formation || s.formation === "insufficient") return "";
-    var badgeCls = s.formation === "bull" ? "b-pass" : (s.formation === "bear" ? "b-block" : "b-muted");
+    // 台股慣例：多頭紅、空頭綠（與通用 pass 綠 / block 紅相反；三條均線顏色不動）。
+    var badgeCls = s.formation === "bull" ? "b-up" : (s.formation === "bear" ? "b-down" : "b-muted");
     return '<span class="badge ' + badgeCls + '" title="三刀流 60m：張飛20MA 藍 / 關羽60MA 綠 / 劉備240MA 橘（台股 240MA ≈ 季線）">' +
       sanDaoLiuDots() + escHtml(s.formation_label || s.formation) + '</span>';
   }}

@@ -643,6 +643,36 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertIn("action-chip row-clickable", html_text)  # chips open the pane
         self.assertNotIn("action-details", html_text)
 
+    def test_san_dao_liu_badge_uses_tw_bull_bear_colors(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        comparison["top35"][0]["san_dao_liu"] = {
+            "bars": 301, "price": 1065.0, "ma20": 1050.0, "ma60": 1020.0, "ma240": 980.0,
+            "formation": "bull", "formation_label": "多頭排列",
+            "above_ma60": True, "above_ma240": True,
+            "reclaimed_ma240": True, "broke_below_ma60": False, "last_bar_date": "2026-12-05",
+        }
+        html_text = render_cloud_cockpit_html(comparison=comparison, watchlist=watchlist, run_meta=run_meta)
+        # TW convention: bull (up) is red, bear (down) is green — the opposite of
+        # generic pass-green / block-red. Only the formation badge mapping changes.
+        self.assertIn(
+            'var badgeCls = s.formation === "bull" ? "b-up" : '
+            '(s.formation === "bear" ? "b-down" : "b-muted");',
+            html_text,
+        )
+        self.assertNotIn('s.formation === "bull" ? "b-pass"', html_text)
+        self.assertNotIn('s.formation === "bear" ? "b-block"', html_text)
+        # The b-up / b-down classes resolve to TW red / green via theme variables.
+        self.assertIn("--tw-up-text: #f87171", html_text)
+        self.assertIn("--tw-down-text: #4ade80", html_text)
+        # The three MA dots inside the badge keep the framework colors:
+        # 20MA blue, 60MA green, 240MA orange.
+        self.assertIn("color:#3b82f6", html_text)
+        self.assertIn("color:#22c55e", html_text)
+        self.assertIn("color:#f59e0b", html_text)
+        # PASS / BLOCK verdict badges elsewhere keep their generic colors.
+        self.assertIn('b-pass">✅ PASS', html_text)
+        self.assertIn('b-block">⛔ BLOCK', html_text)
+
     def test_time_machine_kpi_subtitle_notes_positive_ev(self) -> None:
         comparison, watchlist, run_meta = self._sample_data()
         html_text = render_cloud_cockpit_html(comparison=comparison, watchlist=watchlist, run_meta=run_meta)
