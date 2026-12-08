@@ -722,6 +722,23 @@ def format_cloud_notification_markdown(bundle: Dict[str, Any]) -> str:
         lines.append(
             f"- 低位區：{low_zone.get('status_label', '資料不足')}{prov}（TAIFEX PCR 5日均 `{pcr_ma5_str}` / 單日 `{pcr_day_str}` · VIX `{vix_str}`）"
         )
+
+    ma_xinfa = bundle.get("ma_xinfa") or {}
+    if ma_xinfa:
+        mtt = ma_xinfa.get("ma_tui_tui") or {}
+        mg = ma_xinfa.get("margin") or {}
+        ratio = mg.get("maintenance_ratio")
+        chg = mg.get("margin_5d_change_pct")
+        ratio_str = f"{ratio:.2f}%" if isinstance(ratio, (int, float)) else "--"
+        chg_str = f"{chg:+.1f}%" if isinstance(chg, (int, float)) else "--"
+        ld_note = ""
+        if mtt.get("limit_down_day"):
+            ld_note = f" · {mtt.get('limit_down_date', '')} 出現過跌停日（事後標示）"
+        lines.append(
+            f"- 馬推推：待即時報價（無期貨／TXO 即時 feed）{ld_note}；"
+            f"波波操：{ma_xinfa.get('bo_bo_cao_count', 0)} 檔符合"
+            f"（大盤融資維持率 `{ratio_str}` · 融資餘額 5 日 `{chg_str}`）"
+        )
     buy_list = bundle.get("buy_list") or []
     sell_list = bundle.get("sell_list") or []
     if buy_list or sell_list:
@@ -1367,6 +1384,36 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     except Exception as bs_exc:
         logger.warning("[CloudCockpit] Buy/sell list build failed: %s", bs_exc)
 
+    # 4f. Ma Xinfa (馬克羊心法): TWSE margin snapshot -> market gate ->
+    # per-stock BoBoCao badge flags + MaTuiTui monitor-card payload.
+    # Fail-open like the low zone: any failure leaves ma_xinfa = {} and
+    # the page renders "資料不足" instead of failing the run.
+    ma_xinfa: Dict[str, Any] = {}
+    try:
+        from data_provider.twse_margin_fetcher import fetch_twse_margin_snapshot
+        from src.services.ma_xinfa_service import (
+            build_ma_xinfa_payload,
+            evaluate_bo_bo_cao,
+            evaluate_margin_gate,
+        )
+
+        _trade_date = trade_date_str
+        try:
+            _ref_date = datetime.fromisoformat(_trade_date).date()
+        except (TypeError, ValueError):
+            _ref_date = None
+        _margin = fetch_twse_margin_snapshot(timeout=10.0, reference_date=_ref_date)
+        _margin_gate = evaluate_margin_gate(_margin)
+        _bbc_count = 0
+        for _item in list(comparison.get("all_items") or []) + list(watchlist_board.get("items") or []):
+            _flag = evaluate_bo_bo_cao(_item, _margin_gate, _trade_date)
+            _item["bo_bo_cao"] = _flag
+            if _flag.get("eligible"):
+                _bbc_count += 1
+        ma_xinfa = build_ma_xinfa_payload(_margin, _margin_gate, _bbc_count, _trade_date)
+    except Exception as mx_exc:
+        logger.warning("[CloudCockpit] Ma Xinfa evaluation failed: %s", mx_exc)
+
     primary_engine_label = f"DayTrader 主引擎 (10,000次回測) ＋ {llm_meta['ai_mode_label']} 輔助"
     run_meta = {
         "generated_at": datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds"),
@@ -1391,6 +1438,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         low_zone=low_zone,
         buy_list=buy_list,
         sell_list=sell_list,
+        ma_xinfa=ma_xinfa,
     )
 
     _publish_pages_llms_txt(Path(args.output_dir))
@@ -1402,6 +1450,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         low_zone=low_zone,
         buy_list=buy_list,
         sell_list=sell_list,
+        ma_xinfa=ma_xinfa,
     )
 
     # 5. Optional summary notification.

@@ -41,7 +41,9 @@ def build_cloud_cockpit_bundle(
     low_zone: Optional[Dict[str, Any]] = None,
     buy_list: Optional[List[Dict[str, Any]]] = None,
     sell_list: Optional[List[Dict[str, Any]]] = None,
+    ma_xinfa: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    """Assemble the canonical JSON payload embedded into the static Cloud Cockpit HTML."""
     """Assemble the canonical JSON payload embedded into the static Cloud Cockpit HTML."""
     meta = dict(run_meta or {})
     now_iso = datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds")
@@ -100,6 +102,11 @@ def build_cloud_cockpit_bundle(
         "low_zone": dict(low_zone) if isinstance(low_zone, dict) else {},
         "buy_list": list(buy_list or []),
         "sell_list": list(sell_list or []),
+        # Ma Xinfa (馬克羊心法): MaTuiTui monitor card + TWSE margin gate
+        # + BoBoCao eligible count. ma_xinfa is {} when the evaluation
+        # could not run; the page renders "資料不足" instead of failing.
+        # Per-stock BoBoCao flags ride on the items (it.bo_bo_cao).
+        "ma_xinfa": dict(ma_xinfa) if isinstance(ma_xinfa, dict) else {},
     }
 
 
@@ -111,6 +118,7 @@ def render_cloud_cockpit_html(
     low_zone: Optional[Dict[str, Any]] = None,
     buy_list: Optional[List[Dict[str, Any]]] = None,
     sell_list: Optional[List[Dict[str, Any]]] = None,
+    ma_xinfa: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Render a self-contained static HTML dashboard for GitHub Pages."""
     bundle = build_cloud_cockpit_bundle(
@@ -120,6 +128,7 @@ def render_cloud_cockpit_html(
         low_zone=low_zone,
         buy_list=buy_list,
         sell_list=sell_list,
+        ma_xinfa=ma_xinfa,
     )
     payload_json = _js_safe_json(bundle)
     title_date = _esc(bundle["trade_date"])
@@ -426,6 +435,21 @@ def render_cloud_cockpit_html(
     box-shadow: var(--shadow);
   }}
   .kpi-card.orange {{ border-color: rgba(249, 115, 22, 0.55); background: linear-gradient(160deg, var(--orange-soft), var(--surface)); }}
+
+  /* Ma Xinfa (馬克羊心法) market strip: MaTuiTui monitor card + BoBoCao gate */
+  #ma-xinfa-strip {{ margin-bottom: 14px; }}
+  .ma-xinfa-card {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 11px 13px;
+    box-shadow: var(--shadow);
+  }}
+  .ma-xinfa-head {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }}
+  .ma-xinfa-title {{ font-size: 0.86rem; font-weight: 700; }}
+  .ma-xinfa-body {{ font-size: 0.78rem; color: var(--text-2); line-height: 1.6; margin-top: 6px; }}
+  .ma-xinfa-body .ma-line {{ margin-top: 2px; }}
+  .ma-xinfa-risk {{ font-size: 0.74rem; color: var(--muted); line-height: 1.6; margin-top: 6px; border-top: 1px dashed var(--border); padding-top: 6px; }}
   .kpi-label {{ font-size: 0.75rem; color: var(--muted); font-weight: 600; }}
   .kpi-val {{ font-size: 1.42rem; font-weight: 800; margin-top: 3px; line-height: 1.15; }}
   .kpi-sub {{ font-size: 0.72rem; color: var(--muted); margin-top: 3px; }}
@@ -1169,6 +1193,7 @@ def render_cloud_cockpit_html(
     </div>
 
     <section id="kpi-strip" class="kpi-grid"></section>
+    <section id="ma-xinfa-strip"></section>
     <section id="toolbar-area" class="toolbar"></section>
     <div class="split-wrap">
       <section id="content-area"></section>
@@ -2234,13 +2259,62 @@ def render_cloud_cockpit_html(
     var isOrange = false;
     if (status === "capitulation_day") valCls = "tw-up";
     else if (status === "panic_zone") isOrange = true;
+    /* MaTuiTui KPI: no live futures/TXO feed exists, so the value is
+       always 待即時報價; a limit-down day (if any) is noted in the sub. */
+    var mtt = (DATA.ma_xinfa && DATA.ma_xinfa.ma_tui_tui) || {{}};
+    var mxSub = "招式 A 價差 · 招式 B 跌停 Put";
+    if (mtt.limit_down_day) mxSub += " · " + (mtt.limit_down_date || "") + " 出現過跌停日";
     return kpiCard("📉 低位區", label, sub, valCls, isOrange) +
       kpiCard("🛒 一鍵選 / 一鍵賣", (DATA.buy_list || []).length + " / " + (DATA.sell_list || []).length,
-        "全池 " + candidateCount() + " 檔 · 買進須三層全過 · 賣出任一觸發", "", false);
+        "全池 " + candidateCount() + " 檔 · 買進須三層全過 · 賣出任一觸發", "", false) +
+      kpiCard("🐑 馬推推", mtt.status || "待即時報價", mxSub, "", false);
+  }}
+
+  /* === Ma Xinfa (馬克羊心法) market strip: MaTuiTui monitor card + BoBoCao gate === */
+  function renderMaXinfa() {{
+    var el = document.getElementById("ma-xinfa-strip");
+    if (!el) return;
+    var mx = DATA.ma_xinfa || {{}};
+    var mtt = mx.ma_tui_tui || {{}};
+    var mg = mx.margin || {{}};
+    var head = '<div class="ma-xinfa-head"><span class="ma-xinfa-title">🐑 馬推推 · 事件套利監控</span>' +
+      '<span class="badge b-muted">' + escHtml(mtt.status || "待即時報價") + '</span></div>';
+    var body = '<div class="ma-xinfa-body">' +
+      '<div class="ma-line">' + escHtml(mtt.trigger_a || "招式 A｜價差套利：大台／小台／微台同標的，正常價差極小；某規格貴出 50～60 點等不合理價差時，等量反向、沖銷釋放保證金、可重複循環。") + '</div>' +
+      '<div class="ma-line">' + escHtml(mtt.trigger_b || "招式 B｜跌停 Put：台指期跌停／接近跌停時，履約價低於次日跌停價的 Put 規則上必歸零；造市商定價失靈時報價可達 10 點／500 元至 800 元以上，賣出賺權利金。") + '</div>' +
+      '<div class="ma-line">' + escHtml(mtt.feed_note || "待即時報價：期貨各規格買賣價、TXO 各履約價報價尚未接入，本卡不顯示即時觸發訊號。") + '</div>' +
+      '<div class="ma-line">' + escHtml(mtt.limit_down_line || "大盤日資料不足，無法判定是否出現過跌停日。") + '</div>';
+    var ratio = num(mg.maintenance_ratio);
+    var chg = num(mg.margin_5d_change_pct);
+    var gateLine;
+    if (ratio !== null && chg !== null) {{
+      gateLine = "🌊 波波操市場閘門：大盤融資維持率 " + ratio.toFixed(2) + "%（＜130%為通過）" +
+        " · 融資餘額 5 日 " + (chg >= 0 ? "+" : "") + chg.toFixed(1) + "%（減少 ≥5%為通過）" +
+        " · 資料日 " + escHtml(mg.maintenance_ratio_date || mg.margin_date || "--") +
+        " · 波波操符合 " + (mx.bo_bo_cao_count || 0) + " 檔";
+    }} else {{
+      gateLine = "🌊 波波操市場閘門：資料不足（TWSE 融資資料未取回） · 波波操符合 " + (mx.bo_bo_cao_count || 0) + " 檔";
+    }}
+    body += '<div class="ma-line">' + gateLine + '</div></div>';
+    var risks = Array.isArray(mtt.risk_notes) && mtt.risk_notes.length ? mtt.risk_notes : [
+      "招式 A 風險：交易所可能認定錯誤交易而取消；兩腿不一定同時成交。",
+      "招式 B 風險：「必歸零」只對快到期 Put 成立；長到期 Put 之後幾天連續跌停仍可進價內。大量賣出有尾部風險。",
+      "招式 A 在官方修復後短期難再出現。",
+      "「穩賺不賠」只是暱稱，不保證獲利。"];
+    var riskHtml = '<div class="ma-xinfa-risk">⚠️ ' + risks.map(function(r) {{ return escHtml(r); }}).join("<br>") +
+      "<br>" + escHtml(mx.warning || "季節性與籌碼訊號是歷史傾向，不是保證。") + "</div>";
+    el.innerHTML = '<div class="ma-xinfa-card">' + head + body + riskHtml + "</div>";
   }}
 
   function sanDaoLiuDots() {{
     return '<span style="color:#3b82f6">●</span><span style="color:#22c55e">●</span><span style="color:#f59e0b">●</span> ';
+  }}
+
+  function boBoCaoBadge(it) {{
+    var b = it.bo_bo_cao || null;
+    if (!b || !b.eligible) return "";
+    var title = b.title || "波波操：三層閘門全過（融資維持率＜130% 且融資餘額 5 日減少 ≥5%、12 月、低估值強剛需電子鏈，本益比與營收成長為 forward PE 代理指標）。季節性與籌碼訊號是歷史傾向，不是保證。";
+    return '<span class="badge b-accent" title="' + escHtml(title) + '">🌊 波波操</span>';
   }}
 
   function sanDaoLiuBadge(it) {{
@@ -2258,6 +2332,8 @@ def render_cloud_cockpit_html(
     var parts = [];
     var sdl = sanDaoLiuBadge(it);
     if (sdl) parts.push(sdl);
+    var bb = boBoCaoBadge(it);
+    if (bb) parts.push(bb);
     if (Number(it.inst_streak_days || 0) <= -3) {{
       parts.push('<span class="badge sig-danger">三逃</span>');
     }} else {{
@@ -3547,6 +3623,7 @@ def render_cloud_cockpit_html(
     }}).length;
     document.getElementById("tab-cnt-div").textContent = String(divCount);
     renderKpis();
+    renderMaXinfa();
     renderToolbar();
     renderContent();
     renderDetailPane();
@@ -3788,6 +3865,7 @@ def write_cloud_cockpit_pages(
     low_zone: Optional[Dict[str, Any]] = None,
     buy_list: Optional[List[Dict[str, Any]]] = None,
     sell_list: Optional[List[Dict[str, Any]]] = None,
+    ma_xinfa: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Write index.html, cloud_cockpit_latest.json, dated archive HTML, and .nojekyll."""
     out_dir = Path(output_dir)
@@ -3802,6 +3880,7 @@ def write_cloud_cockpit_pages(
         low_zone=low_zone,
         buy_list=buy_list,
         sell_list=sell_list,
+        ma_xinfa=ma_xinfa,
     )
     html_text = render_cloud_cockpit_html(
         comparison=comparison,
@@ -3810,6 +3889,7 @@ def write_cloud_cockpit_pages(
         low_zone=low_zone,
         buy_list=buy_list,
         sell_list=sell_list,
+        ma_xinfa=ma_xinfa,
     )
 
     index_path = out_dir / "index.html"

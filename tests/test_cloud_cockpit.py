@@ -703,6 +703,125 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         md = format_cloud_notification_markdown(bundle)
         self.assertIn("VIX `缺資料`", md)
 
+    def _ma_xinfa_payload(self):
+        return {
+            "ma_tui_tui": {
+                "status": "待即時報價",
+                "realtime_feed_available": False,
+                "feed_note": "待即時報價：期貨各規格買賣價、TXO 各履約價報價尚未接入，本卡不顯示即時觸發訊號。",
+                "trigger_a": "招式 A｜價差套利：大台／小台／微台同標的，正常價差極小；某規格貴出 50～60 點等不合理價差時，等量反向、沖銷釋放保證金、可重複循環。",
+                "trigger_b": "招式 B｜跌停 Put：台指期跌停／接近跌停時，履約價低於次日跌停價的 Put 規則上必歸零；造市商定價失靈時報價可達 10 點／500 元至 800 元以上，賣出賺權利金。",
+                "limit_down_day": False,
+                "limit_down_date": None,
+                "limit_down_line": "最近交易日 2026-12-07：加權指數 -5.07%。未出現跌停日。",
+                "taiex_change_pct": -5.07,
+                "taiex_date": "2026-12-07",
+                "risk_notes": [
+                    "招式 A 風險：交易所可能認定錯誤交易而取消；兩腿不一定同時成交。",
+                    "招式 B 風險：「必歸零」只對快到期 Put 成立；長到期 Put 之後幾天連續跌停仍可進價內。大量賣出有尾部風險。",
+                    "招式 A 在官方修復後短期難再出現。",
+                    "「穩賺不賠」只是暱稱，不保證獲利。",
+                ],
+            },
+            "margin": {
+                "status": "not_triggered",
+                "status_label": "市場閘門未通過",
+                "passed": False,
+                "maintenance_ratio": 159.44,
+                "maintenance_ratio_date": "2026-12-07",
+                "margin_5d_change_pct": -2.1,
+                "margin_date": "2026-12-07",
+                "reasons": ["大盤融資維持率 159.44% 未低於 130%"],
+                "errors": [],
+            },
+            "bo_bo_cao_count": 1,
+            "trade_date": "2026-12-08",
+            "warning": "季節性與籌碼訊號是歷史傾向，不是保證。",
+        }
+
+    def test_ma_xinfa_monitor_card_renders(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        ma_xinfa = self._ma_xinfa_payload()
+        bundle = build_cloud_cockpit_bundle(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta, ma_xinfa=ma_xinfa,
+        )
+        self.assertEqual(bundle["ma_xinfa"]["ma_tui_tui"]["status"], "待即時報價")
+        self.assertFalse(bundle["ma_xinfa"]["ma_tui_tui"]["realtime_feed_available"])
+        self.assertEqual(bundle["ma_xinfa"]["bo_bo_cao_count"], 1)
+
+        html_text = render_cloud_cockpit_html(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta, ma_xinfa=ma_xinfa,
+        )
+        # Market strip section + renderer, wired into renderAll().
+        self.assertIn('id="ma-xinfa-strip"', html_text)
+        self.assertIn("renderMaXinfa()", html_text)
+        # MaTuiTui KPI card joins the low-zone KPI row.
+        self.assertIn("🐑 馬推推", html_text)
+        # Trigger conditions, honest feed status, after-the-fact limit-down note.
+        self.assertIn("50～60 點", html_text)
+        self.assertIn("必歸零", html_text)
+        self.assertIn("待即時報價", html_text)
+        self.assertIn("尚未接入", html_text)
+        self.assertIn("未出現跌停日", html_text)
+        # Risk notes: no guaranteed-profit wording anywhere on the card.
+        self.assertIn("交易所可能認定錯誤交易而取消", html_text)
+        self.assertIn("只對快到期 Put 成立", html_text)
+        self.assertIn("不保證獲利", html_text)
+        self.assertIn("波波操市場閘門", html_text)
+        self.assertIn("季節性與籌碼訊號是歷史傾向，不是保證", html_text)
+        self.assertNotIn("穩賺不賠」保證", html_text)
+        # Missing payload degrades to 資料不足 instead of failing.
+        html_empty = render_cloud_cockpit_html(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta,
+        )
+        self.assertIn("ma-xinfa-strip", html_empty)
+        self.assertIn("待即時報價", html_empty)
+
+    def test_bo_bo_cao_badge_in_name_column(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        item = comparison["top35"][0]
+        item["bo_bo_cao"] = {
+            "eligible": True,
+            "label": "波波操",
+            "gates": {"market": True, "season": True, "stock": True},
+            "pe": 14.0,
+            "pe_proxy": True,
+            "industry": "半導體業",
+            "rev_yoy": 25.0,
+            "title": "波波操：大盤融資維持率 125.50%（＜130%） · 融資餘額 5 日 -6.2%（減少 ≥ 5%） · 12 月 · 半導體業 · 本益比 14.0（以本益比＋營收成長代理 forward PE 與強剛需電子鏈） · 營收年增 +25.0%。季節性與籌碼訊號是歷史傾向，不是保證。",
+            "reasons": [],
+            "warning": "季節性與籌碼訊號是歷史傾向，不是保證。",
+        }
+        html_text = render_cloud_cockpit_html(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta,
+            ma_xinfa=self._ma_xinfa_payload(),
+        )
+        # Badge helper is wired into the name-column badges (list rows,
+        # bucket items and the detail pane all share nameBadgesInner).
+        self.assertIn("boBoCaoBadge(it)", html_text)
+        self.assertIn("🌊 波波操", html_text)
+        self.assertIn("代理 forward PE", html_text)
+        self.assertIn("季節性與籌碼訊號是歷史傾向，不是保證", html_text)
+        # Ineligible flags never render a badge at runtime (the helper guards
+        # on eligible); the embedded payload carries eligible=false.
+        # (The badge literal itself lives in the JS source, so assert on DATA.)
+        item["bo_bo_cao"]["eligible"] = False
+        html_text2 = render_cloud_cockpit_html(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta,
+        )
+        self.assertIn('"eligible":false', html_text2)
+
+    def test_ma_xinfa_notification_line(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        bundle = build_cloud_cockpit_bundle(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta,
+            ma_xinfa=self._ma_xinfa_payload(),
+        )
+        md = format_cloud_notification_markdown(bundle)
+        self.assertIn("馬推推：待即時報價", md)
+        self.assertIn("波波操：1 檔符合", md)
+        self.assertIn("159.44%", md)
+
     def _pool_item(self, code, name, verdict, edge, triggered=False, setup="orb"):
         return {
             "stock_code": code,
