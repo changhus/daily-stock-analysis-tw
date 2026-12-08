@@ -511,7 +511,7 @@ def render_cloud_cockpit_html(
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    font-size: 0.71rem;
+    font-size: 0.94rem;
     font-weight: 700;
     padding: 2px 7px;
     border-radius: 999px;
@@ -736,7 +736,7 @@ def render_cloud_cockpit_html(
     color: var(--text-2);
     border-radius: 7px;
     padding: 2px 7px;
-    font-size: 0.71rem;
+    font-size: 0.94rem;
     font-weight: 700;
     cursor: pointer;
     transition: all 0.14s ease;
@@ -869,12 +869,12 @@ def render_cloud_cockpit_html(
   .sort-arrow {{ font-size: 0.86rem; opacity: 0.65; margin-left: 3px; }}
   th.sortable.sorted .sort-arrow {{ opacity: 1; }}
   .cell-stack {{ display: flex; flex-direction: column; gap: 2px; line-height: 1.25; }}
-  .cell-sub {{ font-size: 0.70rem; color: var(--muted); }}
+  .cell-sub {{ font-size: 0.94rem; color: var(--muted); }}
   .vol-mini {{
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 0.69rem;
+    font-size: 0.94rem;
     color: var(--muted);
   }}
   .vol-bar-track {{
@@ -2461,7 +2461,7 @@ def render_cloud_cockpit_html(
           '<span class="tw-down">先停損 <strong>' + ps.toFixed(1) + '%</strong></span>' +
           '<span class="' + clsSign(avgR) + '">均R <strong>' + (avgR !== null ? ((avgR > 0 ? "+" : "") + avgR.toFixed(2) + "R") : "--") + '</strong></span>' +
           '<span>正報酬 <strong>' + ((num(tm.p_green) || 0) * 100).toFixed(0) + '%</strong></span>' +
-          (histText ? '<div style="width:100%;font-size:0.69rem;color:var(--muted);">' + escHtml(histText) + '</div>' : '') +
+          (histText ? '<div style="width:100%;font-size:0.94rem;color:var(--muted);">' + escHtml(histText) + '</div>' : '') +
         '</div>' +
         renderFanChartSvg(tm, it.dt_plan) +
       '</div>' +
@@ -3136,7 +3136,7 @@ def render_cloud_cockpit_html(
             '</div>' +
 
             '<div class="detail-panel">' +
-              '<div class="detail-panel-title"><span>⏱️ 1日 ～ 6個月 多週期分析矩陣</span><span class="muted" style="font-size:0.7rem;">目前檢視：' + escHtml(TF_LABEL_MAP[state.tfKey] || "1日") + '</span></div>' +
+              '<div class="detail-panel-title"><span>⏱️ 1日 ～ 6個月 多週期分析矩陣</span><span class="muted" style="font-size:0.94rem;">目前檢視：' + escHtml(TF_LABEL_MAP[state.tfKey] || "1日") + '</span></div>' +
               '<table class="detail-tf-table"><thead><tr><th>週期</th><th>漲跌</th><th style="text-align:center;">K線</th><th style="text-align:center;">MACD</th><th>乖離</th><th>套牢</th><th>均量</th></tr></thead><tbody>' + tfRows + '</tbody></table>' +
             '</div>' +
           '</div>' +
@@ -3182,11 +3182,11 @@ def render_cloud_cockpit_html(
             '<span><strong>' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(it.base_code) + '</span></span>' +
             '<span class="mono ' + clsSign(it.change_pct) + '">' + fmtPrice(it.price) + ' (' + fmtPct(it.change_pct) + ')</span>' +
           '</div>' +
-          '<div style="display:flex;justify-content:space-between;margin-top:4px;font-size:0.71rem;color:var(--muted);">' +
+          '<div style="display:flex;justify-content:space-between;margin-top:4px;font-size:0.94rem;color:var(--muted);">' +
             '<span>主評分 <strong class="mono">' + (num(it.dt_final_score != null ? it.dt_final_score : it.consensus_score) !== null ? num(it.dt_final_score != null ? it.dt_final_score : it.consensus_score).toFixed(1) : "--") + '</strong></span>' +
             '<span class="mono ' + clsSign(avgR) + '">時光機均R ' + (avgR !== null ? ((avgR > 0 ? "+" : "") + avgR.toFixed(2)) : "--") + '</span>' +
           '</div>' +
-          (reason ? '<div style="margin-top:3px;font-size:0.70rem;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escHtml(reason) + '</div>' : '') +
+          (reason ? '<div style="margin-top:3px;font-size:0.94rem;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escHtml(reason) + '</div>' : '') +
         '</div>';
       }}).join("") : '<div class="empty-state" style="padding:18px 10px;">目前無符合條件個股</div>';
       return '<div class="bucket-col">' +
