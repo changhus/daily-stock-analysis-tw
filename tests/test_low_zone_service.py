@@ -2,16 +2,22 @@
 """Deterministic offline tests for the low-zone (TAIFEX PCR + VIX) service.
 
 The 22-day fixture below is the real TAIFEX official PCR table observed
-2026-11-09..2026-12-08 (volume PCR % and OI PCR % as published). It pins
-the provisional calibration: panic zone = 5-day MA > 1.00, capitulation
-day = single day > 1.15 with VIX >= 30, OI confirm > 0.65.
+2026-11-09..2026-12-08 (volume PCR % and OI PCR % as published). It is
+kept as a regression fixture only — the thresholds it pins are the radar
+709-day calibration (FinMind TXO, 2024-01-02..2026-12-07): panic zone =
+5-day MA >= 1.10 (p90), capitulation day = single day >= 1.22 (p95)
+with VIX >= 30, OI PCR display-only (no threshold, never a condition).
 """
 
 from __future__ import annotations
 
 import unittest
 
-from src.services.low_zone_service import evaluate_low_zone
+from src.services.low_zone_service import (
+    VALIDATION_WARNING,
+    evaluate_low_zone,
+    load_low_zone_thresholds,
+)
 
 # (date, volume_pcr_pct, oi_pcr_pct) — TAIFEX 2026-11-09..2026-12-08.
 _TAIFEX_22D = [
@@ -50,32 +56,55 @@ def _rows(data=_TAIFEX_22D):
 class TestLowZoneService(unittest.TestCase):
     def test_latest_observed_day_is_elevated_not_panic(self) -> None:
         # 2026-12-08: 5-day MA = (115.84+97.32+120.91+99.04+79.43+95.05 last 5) / 5
-        # = 98.35% -> 0.9835 < 1.00 panic line; VIX 25.6 >= 20 -> elevated.
+        # = 98.35% -> 0.9835 < 1.10 panic line (radar 709-day calibration);
+        # VIX 25.6 >= 20 -> elevated.
         result = evaluate_low_zone(_rows(), 25.6)
         self.assertEqual(result["status"], "elevated")
         self.assertEqual(result["status_label"], "情緒升溫")
         self.assertAlmostEqual(result["pcr_5d_ma"], 0.9835, places=4)
         self.assertAlmostEqual(result["pcr_day"], 0.9505, places=4)
         self.assertTrue(result["thresholds_provisional"])
+        self.assertTrue(result["not_validated"])
+        self.assertEqual(result["validation_warning"], VALIDATION_WARNING)
+        self.assertEqual(result["calibration_days"], 709)
+
+    def test_default_thresholds_match_radar_calibration(self) -> None:
+        # Radar 709-day calibration (FinMind TXO): panic MA5 >= 1.10 (p90),
+        # capitulation single day >= 1.22 (p95) with VIX >= 30.
+        cfg = load_low_zone_thresholds()
+        self.assertAlmostEqual(cfg["pcr_panic_ma5"], 1.10)
+        self.assertAlmostEqual(cfg["pcr_capitulation_day"], 1.22)
+        self.assertAlmostEqual(cfg["vix_capitulation"], 30.0)
+        self.assertAlmostEqual(cfg["vix_elevated"], 20.0)
+        self.assertNotIn("pcr_oi_confirm", cfg)
 
     def test_capitulation_day_needs_pcr_and_vix(self) -> None:
         rows = _rows()
-        rows[-1] = dict(rows[-1], volume_pcr_pct=121.0, oi_pcr_pct=70.0)
+        rows[-1] = dict(rows[-1], volume_pcr_pct=125.0, oi_pcr_pct=70.0)
         result = evaluate_low_zone(rows, 35.0)
         self.assertEqual(result["status"], "capitulation_day")
         self.assertEqual(result["status_label"], "投降日")
 
     def test_capitulation_day_without_vix_is_not_capitulation(self) -> None:
         rows = _rows()
-        rows[-1] = dict(rows[-1], volume_pcr_pct=121.0, oi_pcr_pct=70.0)
+        rows[-1] = dict(rows[-1], volume_pcr_pct=125.0, oi_pcr_pct=70.0)
         result = evaluate_low_zone(rows, 25.0)
         self.assertNotEqual(result["status"], "capitulation_day")
 
+    def test_oi_pcr_never_gates_capitulation(self) -> None:
+        # OI PCR is display-only: a low OI PCR must not block a
+        # capitulation day, and a high OI PCR must not create one.
+        rows = _rows()
+        rows[-1] = dict(rows[-1], volume_pcr_pct=125.0, oi_pcr_pct=30.0)
+        self.assertEqual(evaluate_low_zone(rows, 35.0)["status"], "capitulation_day")
+        rows[-1] = dict(rows[-1], volume_pcr_pct=95.0, oi_pcr_pct=90.0)
+        self.assertNotEqual(evaluate_low_zone(rows, 35.0)["status"], "capitulation_day")
+
     def test_panic_zone_on_5d_ma(self) -> None:
         rows = _rows()
-        # Lift the last 5 days so the 5-day MA clears 1.00.
+        # Lift the last 5 days so the 5-day MA clears 1.10.
         for i in range(-5, 0):
-            rows[i] = dict(rows[i], volume_pcr_pct=105.0)
+            rows[i] = dict(rows[i], volume_pcr_pct=115.0)
         result = evaluate_low_zone(rows, 22.0)
         self.assertEqual(result["status"], "panic_zone")
         self.assertEqual(result["status_label"], "恐慌區")
@@ -89,7 +118,6 @@ class TestLowZoneService(unittest.TestCase):
         result = evaluate_low_zone(_rows(), 25.6, thresholds={
             "pcr_panic_ma5": 0.90,
             "pcr_capitulation_day": 1.15,
-            "pcr_oi_confirm": 0.65,
             "vix_capitulation": 30.0,
             "vix_elevated": 20.0,
         })

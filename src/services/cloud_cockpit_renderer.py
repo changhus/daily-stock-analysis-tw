@@ -2213,6 +2213,7 @@ def render_cloud_cockpit_html(
       " / 單日 " + (day !== null ? day.toFixed(2) : "--") +
       " · VIX " + (vix !== null ? vix.toFixed(1) : "--");
     if (lz.thresholds_provisional) sub += " · 門檻暫定，待校準";
+    if (lz.not_validated) sub += " · 尚未驗證，不得單獨作為買進依據";
     var valCls = "";
     var isOrange = false;
     if (status === "capitulation_day") valCls = "tw-up";
@@ -2268,8 +2269,11 @@ def render_cloud_cockpit_html(
         '</div>';
       }}).join("");
     }}
+    var lzWarn = (DATA.low_zone && DATA.low_zone.not_validated)
+      ? '<div class="muted" style="font-size:0.82rem;">⚠️ 低位區訊號尚未驗證為台股底部指標，不得單獨作為買進依據。</div>' : '';
     return '<section class="action-lists">' +
       '<div class="action-col"><div class="action-head">🛒 一鍵選（市場＋個股＋風險三層全過）<span class="mono">' + buy.length + ' 檔</span></div>' +
+        lzWarn +
         (buy.length ? '<div class="action-grid">' + listChips(buy, "buy") + '</div>' : '<div class="muted" style="font-size:0.82rem;">目前無符合三層條件的買進候選（需先出現恐慌區或投降日）。</div>') +
       '</div>' +
       '<div class="action-col"><div class="action-head">🚪 一鍵賣（任一觸發）<span class="mono">' + sell.length + ' 檔</span></div>' +

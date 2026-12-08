@@ -4,24 +4,32 @@ Two-stage panic / capitulation detection, calibrated on TAIFEX 台指選
 PCR (NOT CBOE thresholds — CBOE's 0.9 / 1.0 / 1.2 describe US options
 and must not be applied to TAIFEX data).
 
-Calibration (percentile method, reproducible):
-- Data: TAIFEX official PCR table, 22 trading days, 2026-11-09..2026-12-08
-  (``data_provider/taifex_pcr_fetcher.py``). Volume PCR (%): min 54.21,
-  p25 79.53, median 88.94, mean 90.14, p75 98.54, p90 114.96, p95 118.23,
-  max 120.91. 5-day MA of volume PCR: median 91.26, p75 99.90, max 106.13.
-  OI PCR (%): median 53.94, p75 59.80, p90 66.67, max 72.42.
-- Panic zone: volume PCR 5-day avg > 1.00 (~p75 of the 5-day MA).
-- Capitulation day: volume PCR single day > 1.15 (~p90 of daily values).
-- Supporting confirmation: OI PCR > 0.65 (~p90 of OI PCR).
+Calibration (percentile method, reproducible) — radar side, 709 trading
+days, FinMind ``TaiwanOptionDaily`` (TXO) volume ratio, 2024-01-02..
+2026-12-07 (see tw-stock-radar ``docs/LOW_ZONE_CALIBRATION.md`` and
+commit 75c92929; DSA's own fetcher reads the same underlying TAIFEX
+official PCR table, ``data_provider/taifex_pcr_fetcher.py``):
+- Single-day volume PCR: p50 1.00, p90 1.17, p95 1.22, p99 1.30.
+- 5-day MA of volume PCR: p50 1.00, p90 1.10, p95 1.13, p99 1.19.
+- Panic zone: volume PCR 5-day avg >= 1.10 (p90 of the 5-day MA).
+- Capitulation day: volume PCR single day >= 1.22 (p95 of daily values)
+  AND VIX >= 30 that day.
+- OI PCR is display-only reference; radar calibration gives it no
+  threshold and it is NOT a confirmation condition.
 - VIX >= 30 for capitulation-day confirmation (matches the radar
   極度恐慌 line and the CBOE framework's VIX leg).
 
-Status: these thresholds are PROVISIONAL ("暫定、待校準") — only 22 days
-of history, no capitulation event inside the window, and the 2026-07-29
-Taiwan crash sits outside it. Thresholds are configurable via
-environment variables and must be re-calibrated once a longer TAIFEX
-history (or a real capitulation event) is available. The radar side
-(tw-stock-radar) should align on the same numbers.
+⚠️ NOT VALIDATED as a Taiwan bottom signal ("尚未驗證、不得單獨作為
+買進依據"). Radar's forward-return check over the same 709 days found
+the opposite of the CBOE logic: the three crash days never reached the
+capitulation line — 2024-08-05 single-day PCR 0.69, 2025-04-07 0.91,
+2026-07-29 1.00 — and on crash days Call volume exceeded Put volume.
+5-day MA >= 1.10 showed only a mild 20-day forward edge (+4.93% vs
++2.66% baseline) and no 5-day edge; the strongest 5-day rebounds came
+from LOW single-day PCR (<= 0.75: +4.21%, win rate 88%, n=16 — too
+small to adopt, kept as a research direction). Thresholds stay
+provisional ("暫定、待校準") and are configurable via environment
+variables; the radar side (tw-stock-radar) uses the same numbers.
 
 Statuses:
 - "capitulation_day": single-day volume PCR above the capitulation line
@@ -40,15 +48,18 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-# --- Provisional TAIFEX thresholds (see module docstring) ---
-# Mark provisional: True while calibrated on only 22 trading days.
+# --- TAIFEX thresholds, radar 709-day calibration (see module docstring) ---
+# Mark provisional: True while the signal is NOT validated as a Taiwan
+# bottom indicator (see docstring).
 THRESHOLDS_PROVISIONAL = True
-CALIBRATION_WINDOW = "2026-11-09..2026-12-08"
-CALIBRATION_DAYS = 22
+NOT_VALIDATED_AS_BOTTOM_SIGNAL = True
+VALIDATION_WARNING = "尚未驗證、不得單獨作為買進依據"
+CALIBRATION_WINDOW = "2024-01-02..2026-12-07"
+CALIBRATION_DAYS = 709
+CALIBRATION_SOURCE = "FinMind TaiwanOptionDaily (TXO) 成交量比；radar 側校準（commit 75c92929）"
 
-DEFAULT_PCR_PANIC_MA5 = 1.00
-DEFAULT_PCR_CAPITULATION_DAY = 1.15
-DEFAULT_PCR_OI_CONFIRM = 0.65
+DEFAULT_PCR_PANIC_MA5 = 1.10
+DEFAULT_PCR_CAPITULATION_DAY = 1.22
 DEFAULT_VIX_CAPITULATION = 30.0
 DEFAULT_VIX_ELEVATED = 20.0
 
@@ -65,7 +76,6 @@ def load_low_zone_thresholds() -> Dict[str, float]:
     return {
         "pcr_panic_ma5": _env_float("TAIFEX_PCR_PANIC_MA5", DEFAULT_PCR_PANIC_MA5),
         "pcr_capitulation_day": _env_float("TAIFEX_PCR_CAPITULATION_DAY", DEFAULT_PCR_CAPITULATION_DAY),
-        "pcr_oi_confirm": _env_float("TAIFEX_PCR_OI_CONFIRM", DEFAULT_PCR_OI_CONFIRM),
         "vix_capitulation": _env_float("LOW_ZONE_VIX_CAPITULATION", DEFAULT_VIX_CAPITULATION),
         "vix_elevated": _env_float("LOW_ZONE_VIX_ELEVATED", DEFAULT_VIX_ELEVATED),
     }
@@ -94,8 +104,11 @@ def evaluate_low_zone(
         "pcr_date": None,
         "thresholds": cfg,
         "thresholds_provisional": THRESHOLDS_PROVISIONAL,
+        "not_validated": NOT_VALIDATED_AS_BOTTOM_SIGNAL,
+        "validation_warning": VALIDATION_WARNING,
         "calibration_window": CALIBRATION_WINDOW,
         "calibration_days": CALIBRATION_DAYS,
+        "calibration_source": CALIBRATION_SOURCE,
         "reasons": [],
         "gaps": {},
     }
@@ -128,7 +141,6 @@ def evaluate_low_zone(
         "vix_to_capitulation": (round(cfg["vix_capitulation"] - vix, 1) if vix is not None else None),
     }
 
-    oi_confirms = oi_pcr >= cfg["pcr_oi_confirm"]
     if (
         pcr_day >= cfg["pcr_capitulation_day"]
         and vix is not None
@@ -140,10 +152,10 @@ def evaluate_low_zone(
             f"單日 PCR {pcr_day:.2f} ≥ {cfg['pcr_capitulation_day']:.2f}"
             f" 且 VIX {vix:.1f} ≥ {cfg['vix_capitulation']:.0f}"
         )
-        if oi_confirms:
-            result["reasons"].append(f"OI PCR {oi_pcr:.2f} ≥ {cfg['pcr_oi_confirm']:.2f}（佐證）")
-        else:
-            result["reasons"].append(f"OI PCR {oi_pcr:.2f} 未達 {cfg['pcr_oi_confirm']:.2f}，佐證不足")
+        # OI PCR is display-only reference (oi_pcr is still in the result);
+        # radar calibration gives it no threshold, so it never confirms
+        # or blocks a capitulation day.
+        result["reasons"].append(f"OI PCR {oi_pcr:.2f}（僅供參考，不作確認條件）")
     elif ma5 >= cfg["pcr_panic_ma5"]:
         result["status"] = "panic_zone"
         result["status_label"] = "恐慌區"

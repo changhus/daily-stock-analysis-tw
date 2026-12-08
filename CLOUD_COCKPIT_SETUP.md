@@ -43,7 +43,7 @@
 | `STOCK_LIST` | 建議 | 例如：`2330.TW,2317.TW,2454.TW,2308.TW,2382.TW,0050.TW`（未填時使用內建 10 檔台股權值預設清單） |
 | `RADAR_PAGES_URL` | 選填 | 預設自動讀取 `https://changhus.github.io/tw-stock-radar/`（零改動 `tw_stock_radar`） |
 | `CLOUD_PRIMARY_MODEL` | 選填 | 覆蓋主力模型（預設 `groq/llama-3.3-70b-versatile`） |
-| `TAIFEX_PCR_PANIC_MA5` / `TAIFEX_PCR_CAPITULATION_DAY` / `TAIFEX_PCR_OI_CONFIRM` | 選填 | 低位區 TAIFEX PCR 門檻（預設 `1.00` / `1.15` / `0.65`，暫定值，待校準；切勿套用 CBOE 的 0.9 / 1.0 / 1.2） |
+| `TAIFEX_PCR_PANIC_MA5` / `TAIFEX_PCR_CAPITULATION_DAY` | 選填 | 低位區 TAIFEX PCR 門檻（預設 `1.10` / `1.22`，暫定值，待校準；切勿套用 CBOE 的 0.9 / 1.0 / 1.2；`TAIFEX_PCR_OI_CONFIRM` 已移除，OI PCR 僅供顯示參考） |
 | `LOW_ZONE_VIX_CAPITULATION` / `LOW_ZONE_VIX_ELEVATED` | 選填 | 低位區 VIX 門檻（預設 `30` / `20`） |
 
 > **持股隱私**：`DSA_ENABLE_LOCAL_HOLDINGS`、`RADAR_LOCAL_ROOT`、`DSA_HOLDINGS_PATH` 是**本機專用**環境變數，**不要**填入 GitHub Actions Secrets/Variables。雲端流程永遠不讀取 `holdings.yaml`，也不會把持股寫入產出的 HTML/JSON。
@@ -56,11 +56,11 @@
 
 | 功能 | 內容 | 資料來源 |
 | :--- | :--- | :--- |
-| **低位區** | TAIFEX 台指選 PCR（5 日均、單日、OI PCR）與 VIX 的恐慌區／投降日狀態 | TAIFEX 官方 PCR 表（`https://www.taifex.com.tw/cht/3/pcRatio`）＋ `^VIX`（經 `cross_asset_context_service`） |
+| **低位區** | TAIFEX 台指選 PCR（5 日均、單日；OI PCR 僅供顯示參考）與 VIX 的恐慌區／投降日狀態 | TAIFEX 官方 PCR 表（`https://www.taifex.com.tw/cht/3/pcRatio`）＋ `^VIX`（經 `cross_asset_context_service`） |
 | **三刀流 60m** | 每檔的張飛 20MA（藍）／關羽 60MA（綠）／劉備 240MA（橘）陣型：多頭排列／空頭排列／糾結觀望／資料不足 | Yahoo 60 分 K（`range=3mo`，另存，不混入日線 SQLite） |
 | **一鍵選 / 一鍵賣** | 買進清單（三層全過）與賣出清單（任一觸發） | 見下方規則 |
 
-**低位區門檻（暫定、待校準）**：以 TAIFEX 官方 PCR 表 22 個交易日（2026-11-09..2026-12-08）百分位法定出——恐慌區 = PCR 5 日均 > 1.00（約 5 日均 p75）；投降日 = 單日 PCR > 1.15（約單日 p90）且 VIX ≥ 30；OI PCR > 0.65 為佐證（約 OI p90）。只有 22 天歷史、區間內無投降事件，門檻標明「暫定、待校準」，須與 tw-stock-radar 那邊對齊同一組數值；校準方法與數值詳見 `src/services/low_zone_service.py`。
+**低位區門檻（暫定、待校準）**：以 radar 側 709 個交易日（2024-01-02..2026-12-07）FinMind TXO 成交量比百分位法定出，與 tw-stock-radar 同一組數值——恐慌區 = PCR 5 日均 ≥ 1.10（p90）；投降日 = 單日 PCR ≥ 1.22（p95）且 VIX ≥ 30；OI PCR 僅供顯示參考，不作確認條件（radar 校準未給 OI 門檻）。**⚠️ 尚未驗證、不得單獨作為買進依據**：radar 的前瞻檢驗顯示本訊號尚未驗證為台股底部指標——三次重挫日（2024-08-05 單日 PCR 0.69、2025-04-07 0.91、2026-07-29 1.00）皆未達投降門檻，重挫當日反而是 Call 成交量大於 Put，與 CBOE「高 PCR＝恐慌＝底部」邏輯相反；5 日均 ≥ 1.10 僅有溫和的 20 日前瞻優勢、無 5 日優勢。校準方法、分布與前瞻檢驗詳見 `src/services/low_zone_service.py` 與 radar 的 `docs/LOW_ZONE_CALIBRATION.md`。
 
 **三刀流台股適配**：台股 09:00–13:30 一天約 4 根完整 60 分 K 加一根 30 分鐘尾巴，所以 240MA ≈ 53–60 個交易日 ≈ 季線。20／60／240 的數字與顏色保持不變，頁面以 tooltip 註明天數對應。Yahoo 60m 回溯約 60 天，240 根可能取不滿；樣本不足時該檔顯示「資料不足」，絕不編數字。
 
