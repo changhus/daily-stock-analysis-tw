@@ -86,6 +86,28 @@ def _split_keys(raw: str) -> List[str]:
     return [part.strip() for part in str(raw or "").replace("\n", ",").split(",") if part.strip()]
 
 
+# HTTP statuses that mean "this Groq key cannot serve requests": revoked/invalid
+# (401/403) or rate-limited (429). On these, the compact batch switches to the
+# next key in the pool once instead of retrying the same dead key.
+_GROQ_KEY_FAILOVER_STATUSES = frozenset({401, 403, 429})
+
+
+def _resolve_groq_keys(target: MutableMapping[str, str]) -> List[str]:
+    """Merge Groq API keys from all supported sources, deduped, order preserved.
+
+    Order: GROQ_API_KEY (primary) — or GROQ_API_KEYS (comma list) when the
+    former is unset, as before — then GROQ_API_KEY_2 (backup). When
+    GROQ_API_KEY_2 is unset the result is identical to before. Only key
+    labels ("key 1" / "key 2") are ever logged; key values never leave
+    this module.
+    """
+    keys = _split_keys(_first_non_empty(target.get("GROQ_API_KEY"), target.get("GROQ_API_KEYS")))
+    backup = str(target.get("GROQ_API_KEY_2") or "").strip()
+    if backup and backup not in keys:
+        keys.append(backup)
+    return keys
+
+
 def configure_cloud_llm_env(
     env: Optional[MutableMapping[str, str]] = None,
     *,
@@ -104,7 +126,7 @@ def configure_cloud_llm_env(
     target["GENERATION_BACKEND"] = "litellm"
     target["MAX_WORKERS"] = str(max(1, min(int(max_workers or 5), 8)))
 
-    groq_keys = _split_keys(_first_non_empty(target.get("GROQ_API_KEY"), target.get("GROQ_API_KEYS")))
+    groq_keys = _resolve_groq_keys(target)
     gemini_keys = _split_keys(
         _first_non_empty(
             target.get("GEMINI_API_KEY"),
@@ -717,7 +739,7 @@ def _run_compact_groq_aux_batch(
     dt_results: Dict[str, Dict[str, Any]],
     radar_picks_by_code: Dict[str, Dict[str, Any]],
     radar_series_by_code: Dict[str, Dict[str, Any]],
-    groq_api_key: str,
+    groq_api_keys: Sequence[str],
     batch_size: int = 5,
     max_stocks: int = 50,
 ) -> int:
@@ -725,15 +747,23 @@ def _run_compact_groq_aux_batch(
 
     Uses tiny prompts (~450 tokens) and max_tokens=700 (safely below Groq free-tier
     qwen3.8-27b 1,000 OTPM and gpt-oss 8,000 TPM caps) while rotating across models.
+    `groq_api_keys` is an ordered key pool (key 1 first, key 2 backup). When a
+    request fails with 401/403/429, the batch switches to the next key and
+    retries the same model once; if every key fails the batch yields 0 records
+    and the caller falls through to the Gemini-capable pipeline fallback.
+    Logs carry only key labels ("key 1" / "key 2"), never key values.
     """
     import time
     import urllib.error
     import urllib.request
     from src.storage import AnalysisHistory, get_db
 
-    key = str(groq_api_key or "").strip()
-    if not key or not codes:
+    keys = list(dict.fromkeys(k for k in (str(k or "").strip() for k in (groq_api_keys or [])) if k))
+    if not keys or not codes:
         return 0
+    # Key state persists across batches: once a key fails with 401/403/429 it
+    # is not retried for the rest of this run.
+    key_index = 0
 
     models = [
         "qwen/qwen3.8-27b",
@@ -777,7 +807,9 @@ def _run_compact_groq_aux_batch(
             + "\n".join(stock_lines)
         )
 
-        # Try up to 3 models round-robin starting at b_idx % len(models)
+        # Try up to 3 models round-robin starting at b_idx % len(models).
+        # On 401/403/429 the current key is exhausted: switch to the next key
+        # in the pool and retry the same model once (labels only in logs).
         raw_content = ""
         used_model = ""
         for offset in range(len(models)):
@@ -793,37 +825,50 @@ def _run_compact_groq_aux_batch(
             elif m.startswith("openai/gpt-oss"):
                 body_dict["reasoning_effort"] = "low"
             body = json.dumps(body_dict).encode("utf-8")
-            req = urllib.request.Request(
-                "https://api.groq.com/openai/v1/chat/completions",
-                data=body,
-                headers={
-                    "Authorization": f"Bearer {key}",
-                    "Content-Type": "application/json",
-                    "User-Agent": "Mozilla/5.0 (compatible; DSA-Cloud-Cockpit/2.0)",
-                },
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=20.0) as resp:
-                    resp_json = json.loads(resp.read().decode("utf-8", "replace"))
-                msg = ((resp_json.get("choices") or [{}])[0]).get("message") or {}
-                txt = str(msg.get("content") or "").strip()
-                if txt:
-                    raw_content = txt
-                    used_model = f"groq/{m}"
-                    break
-            except urllib.error.HTTPError as exc:
-                code_http = exc.code
+            for _attempt in range(len(keys)):
+                req = urllib.request.Request(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    data=body,
+                    headers={
+                        "Authorization": f"Bearer {keys[key_index]}",
+                        "Content-Type": "application/json",
+                        "User-Agent": "Mozilla/5.0 (compatible; DSA-Cloud-Cockpit/2.0)",
+                    },
+                )
                 try:
-                    exc.close()
-                except Exception:
-                    pass
-                logger.warning("[CloudCockpit] Compact Groq batch %d/%d model %s HTTP %d", b_idx + 1, len(batches), m, code_http)
-                if code_http == 429:
-                    time.sleep(2.0)
-                    continue
-            except Exception as exc:
-                logger.warning("[CloudCockpit] Compact Groq batch %d/%d model %s error: %s", b_idx + 1, len(batches), m, exc)
-                continue
+                    with urllib.request.urlopen(req, timeout=20.0) as resp:
+                        resp_json = json.loads(resp.read().decode("utf-8", "replace"))
+                    msg = ((resp_json.get("choices") or [{}])[0]).get("message") or {}
+                    txt = str(msg.get("content") or "").strip()
+                    if txt:
+                        raw_content = txt
+                        used_model = f"groq/{m}"
+                    break
+                except urllib.error.HTTPError as exc:
+                    code_http = exc.code
+                    try:
+                        exc.close()
+                    except Exception:
+                        pass
+                    logger.warning(
+                        "[CloudCockpit] Compact Groq batch %d/%d model %s HTTP %d (key %d)",
+                        b_idx + 1, len(batches), m, code_http, key_index + 1,
+                    )
+                    if code_http in _GROQ_KEY_FAILOVER_STATUSES and key_index + 1 < len(keys):
+                        key_index += 1
+                        logger.warning(
+                            "[CloudCockpit] Groq key %d failed (HTTP %d); switching to key %d and retrying once",
+                            key_index, code_http, key_index + 1,
+                        )
+                        continue
+                    if code_http == 429:
+                        time.sleep(2.0)
+                    break
+                except Exception as exc:
+                    logger.warning("[CloudCockpit] Compact Groq batch %d/%d model %s error: %s", b_idx + 1, len(batches), m, exc)
+                    break
+            if raw_content:
+                break
 
         if not raw_content:
             continue
@@ -1116,18 +1161,20 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     logger.info("[CloudCockpit] Pending DSA AI auxiliary targets: %d / %d", len(pending_codes), len(target_codes))
 
     if llm_meta["ai_enabled"] and pending_codes:
-        groq_key = _first_non_empty(os.getenv("GROQ_API_KEY"), os.getenv("GROQ_API_KEYS"))
-        if groq_key:
+        groq_keys = _resolve_groq_keys(os.environ)
+        if groq_keys:
             analyzed_count = _run_compact_groq_aux_batch(
                 pending_codes,
                 dt_results=dt_results,
                 radar_picks_by_code=radar_picks_by_code,
                 radar_series_by_code=radar_series_by_code,
-                groq_api_key=_split_keys(groq_key)[0],
+                groq_api_keys=groq_keys,
                 batch_size=5,
                 max_stocks=60,
             )
-        else:
+        if not groq_keys or analyzed_count == 0:
+            # No Groq key, or every Groq key exhausted (401/403/429 on each):
+            # fall through to the existing Gemini-capable pipeline fallback.
             from src.core.pipeline import StockAnalysisPipeline
 
             pipeline = StockAnalysisPipeline(config=cfg, max_workers=min(2, args.max_workers))

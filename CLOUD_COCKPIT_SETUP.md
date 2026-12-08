@@ -30,6 +30,7 @@
 | Secret 名稱 | 必填 | 說明 |
 | :--- | :---: | :--- |
 | `GROQ_API_KEY` | 建議 | Groq 雲端主力金鑰（免費層級即高速，主力 `llama-3.3-70b-versatile`） |
+| `GROQ_API_KEY_2` | 選填 | Groq 備援金鑰：第一組缺失、401/403 或 429 時自動改用此組重試一次；兩組都失敗才走 Gemini 備援流程（日誌只寫「key 1／key 2」，不印 key 值） |
 | `GEMINI_API_KEY` | 建議 | Gemini 備援金鑰（Groq 限流或額度滿時自動無縫接手 `gemini-2.5-flash`） |
 | `DISCORD_WEBHOOK_URL` | 選填 | Discord 推播 Webhook（附前 5 名共識股與 Pages 連結） |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | 選填 | Telegram 推播設定 |

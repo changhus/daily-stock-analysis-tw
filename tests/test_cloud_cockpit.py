@@ -8,11 +8,15 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
+import urllib.error
 
 from scripts.run_cloud_cockpit import (
     DEFAULT_GEMINI_PRIMARY_MODEL,
     DEFAULT_GROQ_PRIMARY_MODEL,
     _publish_pages_llms_txt,
+    _resolve_groq_keys,
+    _run_compact_groq_aux_batch,
     configure_cloud_llm_env,
     format_cloud_notification_markdown,
     is_within_taipei_notify_window,
@@ -148,6 +152,156 @@ class TestCloudRunnerConfig(unittest.TestCase):
         self.assertTrue(is_within_taipei_notify_window(t_intraday))
         self.assertTrue(is_within_taipei_notify_window(t_post))
         self.assertFalse(is_within_taipei_notify_window(t_night))
+
+
+class _FakeGroqResponse:
+    """Minimal urlopen response stub: context manager with .read()."""
+
+    def __init__(self, payload: dict) -> None:
+        self._payload = payload
+
+    def read(self) -> bytes:
+        return json.dumps(self._payload, ensure_ascii=False).encode("utf-8")
+
+    def __enter__(self) -> "_FakeGroqResponse":
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+
+class _FakeGroqSession:
+    def __init__(self) -> None:
+        self.added: list = []
+
+    def add(self, obj: object) -> None:
+        self.added.append(obj)
+
+    def __enter__(self) -> "_FakeGroqSession":
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+
+class _FakeGroqDB:
+    def __init__(self) -> None:
+        self.session = _FakeGroqSession()
+
+    def session_scope(self) -> _FakeGroqSession:
+        return self.session
+
+
+class TestGroqKeyFailover(unittest.TestCase):
+    def test_resolve_groq_keys_merge_order_and_dedupe(self) -> None:
+        env = {
+            "GROQ_API_KEY": "gsk_key1",
+            "GROQ_API_KEYS": "gsk_key1,gsk_key_list",
+            "GROQ_API_KEY_2": "gsk_key2",
+        }
+        # GROQ_API_KEY wins over GROQ_API_KEYS (pre-existing precedence);
+        # GROQ_API_KEY_2 is appended as backup.
+        self.assertEqual(_resolve_groq_keys(env), ["gsk_key1", "gsk_key2"])
+        self.assertEqual(
+            _resolve_groq_keys({"GROQ_API_KEYS": "gsk_a,gsk_b", "GROQ_API_KEY_2": "gsk_key2"}),
+            ["gsk_a", "gsk_b", "gsk_key2"],
+        )
+        self.assertEqual(_resolve_groq_keys({}), [])
+        self.assertEqual(_resolve_groq_keys({"GROQ_API_KEY_2": "gsk_key2"}), ["gsk_key2"])
+
+    def test_configure_groq_api_key_2_joins_pool(self) -> None:
+        env = {"GROQ_API_KEY": "gsk_key1", "GROQ_API_KEY_2": "gsk_key2", "GEMINI_API_KEY": "AIza_test"}
+        meta = configure_cloud_llm_env(env, use_ai=True, max_workers=3)
+        self.assertTrue(meta["ai_enabled"])
+        self.assertEqual(meta["primary_model"], DEFAULT_GROQ_PRIMARY_MODEL)
+        self.assertEqual(env["GROQ_API_KEY"], "gsk_key1")
+        self.assertIn("groq=2", meta["ai_engine_detail"])
+
+    def test_configure_groq_api_key_2_alone_enables_groq(self) -> None:
+        env = {"GROQ_API_KEY_2": "gsk_key2"}
+        meta = configure_cloud_llm_env(env, use_ai=True)
+        self.assertTrue(meta["ai_enabled"])
+        self.assertEqual(meta["primary_model"], DEFAULT_GROQ_PRIMARY_MODEL)
+        self.assertEqual(env["GROQ_API_KEY"], "gsk_key2")
+
+    def _ok_response(self) -> _FakeGroqResponse:
+        content = json.dumps(
+            [{"code": "2330.TW", "score": 72, "advice": "買進", "summary": "測試點評摘要"}],
+            ensure_ascii=False,
+        )
+        return _FakeGroqResponse({"choices": [{"message": {"content": content}}]})
+
+    def _run_batch(self, keys: list, side_effect: list):
+        import src.storage  # noqa: F401  (make src.storage patchable)
+
+        auth_headers: list = []
+
+        def fake_urlopen(req, timeout=None):
+            auth_headers.append(req.get_header("Authorization"))
+            result = side_effect.pop(0)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        fake_db = _FakeGroqDB()
+        with (
+            mock.patch("urllib.request.urlopen", side_effect=fake_urlopen),
+            mock.patch("src.storage.get_db", return_value=fake_db),
+            mock.patch("time.sleep"),
+        ):
+            count = _run_compact_groq_aux_batch(
+                ["2330.TW"],
+                dt_results={},
+                radar_picks_by_code={},
+                radar_series_by_code={},
+                groq_api_keys=keys,
+                batch_size=5,
+                max_stocks=50,
+            )
+        return count, auth_headers, fake_db
+
+    @staticmethod
+    def _http_error(code: int) -> urllib.error.HTTPError:
+        return urllib.error.HTTPError("https://api.groq.com/openai/v1/chat/completions", code, "error", {}, None)
+
+    def test_batch_falls_back_to_key2_on_401(self) -> None:
+        count, headers, fake_db = self._run_batch(
+            ["gsk_key1", "gsk_key2"],
+            [self._http_error(401), self._ok_response()],
+        )
+        self.assertEqual(count, 1)
+        self.assertEqual(len(fake_db.session.added), 1)
+        self.assertEqual(headers, ["Bearer gsk_key1", "Bearer gsk_key2"])
+
+    def test_batch_falls_back_to_key2_on_429(self) -> None:
+        count, headers, fake_db = self._run_batch(
+            ["gsk_key1", "gsk_key2"],
+            [self._http_error(429), self._ok_response()],
+        )
+        self.assertEqual(count, 1)
+        self.assertEqual(len(fake_db.session.added), 1)
+        self.assertEqual(headers, ["Bearer gsk_key1", "Bearer gsk_key2"])
+
+    def test_batch_unchanged_without_key2(self) -> None:
+        count, headers, fake_db = self._run_batch(["gsk_key1"], [self._ok_response()])
+        self.assertEqual(count, 1)
+        self.assertEqual(len(fake_db.session.added), 1)
+        self.assertEqual(headers, ["Bearer gsk_key1"])
+
+    def test_batch_both_keys_fail_returns_zero(self) -> None:
+        # Key 1 401 -> switch to key 2, retry same model -> 401 -> remaining
+        # models also fail on key 2. Batch yields 0 records, and the caller
+        # falls through to the Gemini-capable pipeline fallback.
+        count, headers, fake_db = self._run_batch(
+            ["gsk_key1", "gsk_key2"],
+            [self._http_error(401) for _ in range(4)],
+        )
+        self.assertEqual(count, 0)
+        self.assertEqual(len(fake_db.session.added), 0)
+        self.assertEqual(
+            headers,
+            ["Bearer gsk_key1", "Bearer gsk_key2", "Bearer gsk_key2", "Bearer gsk_key2"],
+        )
 
 
 class TestCloudCockpitRenderer(unittest.TestCase):
