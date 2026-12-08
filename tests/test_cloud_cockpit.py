@@ -510,7 +510,9 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertIn("時光機高勝率優勢", html_text)
         self.assertIn("全池 ", html_text)
         # Old mismatched wiring: main-tab KPIs read all_items-only cs counts.
-        self.assertNotIn("cs.dt_positive_ev_count", html_text)
+        # One allowed use of cs.dt_positive_ev_count: the 時光機 subtitle
+        # annotation ("正期望 N 檔"), not the KPI value (bucketLists owns it).
+        self.assertEqual(html_text.count("cs.dt_positive_ev_count"), 1)
         self.assertNotIn("cs.dt_block_count", html_text)
         self.assertNotIn("cs.dt_pass_count", html_text)
         self.assertNotIn("cs.dt_warn_count", html_text)
@@ -563,8 +565,11 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertIn("sanDaoLiuBadge(src)", html_text)  # one-click buy/sell chips
         self.assertIn("sanDaoLiuDetailHtml(it)", html_text)  # stock detail pane
         self.assertIn("三刀流：資料不足", html_text)  # fallback when no 60m data
-        self.assertIn("action-details", html_text)  # collapsible buy/sell panel
-        self.assertIn("點按展開", html_text)
+        self.assertIn('data-action-list="buy"', html_text)  # one-line workbench entry
+        self.assertIn('data-action-list="sell"', html_text)
+        self.assertIn("左右分欄・專業工作台", html_text)
+        self.assertNotIn("action-details", html_text)  # no more collapsible panel
+        self.assertNotIn("點按展開", html_text)
 
     def test_split_pane_replaces_modal(self) -> None:
         comparison, watchlist, run_meta = self._sample_data()
@@ -583,6 +588,68 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertNotIn("openStockDetail", html_text)
         self.assertNotIn("closeStockDetail", html_text)
         self.assertNotIn("btn-close-detail", html_text)
+
+    def test_name_column_badges_and_verdict_only_on_right(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        item = comparison["top35"][0]
+        item["dt_risk_verdict"] = "WARN"
+        item["dt_entry_status"] = "triggered"
+        item["dt_entry_label"] = "已觸發進場"
+        item["inst_streak_days"] = 6
+        item["inst_streak_label"] = "連6+"
+        item["dt_setup_labels"] = ["20日新高突破"]
+        item["dt_trend_regime"] = "bull"
+        item["dt_down_streak"] = 0
+        item["san_dao_liu"] = {
+            "bars": 301, "price": 1065.0, "ma20": 1050.0, "ma60": 1020.0, "ma240": 980.0,
+            "formation": "tangled", "formation_label": "糾結觀望",
+            "above_ma60": True, "above_ma240": True,
+            "reclaimed_ma240": False, "broke_below_ma60": False, "last_bar_date": "2026-12-05",
+        }
+        html_text = render_cloud_cockpit_html(comparison=comparison, watchlist=watchlist, run_meta=run_meta)
+        # Name-column helper is wired into table rows, cards and bucket items.
+        self.assertIn("nameBadgesHtml(it)", html_text)
+        self.assertIn("nameBadgesInner(it)", html_text)
+        # The four moved badges no longer go into the right-side signal column.
+        self.assertNotIn("sigs.push(sdlBadge)", html_text)
+        self.assertNotIn("sigs.push(eb)", html_text)
+        self.assertNotIn("sigs.push(renderStreakBadge(it))", html_text)
+        self.assertNotIn("badges.push(eb)", html_text)
+        # The old metrics-grid 三刀流 cell is gone (moved into the name line).
+        self.assertNotIn("sanDaoLiuCellHtml", html_text)
+
+    def test_action_workbench_entry_buttons(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        buy_list = [{
+            "stock_code": "2330.TW", "base_code": "2330", "stock_name": "台積電",
+            "price": 1065.0, "score": 88.0, "reasons": ["三層全過"],
+            "stop_loss": 995.0, "target": 1185.0, "risk_reward": 2.5,
+        }]
+        sell_list = [{
+            "stock_code": "2379.TW", "base_code": "2379", "stock_name": "瑞昱",
+            "price": 696.0, "triggers": ["日線跌破 MA20"], "holdings_note": None,
+        }]
+        html_text = render_cloud_cockpit_html(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta,
+            buy_list=buy_list, sell_list=sell_list,
+        )
+        self.assertIn('data-action-list="buy"', html_text)
+        self.assertIn('data-action-list="sell"', html_text)
+        self.assertIn("一鍵買（全池）", html_text)
+        self.assertIn("一鍵賣（全池）", html_text)
+        self.assertIn("openActionWorkbench", html_text)
+        self.assertIn("renderActionWorkbenchHtml", html_text)
+        self.assertIn("左右分欄・專業工作台", html_text)
+        self.assertIn("action-chip row-clickable", html_text)  # chips open the pane
+        self.assertNotIn("action-details", html_text)
+
+    def test_time_machine_kpi_subtitle_notes_positive_ev(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        html_text = render_cloud_cockpit_html(comparison=comparison, watchlist=watchlist, run_meta=run_meta)
+        self.assertIn("時光機高勝率優勢", html_text)
+        self.assertIn("正期望 ", html_text)
+        # Single allowed cs read is the subtitle annotation, not the KPI value.
+        self.assertEqual(html_text.count("cs.dt_positive_ev_count"), 1)
 
     def test_low_zone_vix_missing_labelled(self) -> None:
         comparison, watchlist, run_meta = self._sample_data()

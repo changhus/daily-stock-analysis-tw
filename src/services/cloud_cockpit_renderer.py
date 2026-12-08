@@ -437,14 +437,6 @@ def render_cloud_cockpit_html(
     gap: var(--card-gap);
     margin-bottom: 14px;
   }}
-  .action-col {{
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 11px 13px;
-    box-shadow: var(--shadow);
-  }}
-  .action-head {{ font-size: 0.86rem; font-weight: 700; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 8px; }}
   .action-grid {{ display: flex; flex-direction: column; gap: 6px; }}
   .action-chip {{
     display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
@@ -452,18 +444,8 @@ def render_cloud_cockpit_html(
     font-size: 0.82rem; background: var(--surface-2);
   }}
   .action-sub {{ color: var(--muted); font-size: 0.76rem; }}
-  /* Collapsible one-click buy/sell panel: default collapsed, header shows counts. */
-  .action-details {{ margin-bottom: 14px; }}
-  .action-details > summary {{
-    cursor: pointer; list-style: none;
-    display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
-    font-size: 0.86rem; font-weight: 700;
-    padding: 9px 13px;
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: var(--radius); box-shadow: var(--shadow);
-  }}
-  .action-details > summary::-webkit-details-marker {{ display: none; }}
-  .action-details .action-lists {{ margin: 10px 0 0; }}
+  /* One-line one-click buy/sell entry: counts only; opens the split-pane workbench. */
+  .action-bar {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }}
 
   /* Filter Toolbar */
   .toolbar {{
@@ -557,6 +539,7 @@ def render_cloud_cockpit_html(
   .tw-flat {{ color: var(--muted); }}
 
   .badges-row {{ display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }}
+  .name-badges {{ display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; align-items: center; }}
   .badge {{
     display: inline-flex;
     align-items: center;
@@ -1281,6 +1264,7 @@ def render_cloud_cockpit_html(
     sortDir: "desc",
     detailCode: null,
     detailRenderedCode: null,
+    workbench: null,
     budgetTwd: savedBudget,
     maxLossTwd: savedMaxLoss,
     liveBusy: false,
@@ -2259,26 +2243,40 @@ def render_cloud_cockpit_html(
     return '<span style="color:#3b82f6">●</span><span style="color:#22c55e">●</span><span style="color:#f59e0b">●</span> ';
   }}
 
-  function sanDaoLiuCellHtml(it) {{
-    var s = it.san_dao_liu || null;
-    if (!s || !s.formation || s.formation === "insufficient") {{
-      return '<div class="m-item"><span class="m-k">三刀流 60m</span><span class="m-v mono muted">資料不足</span></div>';
-    }}
-    var cls = s.formation === "bull" ? "tw-up" : (s.formation === "bear" ? "tw-down" : "");
-    var title = "張飛20MA " + (s.ma20 !== null && s.ma20 !== undefined ? Number(s.ma20).toFixed(2) : "--") +
-      " · 關羽60MA " + (s.ma60 !== null && s.ma60 !== undefined ? Number(s.ma60).toFixed(2) : "--") +
-      " · 劉備240MA " + (s.ma240 !== null && s.ma240 !== undefined ? Number(s.ma240).toFixed(2) : "--") +
-      "（60分K " + (s.bars || 0) + " 根；台股 240MA ≈ 季線）";
-    return '<div class="m-item" title="' + escHtml(title) + '"><span class="m-k">三刀流 60m</span><span class="m-v mono ' + cls + '">' +
-      sanDaoLiuDots() + escHtml(s.formation_label || s.formation) + '</span></div>';
-  }}
-
   function sanDaoLiuBadge(it) {{
     var s = it.san_dao_liu || null;
     if (!s || !s.formation || s.formation === "insufficient") return "";
     var badgeCls = s.formation === "bull" ? "b-pass" : (s.formation === "bear" ? "b-block" : "b-muted");
     return '<span class="badge ' + badgeCls + '" title="三刀流 60m：張飛20MA 藍 / 關羽60MA 綠 / 劉備240MA 橘（台股 240MA ≈ 季線）">' +
       sanDaoLiuDots() + escHtml(s.formation_label || s.formation) + '</span>';
+  }}
+
+  /* Badges that live in the stock-name column: 三刀流, streak, entry, setup,
+     plus downtrend warnings. The right side keeps only the verdict badge. */
+  function nameBadgesInner(it) {{
+    var parts = [];
+    var sdl = sanDaoLiuBadge(it);
+    if (sdl) parts.push(sdl);
+    if (Number(it.inst_streak_days || 0) <= -3) {{
+      parts.push('<span class="badge sig-danger">三逃</span>');
+    }} else {{
+      var sb = renderStreakBadge(it);
+      if (sb) parts.push(sb);
+    }}
+    var eb = renderEntryBadge(it);
+    if (eb) parts.push(eb);
+    if (Array.isArray(it.dt_setup_labels) && it.dt_setup_labels.length) {{
+      parts.push('<span class="badge b-accent">' + escHtml(it.dt_setup_labels[0]) + '</span>');
+    }}
+    if (it.dt_trend_regime === "downtrend" || Number(it.dt_down_streak || 0) >= 3) {{
+      parts.push('<span class="badge sig-danger">🔪 接刀警</span>');
+    }}
+    return parts.join("");
+  }}
+
+  function nameBadgesHtml(it) {{
+    var inner = nameBadgesInner(it);
+    return inner ? '<div class="name-badges">' + inner + '</div>' : "";
   }}
 
   /* Full SanDaoLiu block for the stock detail modal. Reuses it.san_dao_liu;
@@ -2302,47 +2300,61 @@ def render_cloud_cockpit_html(
       '<div class="muted" style="font-size:0.72rem;margin-top:4px;">三刀流只在 60 分鐘 K 線上；日線 MA20／MA60 不是三刀流。</div></div>';
   }}
 
-  function renderActionListsHtml() {{
-    var buy = DATA.buy_list || [];
-    var sell = DATA.sell_list || [];
-    if (!buy.length && !sell.length) return "";
-    /* Look up each buy/sell entry in the pool to reuse its san_dao_liu. */
+  /* One-click buy/sell chips for the workbench list. Look each entry up in
+     the pool to reuse its san_dao_liu; chips open the right detail pane. */
+  function actionListChips(list, kind) {{
     var byCode = {{}};
     (Array.isArray(DATA.all_items) ? DATA.all_items : []).concat(Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : []).forEach(function(it) {{
       var c = String(it.stock_code || "").toUpperCase();
       if (c && !byCode[c]) byCode[c] = it;
     }});
-    function listChips(list, kind) {{
-      return list.map(function(e) {{
-        var detail = kind === "buy"
-          ? escHtml((e.reasons || []).join("；"))
-          : escHtml((e.triggers || []).join("；"));
-        var sub = kind === "buy"
-          ? ("停損 " + (e.stop_loss != null ? Number(e.stop_loss).toFixed(2) : "--") + " · 目標 " + (e.target != null ? Number(e.target).toFixed(2) : "--") + " · 風報比 " + (e.risk_reward != null ? Number(e.risk_reward).toFixed(2) + "x" : "--"))
-          : (e.holdings_note ? escHtml(e.holdings_note) : "");
-        var src = byCode[String(e.stock_code || "").toUpperCase()];
-        var sdl = src ? sanDaoLiuBadge(src) : "";
-        return '<div class="action-chip row-clickable" data-open-detail="' + escHtml(e.stock_code) + '" title="' + detail + '">' +
-          '<strong>' + escHtml(e.stock_name) + ' <span class="mono">' + escHtml(e.base_code || e.stock_code) + '</span></strong>' +
-          '<span class="mono">' + (e.price != null ? Number(e.price).toFixed(2) : "--") + '</span>' +
-          (sdl ? '<span>' + sdl + '</span>' : '<span class="muted" style="font-size:0.76rem;">三刀流：資料不足</span>') +
-          '<span class="action-sub">' + detail + '</span>' +
-          (sub ? '<span class="action-sub">' + sub + '</span>' : '') +
-        '</div>';
-      }}).join("");
-    }}
+    return list.map(function(e) {{
+      var detail = kind === "buy"
+        ? escHtml((e.reasons || []).join("；"))
+        : escHtml((e.triggers || []).join("；"));
+      var sub = kind === "buy"
+        ? ("停損 " + (e.stop_loss != null ? Number(e.stop_loss).toFixed(2) : "--") + " · 目標 " + (e.target != null ? Number(e.target).toFixed(2) : "--") + " · 風報比 " + (e.risk_reward != null ? Number(e.risk_reward).toFixed(2) + "x" : "--"))
+        : (e.holdings_note ? escHtml(e.holdings_note) : "");
+      var src = byCode[String(e.stock_code || "").toUpperCase()];
+      var sdl = src ? sanDaoLiuBadge(src) : "";
+      return '<div class="action-chip row-clickable" data-open-detail="' + escHtml(e.stock_code) + '" title="' + detail + '">' +
+        '<strong>' + escHtml(e.stock_name) + ' <span class="mono">' + escHtml(e.base_code || e.stock_code) + '</span></strong>' +
+        '<span class="mono">' + (e.price != null ? Number(e.price).toFixed(2) : "--") + '</span>' +
+        (sdl ? '<span>' + sdl + '</span>' : '<span class="muted" style="font-size:0.76rem;">三刀流：資料不足</span>') +
+        '<span class="action-sub">' + detail + '</span>' +
+        (sub ? '<span class="action-sub">' + sub + '</span>' : '') +
+      '</div>';
+    }}).join("");
+  }}
+
+  /* One-line one-click entry: two buttons with counts; clicking one opens
+     the split-pane workbench (left = that list, right = detail). */
+  function renderActionListsHtml() {{
+    var buy = DATA.buy_list || [];
+    var sell = DATA.sell_list || [];
     var lzWarn = (DATA.low_zone && DATA.low_zone.not_validated)
-      ? '<div class="muted" style="font-size:0.82rem;">⚠️ 低位區訊號尚未驗證為台股底部指標，不得單獨作為買進依據。</div>' : '';
-    return '<details class="action-details"><summary><span>🛒 一鍵選（全池）' + buy.length + ' 檔 · 🚪 一鍵賣（全池）' + sell.length + ' 檔</span><span class="muted" style="font-size:0.76rem;font-weight:600;">點按展開 / 收合</span></summary>' +
-    '<section class="action-lists">' +
-      '<div class="action-col"><div class="action-head">🛒 一鍵選（全池 · 市場＋個股＋風險三層全過）<span class="mono">' + buy.length + ' 檔</span></div>' +
-        lzWarn +
-        (buy.length ? '<div class="action-grid">' + listChips(buy, "buy") + '</div>' : '<div class="muted" style="font-size:0.82rem;">目前無符合三層條件的買進候選（需先出現恐慌區或投降日）。</div>') +
-      '</div>' +
-      '<div class="action-col"><div class="action-head">🚪 一鍵賣（全池 · 任一觸發）<span class="mono">' + sell.length + ' 檔</span></div>' +
-        (sell.length ? '<div class="action-grid">' + listChips(sell, "sell") + '</div>' : '<div class="muted" style="font-size:0.82rem;">目前無觸發賣出條件。</div>') +
-      '</div>' +
-    '</section></details>';
+      ? '<span class="muted" style="font-size:0.82rem;">⚠️ 低位區訊號尚未驗證為台股底部指標，不得單獨作為買進依據。</span>' : '';
+    return '<div class="action-bar">' +
+      '<button type="button" class="btn action-btn" data-action-list="buy">🛒 一鍵買（全池）' + buy.length + ' 檔</button>' +
+      '<button type="button" class="btn action-btn" data-action-list="sell">🚪 一鍵賣（全池）' + sell.length + ' 檔</button>' +
+      lzWarn +
+    '</div>';
+  }}
+
+  /* 左右分欄・專業工作台 for one-click lists: the list on the left, the
+     detail pane on the right. Rendered into #content-area by renderContent. */
+  function renderActionWorkbenchHtml(kind) {{
+    var isBuy = kind === "buy";
+    var list = isBuy ? (DATA.buy_list || []) : (DATA.sell_list || []);
+    var title = isBuy ? "🛒 一鍵買（全池 · 市場＋個股＋風險三層全過）" : "🚪 一鍵賣（全池 · 任一觸發）";
+    var emptyText = isBuy ? "目前無符合三層條件的買進候選（需先出現恐慌區或投降日）。" : "目前無觸發賣出條件。";
+    var lzWarn = (isBuy && DATA.low_zone && DATA.low_zone.not_validated)
+      ? '<div class="muted" style="font-size:0.82rem;margin-bottom:8px;">⚠️ 低位區訊號尚未驗證為台股底部指標，不得單獨作為買進依據。</div>' : '';
+    return '<div style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
+      '<button type="button" class="btn" data-action-list="">← 返回列表</button>' +
+      '<strong>左右分欄・專業工作台 — ' + title + ' <span class="mono">' + list.length + ' 檔</span></strong>' +
+    '</div>' + lzWarn +
+    (list.length ? '<div class="action-grid">' + actionListChips(list, kind) + '</div>' : '<div class="empty-state">' + emptyText + '</div>');
   }}
 
   /* === Render KPI Strip === */
@@ -2384,11 +2396,15 @@ def render_cloud_cockpit_html(
     var trigSub = bl.triggered.length
       ? ("全池 " + combined.length + " 檔 · " + setupParts.join(" · ") + " · 盤中 ORB 觸發共 " + orbAll + " 檔")
       : ("全池 " + combined.length + " 檔 · 目前無已觸發進場");
+    /* 正期望 count is a subtitle annotation only (server-computed 回測池
+       value when present); the KPI number itself stays bl.tmEdge.length. */
+    var posEv = cs.dt_positive_ev_count;
+    if (posEv == null) posEv = combined.filter(function(x) {{ return x.dt_tm && num(x.dt_tm.avg_R) !== null && num(x.dt_tm.avg_R) > 0; }}).length;
     el.innerHTML =
       kpiCard("DayTrader 精選名單", (DATA.top35 || []).length, "回測池 " + (cs.dt_covered_count || (DATA.all_items || []).length) + " 檔") +
       kpiCard("✅ PASS 風控通過", bl.pass.length, "全池 " + combined.length + " 檔 · 符合風報比與趨勢紀律", "tw-up") +
       kpiCard("⚡ 已觸發進場", bl.triggered.length, trigSub, "", true) +
-      kpiCard("⏳ 時光機高勝率優勢", bl.tmEdge.length, "全池 " + combined.length + " 檔 · 勝率優勢 edge ≥ 5pp（10,000次模擬）", "tw-up") +
+      kpiCard("⏳ 時光機高勝率優勢", bl.tmEdge.length, "全池 " + combined.length + " 檔 · 勝率優勢 edge ≥ 5pp（10,000次模擬）· 正期望 " + posEv + " 檔", "tw-up") +
       kpiCard("⚠️ WARN 觀察等待", bl.warn.length, "全池 " + combined.length + " 檔 · 🔥 橘框輔助 " + (cs.orange_highlight_count || 0) + " 檔") +
       kpiCard("⛔ BLOCK 風控攔截", bl.block.length, "全池 " + combined.length + " 檔 · 破線轉弱/處置自動擋下", "tw-down") +
       lowZoneKpiCards();
@@ -2813,17 +2829,8 @@ def render_cloud_cockpit_html(
     var badges = [];
     var rb = renderRiskBadge(it);
     if (rb) badges.push(rb);
-    var eb = renderEntryBadge(it);
-    if (eb) badges.push(eb);
-    if (Array.isArray(it.dt_setup_labels)) {{
-      it.dt_setup_labels.slice(0, 2).forEach(function(lbl) {{
-        badges.push('<span class="badge b-accent">📈 ' + escHtml(lbl) + '</span>');
-      }});
-    }}
     if (it.in_personal_watchlist) badges.push('<span class="badge b-purple">⭐ 自選</span>');
     if (isOrange) badges.push('<span class="badge b-orange">🔥 橘框5/5</span>');
-    var sb = renderStreakBadge(it);
-    if (sb) badges.push(sb);
     if (isDisp) badges.push('<span class="badge b-block">⛔ 官方處置</span>');
     else if (it.is_notice) badges.push('<span class="badge b-amber">⚠️ 注意股</span>');
 
@@ -2839,6 +2846,7 @@ def render_cloud_cockpit_html(
             '<span class="stock-code mono">' + escHtml(it.base_code || it.stock_code) + '</span>' +
             (it.radar_industry ? '<span class="badge b-muted">' + escHtml(it.radar_industry) + '</span>' : '') +
           '</div>' +
+          nameBadgesHtml(it) +
         '</div>' +
         '<div style="display:flex;align-items:center;gap:8px;">' +
           sparklineSvg(it.sparkline, it.change_pct) +
@@ -2871,7 +2879,6 @@ def render_cloud_cockpit_html(
         '<div class="m-item"><span class="m-k">MA5 乖離 / 5日</span><span class="m-v mono"><span class="' + clsSign(it.dsa_bias_ma5) + '">' + fmtPct(it.dsa_bias_ma5) + '</span> / <span class="' + clsSign(it.dt_ret_5d_pct) + '">' + fmtPct(it.dt_ret_5d_pct) + '</span></span></div>' +
         '<div class="m-item"><span class="m-k">Radar 體質 / 營收</span><span class="m-v mono">' + (rScore !== null ? rScore.toFixed(0) : "--") + ' / <span class="' + clsSign(it.radar_rev_yoy) + '">' + fmtPct(it.radar_rev_yoy) + '</span></span></div>' +
         '<div class="m-item"><span class="m-k">5日外/投(張)</span><span class="m-v mono">' + instHtml + '</span></div>' +
-        sanDaoLiuCellHtml(it) +
       '</div>' +
 
       '<div class="aux-box">' +
@@ -2976,22 +2983,7 @@ def render_cloud_cockpit_html(
       var sigs = [];
       var rb = renderRiskBadge(it);
       if (rb) sigs.push(rb);
-      var eb = renderEntryBadge(it);
-      if (eb) sigs.push(eb);
-      if (it.dt_trend_regime === "downtrend" || Number(it.dt_down_streak || 0) >= 3) {{
-        sigs.push('<span class="badge sig-danger">🔪 接刀警</span>');
-      }}
-      if (Number(it.inst_streak_days || 0) <= -3) {{
-        sigs.push('<span class="badge sig-danger">三逃</span>');
-      }} else if (it.inst_streak_label) {{
-        sigs.push(renderStreakBadge(it));
-      }}
-      if (Array.isArray(it.dt_setup_labels) && it.dt_setup_labels.length) {{
-        sigs.push('<span class="badge b-accent">' + escHtml(it.dt_setup_labels[0]) + '</span>');
-      }}
       if (it.orange_highlight) sigs.push('<span class="badge b-orange">🔥橘框</span>');
-      var sdlBadge = sanDaoLiuBadge(it);
-      if (sdlBadge) sigs.push(sdlBadge);
 
       var indTag = it.radar_industry || (/^00/.test(base) ? "ETF" : (it.market_badge || "上市"));
       var showGrpBadge = (mode !== "watchlist" || state.wlGroup === "all") && Array.isArray(it.radar_groups) && it.radar_groups.length > 0;
@@ -3012,6 +3004,7 @@ def render_cloud_cockpit_html(
             '<div class="vol-mini"><span class="badge b-muted" style="font-size:0.82rem;padding:1px 5px;">' + escHtml(indTag) + '</span>' +
               (volLots ? ('<span class="vol-bar-track"><span class="vol-bar-fill" style="width:' + volPct + '%"></span></span><span class="mono">' + fmtVolLots(volLots) + '</span>') : '') +
             '</div>' +
+            nameBadgesHtml(it) +
           '</div>' +
         '</td>' +
         '<td class="num mono">' +
@@ -3105,8 +3098,7 @@ def render_cloud_cockpit_html(
           '</div>' +
           '<div class="badges-row" style="margin-top:5px;">' +
             renderRiskBadge(it) +
-            renderEntryBadge(it) +
-            (Array.isArray(it.dt_setup_labels) ? it.dt_setup_labels.slice(0, 2).map(function(lbl) {{ return '<span class="badge b-orange">📈 ' + escHtml(lbl) + '</span>'; }}).join("") : '') +
+            nameBadgesInner(it) +
             (Array.isArray(it.radar_groups) ? it.radar_groups.slice(0, 3).map(function(g) {{ return '<span class="badge b-accent">📁 ' + escHtml(g) + '</span>'; }}).join("") : '') +
             (it.is_local_added ? '<span class="badge b-purple">📌 網頁新增</span>' : '') +
             (it.mops_count > 0 ? '<span class="badge b-amber">📢 重訊 ' + it.mops_count + '</span>' : '') +
@@ -3141,7 +3133,6 @@ def render_cloud_cockpit_html(
         '<div class="m-item"><span class="m-k">MA5 乖離</span><span class="m-v mono ' + clsSign(it.bias_ma5) + '">' + fmtPct(it.bias_ma5) + '</span></div>' +
         '<div class="m-item"><span class="m-k">三大法人(張)</span><span class="m-v mono ' + clsSign(instNet) + '">' + fmtLots(instNet) + '</span></div>' +
         '<div class="m-item"><span class="m-k">外資 / 投信</span><span class="m-v mono"><span class="' + clsSign(it.foreign_net_lots) + '">' + fmtLots(it.foreign_net_lots) + '</span>/<span class="' + clsSign(it.trust_net_lots) + '">' + fmtLots(it.trust_net_lots) + '</span></span></div>' +
-        sanDaoLiuCellHtml(it) +
       '</div>' +
 
       '<div class="aux-box">' +
@@ -3413,6 +3404,18 @@ def render_cloud_cockpit_html(
     renderDetailPane();
   }}
 
+  /* Open the split-pane workbench for a one-click list: the list on the
+     left (#content-area), the first item's detail on the right. */
+  function openActionWorkbench(kind) {{
+    state.workbench = kind || null;
+    renderContent();
+    if (state.workbench) {{
+      var list = state.workbench === "buy" ? (DATA.buy_list || []) : (DATA.sell_list || []);
+      if (list.length) selectStock(list[0].stock_code);
+      else clearDetailPane();
+    }}
+  }}
+
   /* Combined universe: watchlist + all_items deduped by base code.
      renderKpis() and renderDivergenceBoard() must both use these helpers,
      so every KPI number equals its bucket-list length. */
@@ -3466,16 +3469,21 @@ def render_cloud_cockpit_html(
         var reason = (Array.isArray(it.dt_block_reasons) && it.dt_block_reasons.length)
           ? it.dt_block_reasons[0]
           : ((Array.isArray(it.dt_warn_reasons) && it.dt_warn_reasons.length) ? it.dt_warn_reasons[0] : (tm.verdict_label || it.dt_entry_reason || ""));
+        var nbInner = nameBadgesInner(it);
+        var hasSdl = !!(it.san_dao_liu && it.san_dao_liu.formation && it.san_dao_liu.formation !== "insufficient");
+        var nbLine = nbInner
+          ? '<div class="name-badges" style="margin-top:4px;">' + nbInner + (hasSdl ? '' : '<span class="muted" style="font-size:0.94rem;">三刀流：資料不足</span>') + '</div>'
+          : '<div style="margin-top:4px;font-size:0.94rem;"><span class="muted">三刀流：資料不足</span></div>';
         return '<div class="bucket-item row-clickable' + (it.orange_highlight ? ' orange-card' : '') + '" data-open-detail="' + escHtml(it.stock_code) + '">' +
           '<div style="display:flex;justify-content:space-between;gap:6px;">' +
             '<span><strong>' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(it.base_code) + '</span></span>' +
             '<span class="mono ' + clsSign(it.change_pct) + '">' + fmtPrice(it.price) + ' (' + fmtPct(it.change_pct) + ')</span>' +
           '</div>' +
+          nbLine +
           '<div style="display:flex;justify-content:space-between;margin-top:4px;font-size:0.94rem;color:var(--muted);">' +
             '<span>主評分 <strong class="mono">' + (num(it.dt_final_score != null ? it.dt_final_score : it.consensus_score) !== null ? num(it.dt_final_score != null ? it.dt_final_score : it.consensus_score).toFixed(1) : "--") + '</strong></span>' +
             '<span class="mono ' + clsSign(avgR) + '">時光機均R ' + (avgR !== null ? ((avgR > 0 ? "+" : "") + avgR.toFixed(2)) : "--") + '</span>' +
           '</div>' +
-          '<div style="margin-top:4px;font-size:0.94rem;">' + (sanDaoLiuBadge(it) || '<span class="muted">三刀流：資料不足</span>') + '</div>' +
           (reason ? '<div style="margin-top:3px;font-size:0.94rem;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escHtml(reason) + '</div>' : '') +
         '</div>';
       }}).join("") : '<div class="empty-state" style="padding:18px 10px;">目前無符合條件個股</div>';
@@ -3488,6 +3496,10 @@ def render_cloud_cockpit_html(
 
   function renderContent() {{
     var el = document.getElementById("content-area");
+    if (state.workbench) {{
+      el.innerHTML = renderActionWorkbenchHtml(state.workbench);
+      return;
+    }}
     var actionHtml = renderActionListsHtml();
     if (state.tab === "dual") {{
       var items = getFilteredDualItems();
@@ -3655,6 +3667,7 @@ def render_cloud_cockpit_html(
   document.querySelectorAll(".tab-btn").forEach(function(btn) {{
     btn.addEventListener("click", function() {{
       state.tab = btn.getAttribute("data-tab");
+      state.workbench = null;
       document.querySelectorAll(".tab-btn").forEach(function(x) {{
         x.classList.toggle("active", x.getAttribute("data-tab") === state.tab);
       }});
@@ -3708,6 +3721,11 @@ def render_cloud_cockpit_html(
         return;
       }}
       if (ev.target && ev.target.closest && ev.target.closest("a")) return;
+      var actionBtn = ev.target && ev.target.closest ? ev.target.closest("[data-action-list]") : null;
+      if (actionBtn) {{
+        openActionWorkbench(actionBtn.getAttribute("data-action-list"));
+        return;
+      }}
       var detailEl = ev.target && ev.target.closest ? ev.target.closest("[data-open-detail], article.stock-card[data-code]") : null;
       if (detailEl) {{
         var dCode = detailEl.getAttribute("data-open-detail") || detailEl.getAttribute("data-code");
