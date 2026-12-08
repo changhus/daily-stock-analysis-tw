@@ -109,6 +109,7 @@ jobs:
         env:
           # === 雲端 AI 引擎（Groq 主力 + Gemini / OpenAI 備援；自動相容 Secrets 或 Variables）===
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY || vars.GROQ_API_KEY }}
+          GROQ_API_KEY_2: ${{ secrets.GROQ_API_KEY_2 || vars.GROQ_API_KEY_2 }}
           GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS || vars.GROQ_API_KEYS }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GOOGLE_API_KEY || vars.GEMINI_API_KEY }}
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS || vars.GEMINI_API_KEYS }}
