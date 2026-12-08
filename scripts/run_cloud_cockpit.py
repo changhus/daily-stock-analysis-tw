@@ -665,21 +665,49 @@ def apply_daytrader_primary_layer(
     comparison["summary"] = cmp_sum
 
 
+def _combined_pool_counts(bundle: Dict[str, Any]) -> Dict[str, int]:
+    """Combined-universe counts (all_items + watchlist_items, deduped by stock code).
+
+    Mirrors the cockpit page's combinedItems()/bucketLists() so the push
+    summary counts always equal the page's bucket-list lengths.
+    """
+    pool: Dict[str, Dict[str, Any]] = {}
+    for item in list(bundle.get("all_items") or []) + list(bundle.get("watchlist_items") or []):
+        code = str(item.get("stock_code") or "").upper()
+        if code and code not in pool:
+            pool[code] = item
+    items = list(pool.values())
+    return {
+        "total": len(items),
+        "pass": sum(1 for x in items if x.get("dt_risk_verdict") == "PASS"),
+        "warn": sum(1 for x in items if x.get("dt_risk_verdict") == "WARN"),
+        "block": sum(1 for x in items if x.get("dt_risk_verdict") == "BLOCK" or x.get("is_disposal")),
+        "tm_edge": sum(
+            1
+            for x in items
+            if isinstance(x.get("dt_tm"), dict)
+            and x["dt_tm"].get("edge_pct") is not None
+            and x["dt_tm"]["edge_pct"] >= 5
+        ),
+        "triggered": sum(1 for x in items if x.get("dt_entry_status") == "triggered"),
+    }
+
+
 def format_cloud_notification_markdown(bundle: Dict[str, Any]) -> str:
     """Build a crisp Traditional Chinese push summary for Discord / Telegram."""
     trade_date = bundle.get("trade_date") or ""
     run_label = bundle.get("run_label") or "雲端更新"
     ai_mode = bundle.get("ai_mode_label") or ""
     ws = bundle.get("watchlist_summary") or {}
-    cs = bundle.get("comparison_summary") or {}
     top35 = list(bundle.get("top35") or [])
     pages_url = str(bundle.get("pages_url") or "").strip()
 
+    pool = _combined_pool_counts(bundle)
     lines = [
         f"## 🎯 台股 DayTrader 主引擎戰情室 × 時光機回測（{trade_date} · {run_label}）",
         f"- 主/輔引擎：`{ai_mode}`",
         f"- 自選群組：{len(bundle.get('watchlist_items') or [])} 檔（✅PASS {ws.get('pass_count', ws.get('buy_count', 0))} / ⚠️WARN {ws.get('warn_count', ws.get('hold_count', 0))} / ⛔BLOCK {ws.get('block_count', ws.get('sell_count', 0))}）",
-        f"- 掃描精選 Top 35：{len(top35)} 檔（✅PASS {cs.get('dt_pass_count', 0)} · ⚡已觸發 {cs.get('dt_triggered_count', 0)} · ⏳正期望值 {cs.get('dt_positive_ev_count', 0)} · ⛔攔截 {cs.get('dt_block_count', 0)}）",
+        f"- 全池 {pool['total']} 檔（✅PASS {pool['pass']} · ⚡已觸發 {pool['triggered']} · ⏳高勝率優勢 {pool['tm_edge']} · ⛔攔截 {pool['block']}）",
     ]
 
     low_zone = bundle.get("low_zone") or {}
@@ -689,7 +717,7 @@ def format_cloud_notification_markdown(bundle: Dict[str, Any]) -> str:
         vix_val = low_zone.get("vix")
         pcr_ma5_str = f"{pcr_ma5:.2f}" if isinstance(pcr_ma5, (int, float)) else "--"
         pcr_day_str = f"{pcr_day:.2f}" if isinstance(pcr_day, (int, float)) else "--"
-        vix_str = f"{vix_val:.1f}" if isinstance(vix_val, (int, float)) else "--"
+        vix_str = f"{vix_val:.1f}" if isinstance(vix_val, (int, float)) else "缺資料"
         prov = "（暫定門檻，待校準）" if low_zone.get("thresholds_provisional") else ""
         lines.append(
             f"- 低位區：{low_zone.get('status_label', '資料不足')}{prov}（TAIFEX PCR 5日均 `{pcr_ma5_str}` / 單日 `{pcr_day_str}` · VIX `{vix_str}`）"
@@ -697,7 +725,7 @@ def format_cloud_notification_markdown(bundle: Dict[str, Any]) -> str:
     buy_list = bundle.get("buy_list") or []
     sell_list = bundle.get("sell_list") or []
     if buy_list or sell_list:
-        lines.append(f"- 一鍵選：{len(buy_list)} 檔 / 一鍵賣：{len(sell_list)} 檔")
+        lines.append(f"- 一鍵選（全池）：{len(buy_list)} 檔 / 一鍵賣（全池）：{len(sell_list)} 檔")
 
     if top35:
         lines.append("")

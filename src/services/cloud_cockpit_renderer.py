@@ -452,6 +452,18 @@ def render_cloud_cockpit_html(
     font-size: 0.82rem; background: var(--surface-2);
   }}
   .action-sub {{ color: var(--muted); font-size: 0.76rem; }}
+  /* Collapsible one-click buy/sell panel: default collapsed, header shows counts. */
+  .action-details {{ margin-bottom: 14px; }}
+  .action-details > summary {{
+    cursor: pointer; list-style: none;
+    display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
+    font-size: 0.86rem; font-weight: 700;
+    padding: 9px 13px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--shadow);
+  }}
+  .action-details > summary::-webkit-details-marker {{ display: none; }}
+  .action-details .action-lists {{ margin: 10px 0 0; }}
 
   /* Filter Toolbar */
   .toolbar {{
@@ -894,6 +906,7 @@ def render_cloud_cockpit_html(
     background: rgba(249, 115, 22, 0.11);
     box-shadow: inset 3.5px 0 0 var(--orange);
   }}
+  .row-clickable {{ cursor: pointer; }}
   tr.row-clickable {{ cursor: pointer; }}
   tr.row-clickable:hover td {{ background: rgba(56, 189, 248, 0.08); }}
   tr.pinned-row:hover td {{ background: rgba(249, 115, 22, 0.16); }}
@@ -940,23 +953,23 @@ def render_cloud_cockpit_html(
   .sig-wrap {{ display: flex; flex-wrap: wrap; gap: 3px; max-width: 172px; white-space: normal; }}
   .sig-danger {{ background: rgba(220, 38, 38, 0.85); color: #fff; border-color: rgba(248, 113, 113, 0.6); }}
 
-  /* Stock Detail Modal */
-  .modal-backdrop {{
-    position: fixed;
-    inset: 0;
-    z-index: 120;
-    background: rgba(2, 6, 23, 0.72);
-    backdrop-filter: blur(6px);
-    display: none;
-    align-items: center;
-    justify-content: center;
-    padding: 18px;
+  /* Split-pane: stock list (left) + live detail (right). Clicking a stock
+     in any list swaps the right pane in place — no modal, no page jump. */
+  .split-wrap {{
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 480px;
+    gap: var(--card-gap);
+    align-items: start;
   }}
-  .modal-backdrop.open {{ display: flex; }}
-  .detail-modal {{
-    width: min(1080px, 96vw);
-    max-height: 92vh;
+  #detail-pane {{
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
     overflow-y: auto;
+    min-width: 0;
+  }}
+  #detail-pane .detail-grid {{ grid-template-columns: 1fr; }}
+  .detail-modal {{
     background: var(--surface-solid);
     border: 1px solid var(--border-strong);
     border-radius: 16px;
@@ -965,6 +978,22 @@ def render_cloud_cockpit_html(
     display: flex;
     flex-direction: column;
     gap: 14px;
+  }}
+  .detail-placeholder {{
+    background: var(--surface);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius);
+    padding: 28px 18px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.86rem;
+    line-height: 1.7;
+    box-shadow: var(--shadow);
+  }}
+  .detail-selected {{ outline: 2px solid var(--accent) !important; outline-offset: -2px; }}
+  @media (max-width: 1100px) {{
+    .split-wrap {{ grid-template-columns: 1fr; }}
+    #detail-pane {{ position: static; max-height: none; overflow-y: visible; }}
   }}
   .detail-head {{
     display: flex;
@@ -1158,7 +1187,10 @@ def render_cloud_cockpit_html(
 
     <section id="kpi-strip" class="kpi-grid"></section>
     <section id="toolbar-area" class="toolbar"></section>
-    <section id="content-area"></section>
+    <div class="split-wrap">
+      <section id="content-area"></section>
+      <aside id="detail-pane" aria-label="個股詳細資料"></aside>
+    </div>
 
     <footer class="footer">
       <div>主引擎：Day-Trader-Skill 台股版（型態掃描 · 進出場計畫 · 10,000 次時光機蒙地卡羅回測 · 紀律風控閘門）｜輔助：DSA Groq AI &amp; tw_stock_radar 體質籌碼</div>
@@ -1166,7 +1198,6 @@ def render_cloud_cockpit_html(
     </footer>
   </main>
   <div id="cloud-toast" class="toast-msg" role="status" aria-live="polite"></div>
-  <div id="stock-detail-modal" class="modal-backdrop" aria-hidden="true"></div>
 
 <script>
 (function() {{
@@ -1249,6 +1280,7 @@ def render_cloud_cockpit_html(
     sortCol: "score",
     sortDir: "desc",
     detailCode: null,
+    detailRenderedCode: null,
     budgetTwd: savedBudget,
     maxLossTwd: savedMaxLoss,
     liveBusy: false,
@@ -2042,7 +2074,7 @@ def render_cloud_cockpit_html(
     renderToolbar();
     renderContent();
     if (state.detailCode && normBaseCode(state.detailCode) === b) {{
-      openStockDetail(state.detailCode);
+      renderDetailPane(true);
     }}
   }}
 
@@ -2211,7 +2243,7 @@ def render_cloud_cockpit_html(
     var vix = num(lz.vix);
     var sub = "TAIFEX PCR 5日均 " + (ma5 !== null ? ma5.toFixed(2) : "--") +
       " / 單日 " + (day !== null ? day.toFixed(2) : "--") +
-      " · VIX " + (vix !== null ? vix.toFixed(1) : "--");
+      " · VIX " + (vix !== null ? vix.toFixed(1) : "缺資料");
     if (lz.thresholds_provisional) sub += " · 門檻暫定，待校準";
     if (lz.not_validated) sub += " · 尚未驗證，不得單獨作為買進依據";
     var valCls = "";
@@ -2220,7 +2252,7 @@ def render_cloud_cockpit_html(
     else if (status === "panic_zone") isOrange = true;
     return kpiCard("📉 低位區", label, sub, valCls, isOrange) +
       kpiCard("🛒 一鍵選 / 一鍵賣", (DATA.buy_list || []).length + " / " + (DATA.sell_list || []).length,
-        "買進須三層全過 · 賣出任一觸發", "", false);
+        "全池 " + candidateCount() + " 檔 · 買進須三層全過 · 賣出任一觸發", "", false);
   }}
 
   function sanDaoLiuDots() {{
@@ -2249,10 +2281,37 @@ def render_cloud_cockpit_html(
       sanDaoLiuDots() + escHtml(s.formation_label || s.formation) + '</span>';
   }}
 
+  /* Full SanDaoLiu block for the stock detail modal. Reuses it.san_dao_liu;
+     never labels daily MA20/MA60 as 三刀流 (三刀流 is 60-minute K only). */
+  function sanDaoLiuDetailHtml(it) {{
+    var s = it.san_dao_liu || null;
+    if (!s || !s.formation || s.formation === "insufficient") {{
+      return '<div class="aux-box"><div class="aux-head"><span>⚔️ 三刀流（60分K）</span><span>資料不足</span></div>' +
+        '<div style="font-size:0.78rem;color:var(--text-2);line-height:1.5;">60分K樣本不足，無法判斷三刀流陣型。</div></div>';
+    }}
+    var interp = "";
+    if (s.formation === "bull") interp = "多頭排列：股價＞20MA＞60MA＞240MA，可做多（仍需符合風控與買進條件）。";
+    else if (s.formation === "bear") interp = "空頭排列：股價＜20MA＜60MA＜240MA，不做多。";
+    else if (s.formation === "tangled") interp = "糾結觀望：三條線糾纏，陣型未明，收兵等待。";
+    var maLine = "張飛 20MA " + (s.ma20 != null ? Number(s.ma20).toFixed(2) : "--") +
+      " · 關羽 60MA " + (s.ma60 != null ? Number(s.ma60).toFixed(2) : "--") +
+      " · 劉備 240MA " + (s.ma240 != null ? Number(s.ma240).toFixed(2) : "--") +
+      "（60分K " + (s.bars || 0) + " 根" + (s.last_bar_date ? "，截至 " + escHtml(s.last_bar_date) : "") + "）";
+    return '<div class="aux-box"><div class="aux-head"><span>⚔️ 三刀流（60分K）</span><span>' + sanDaoLiuBadge(it) + '</span></div>' +
+      '<div style="font-size:0.78rem;color:var(--text-2);line-height:1.5;">' + escHtml(maLine) + '<br>' + escHtml(interp) + '</div>' +
+      '<div class="muted" style="font-size:0.72rem;margin-top:4px;">三刀流只在 60 分鐘 K 線上；日線 MA20／MA60 不是三刀流。</div></div>';
+  }}
+
   function renderActionListsHtml() {{
     var buy = DATA.buy_list || [];
     var sell = DATA.sell_list || [];
     if (!buy.length && !sell.length) return "";
+    /* Look up each buy/sell entry in the pool to reuse its san_dao_liu. */
+    var byCode = {{}};
+    (Array.isArray(DATA.all_items) ? DATA.all_items : []).concat(Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : []).forEach(function(it) {{
+      var c = String(it.stock_code || "").toUpperCase();
+      if (c && !byCode[c]) byCode[c] = it;
+    }});
     function listChips(list, kind) {{
       return list.map(function(e) {{
         var detail = kind === "buy"
@@ -2261,9 +2320,12 @@ def render_cloud_cockpit_html(
         var sub = kind === "buy"
           ? ("停損 " + (e.stop_loss != null ? Number(e.stop_loss).toFixed(2) : "--") + " · 目標 " + (e.target != null ? Number(e.target).toFixed(2) : "--") + " · 風報比 " + (e.risk_reward != null ? Number(e.risk_reward).toFixed(2) + "x" : "--"))
           : (e.holdings_note ? escHtml(e.holdings_note) : "");
-        return '<div class="action-chip" title="' + detail + '">' +
+        var src = byCode[String(e.stock_code || "").toUpperCase()];
+        var sdl = src ? sanDaoLiuBadge(src) : "";
+        return '<div class="action-chip row-clickable" data-open-detail="' + escHtml(e.stock_code) + '" title="' + detail + '">' +
           '<strong>' + escHtml(e.stock_name) + ' <span class="mono">' + escHtml(e.base_code || e.stock_code) + '</span></strong>' +
           '<span class="mono">' + (e.price != null ? Number(e.price).toFixed(2) : "--") + '</span>' +
+          (sdl ? '<span>' + sdl + '</span>' : '<span class="muted" style="font-size:0.76rem;">三刀流：資料不足</span>') +
           '<span class="action-sub">' + detail + '</span>' +
           (sub ? '<span class="action-sub">' + sub + '</span>' : '') +
         '</div>';
@@ -2271,15 +2333,16 @@ def render_cloud_cockpit_html(
     }}
     var lzWarn = (DATA.low_zone && DATA.low_zone.not_validated)
       ? '<div class="muted" style="font-size:0.82rem;">⚠️ 低位區訊號尚未驗證為台股底部指標，不得單獨作為買進依據。</div>' : '';
-    return '<section class="action-lists">' +
-      '<div class="action-col"><div class="action-head">🛒 一鍵選（市場＋個股＋風險三層全過）<span class="mono">' + buy.length + ' 檔</span></div>' +
+    return '<details class="action-details"><summary><span>🛒 一鍵選（全池）' + buy.length + ' 檔 · 🚪 一鍵賣（全池）' + sell.length + ' 檔</span><span class="muted" style="font-size:0.76rem;font-weight:600;">點按展開 / 收合</span></summary>' +
+    '<section class="action-lists">' +
+      '<div class="action-col"><div class="action-head">🛒 一鍵選（全池 · 市場＋個股＋風險三層全過）<span class="mono">' + buy.length + ' 檔</span></div>' +
         lzWarn +
         (buy.length ? '<div class="action-grid">' + listChips(buy, "buy") + '</div>' : '<div class="muted" style="font-size:0.82rem;">目前無符合三層條件的買進候選（需先出現恐慌區或投降日）。</div>') +
       '</div>' +
-      '<div class="action-col"><div class="action-head">🚪 一鍵賣（任一觸發）<span class="mono">' + sell.length + ' 檔</span></div>' +
+      '<div class="action-col"><div class="action-head">🚪 一鍵賣（全池 · 任一觸發）<span class="mono">' + sell.length + ' 檔</span></div>' +
         (sell.length ? '<div class="action-grid">' + listChips(sell, "sell") + '</div>' : '<div class="muted" style="font-size:0.82rem;">目前無觸發賣出條件。</div>') +
       '</div>' +
-    '</section>';
+    '</section></details>';
   }}
 
   /* === Render KPI Strip === */
@@ -2304,13 +2367,30 @@ def render_cloud_cockpit_html(
         lowZoneKpiCards();
       return;
     }}
+    /* KPI numbers come from the same combinedItems()/bucketLists() the four
+       bucket columns use, so every KPI equals its list length. "全池" is the
+       combined universe (watchlist + all_items, deduped); "回測池" is the
+       dt_covered subset with DayTrader scores. */
+    var combined = combinedItems();
+    var bl = bucketLists(combined);
+    var trigBySetup = {{}};
+    bl.triggered.forEach(function(x) {{
+      var s = x.dt_primary_setup || "other";
+      trigBySetup[s] = (trigBySetup[s] || 0) + 1;
+    }});
+    var setupLabels = {{ orb: "ORB", reclaim_ma20: "收復 MA20", breakout_20d: "突破 20 日", oversold_bounce: "超跌反彈", other: "其他型態" }};
+    var setupParts = Object.keys(trigBySetup).map(function(k) {{ return (setupLabels[k] || k) + " " + trigBySetup[k]; }});
+    var orbAll = combined.filter(function(x) {{ return x.dt_orb && x.dt_orb.triggered; }}).length;
+    var trigSub = bl.triggered.length
+      ? ("全池 " + combined.length + " 檔 · " + setupParts.join(" · ") + " · 盤中 ORB 觸發共 " + orbAll + " 檔")
+      : ("全池 " + combined.length + " 檔 · 目前無已觸發進場");
     el.innerHTML =
-      kpiCard("DayTrader 精選名單", (DATA.top35 || []).length, "全池已回測 " + (cs.dt_covered_count || (DATA.all_items || []).length) + " 檔") +
-      kpiCard("✅ PASS 風控通過", cs.dt_pass_count || 0, "符合風報比與趨勢紀律", "tw-up") +
-      kpiCard("⚡ 已觸發進場", cs.dt_triggered_count || 0, "盤中 ORB 觸發 " + (cs.dt_orb_count || 0) + " 檔", "", true) +
-      kpiCard("⏳ 時光機正期望", cs.dt_positive_ev_count || 0, "10,000次模擬 均R > 0", "tw-up") +
-      kpiCard("⚠️ WARN 觀察等待", cs.dt_warn_count || 0, "🔥 橘框輔助 " + (cs.orange_highlight_count || 0) + " 檔") +
-      kpiCard("⛔ BLOCK 風控攔截", cs.dt_block_count || 0, "破線轉弱/處置自動擋下", "tw-down") +
+      kpiCard("DayTrader 精選名單", (DATA.top35 || []).length, "回測池 " + (cs.dt_covered_count || (DATA.all_items || []).length) + " 檔") +
+      kpiCard("✅ PASS 風控通過", bl.pass.length, "全池 " + combined.length + " 檔 · 符合風報比與趨勢紀律", "tw-up") +
+      kpiCard("⚡ 已觸發進場", bl.triggered.length, trigSub, "", true) +
+      kpiCard("⏳ 時光機高勝率優勢", bl.tmEdge.length, "全池 " + combined.length + " 檔 · 勝率優勢 edge ≥ 5pp（10,000次模擬）", "tw-up") +
+      kpiCard("⚠️ WARN 觀察等待", bl.warn.length, "全池 " + combined.length + " 檔 · 🔥 橘框輔助 " + (cs.orange_highlight_count || 0) + " 檔") +
+      kpiCard("⛔ BLOCK 風控攔截", bl.block.length, "全池 " + combined.length + " 檔 · 破線轉弱/處置自動擋下", "tw-down") +
       lowZoneKpiCards();
   }}
 
@@ -2566,7 +2646,16 @@ def render_cloud_cockpit_html(
     var vTier = tm.verdict_tier || "";
     var vCls = (vTier === "strong_target" || vTier === "lean_target") ? "b-up" : ((vTier === "strong_stop" || vTier === "lean_stop") ? "b-down" : "b-muted");
     var hist = tm.history || {{}};
-    var histText = hist.triggered ? ("歷史實測 " + hist.triggered + "次：勝" + hist.target + "/敗" + hist.stop + (hist.avg_R != null ? (" · 均R " + (hist.avg_R > 0 ? "+" : "") + Number(hist.avg_R).toFixed(2)) : "")) : "";
+    /* History accounting: target + stop + close == triggered, and
+       sessions - triggered == never triggered. Show every bucket so the
+       numbers always sum to the session count. */
+    var histSessions = hist.sessions != null ? hist.sessions : hist.triggered;
+    var histTriggered = hist.triggered != null ? hist.triggered : 0;
+    var histTarget = hist.target != null ? hist.target : 0;
+    var histStop = hist.stop != null ? hist.stop : 0;
+    var histClose = hist.close != null ? hist.close : Math.max(0, histTriggered - histTarget - histStop);
+    var histUntriggered = Math.max(0, (histSessions || 0) - histTriggered);
+    var histText = histTriggered ? ("歷史實測 " + histSessions + "次：勝" + histTarget + "／敗" + histStop + "／平倉" + histClose + (histUntriggered ? (" · 未觸發" + histUntriggered) : "") + (hist.avg_R != null ? (" · 均R " + (hist.avg_R > 0 ? "+" : "") + Number(hist.avg_R).toFixed(2)) : "")) : "";
     var intra = it.dt_tm_intraday;
     var intraPill = (intra && intra.verdict_label) ? ('<span class="badge b-muted" title="60日盤中5分K時光機">5分K: ' + escHtml(intra.verdict_label) + '</span>') : "";
     return '<div class="tm-box">' +
@@ -3168,11 +3257,9 @@ def render_cloud_cockpit_html(
     '</svg>';
   }}
 
-  function openStockDetail(rawCode) {{
-    var it = findStockByCode(rawCode);
-    var modal = document.getElementById("stock-detail-modal");
-    if (!it || !modal) return;
-    state.detailCode = it.stock_code;
+  /* Detail content for the right split-pane. Returns the HTML string;
+     renderDetailPane() places it in #detail-pane. Reuses it.san_dao_liu. */
+  function stockDetailHtml(it) {{
     var base = it.base_code || normBaseCode(it.stock_code);
     var pinned = isPinnedCode(base);
     var tm = it.dt_tm || {{}};
@@ -3210,8 +3297,7 @@ def render_cloud_cockpit_html(
       riskListHtml = '<div class="badge b-pass" style="padding:6px 10px;">✅ 全數通過 DayTrader 紀律風控檢核</div>';
     }}
 
-    modal.innerHTML =
-      '<div class="detail-modal" role="dialog" aria-modal="true">' +
+    return '<div class="detail-modal">' +
         '<div class="detail-head">' +
           '<div>' +
             '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
@@ -3232,7 +3318,7 @@ def render_cloud_cockpit_html(
             '<button type="button" class="btn" data-toggle-wl="' + escHtml(it.stock_code) + '">' + (it.in_personal_watchlist ? '⭐ 已自選' : '☆ 加自選') + '</button>' +
             '<a class="btn" href="' + escHtml(it.yahoo_url || "#") + '" target="_blank" rel="noopener">Yahoo ↗</a>' +
             '<a class="btn" href="' + escHtml(it.mops_url || "#") + '" target="_blank" rel="noopener">重訊 ↗</a>' +
-            '<button type="button" class="btn" id="btn-close-detail">✕ 關閉</button>' +
+            '<button type="button" class="btn" data-clear-detail>✕ 清除</button>' +
           '</div>' +
         '</div>' +
 
@@ -3242,6 +3328,7 @@ def render_cloud_cockpit_html(
             renderDetailKlineSvg(it) +
             renderPlanAndSizeRow(it, ePx, sPx, tPx) +
             riskListHtml +
+            sanDaoLiuDetailHtml(it) +
             '<div class="aux-box" style="margin-top:4px;">' +
               '<div class="aux-head"><span>🤖 DSA Groq AI &amp; Radar 輔助分析</span><span>DSA:' + (num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score) !== null ? num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score).toFixed(0) : '--') + ' · Radar:' + (num(it.radar_score) !== null ? num(it.radar_score).toFixed(0) : '--') + '</span></div>' +
               '<div style="font-size:0.78rem;color:var(--text-2);line-height:1.5;">' + escHtml(dsaComment) + '</div>' +
@@ -3270,20 +3357,66 @@ def render_cloud_cockpit_html(
           '</div>' +
         '</div>' +
       '</div>';
-
-    modal.classList.add("open");
-    modal.setAttribute("aria-hidden", "false");
   }}
 
-  function closeStockDetail() {{
-    var modal = document.getElementById("stock-detail-modal");
-    if (!modal) return;
-    modal.classList.remove("open");
-    modal.setAttribute("aria-hidden", "true");
+  /* Right split-pane: shows the selected stock's detail in place.
+     Clicking another stock swaps the pane; the selection persists across
+     tab switches and filters. Skips re-rendering when the same stock is
+     already shown (keeps the pane's scroll position). */
+  function renderDetailPane(force) {{
+    var pane = document.getElementById("detail-pane");
+    if (!pane) return;
+    if (!state.detailCode) {{
+      if (state.detailRenderedCode !== null || !pane.innerHTML) {{
+        pane.innerHTML = '<div class="detail-placeholder">👈 點選左側任一股票，<br>右欄即時顯示該股詳細資料。</div>';
+        state.detailRenderedCode = null;
+      }}
+      markSelectedStock(null);
+      return;
+    }}
+    if (!force && state.detailRenderedCode === state.detailCode) {{
+      markSelectedStock(state.detailCode);
+      return;
+    }}
+    var it = findStockByCode(state.detailCode);
+    if (!it) {{
+      pane.innerHTML = '<div class="detail-placeholder">找不到 ' + escHtml(state.detailCode) + ' 的資料。</div>';
+      state.detailRenderedCode = null;
+      markSelectedStock(null);
+      return;
+    }}
+    state.detailCode = it.stock_code;
+    pane.innerHTML = stockDetailHtml(it);
+    state.detailRenderedCode = it.stock_code;
+    markSelectedStock(it.stock_code);
+  }}
+
+  function markSelectedStock(code) {{
+    document.querySelectorAll(".detail-selected").forEach(function(el) {{ el.classList.remove("detail-selected"); }});
+    if (!code) return;
+    var b = normBaseCode(code);
+    document.querySelectorAll("[data-open-detail], article.stock-card[data-code]").forEach(function(el) {{
+      var c = el.getAttribute("data-open-detail") || el.getAttribute("data-code");
+      if (c && normBaseCode(c) === b) el.classList.add("detail-selected");
+    }});
+  }}
+
+  function selectStock(rawCode) {{
+    var it = findStockByCode(rawCode);
+    if (!it) return;
+    state.detailCode = it.stock_code;
+    renderDetailPane();
+  }}
+
+  function clearDetailPane() {{
     state.detailCode = null;
+    renderDetailPane();
   }}
 
-  function renderDivergenceBoard() {{
+  /* Combined universe: watchlist + all_items deduped by base code.
+     renderKpis() and renderDivergenceBoard() must both use these helpers,
+     so every KPI number equals its bucket-list length. */
+  function combinedItems() {{
     var poolMap = {{}};
     var combined = [];
     (Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : []).concat(Array.isArray(DATA.all_items) ? DATA.all_items : []).forEach(function(it) {{
@@ -3292,11 +3425,39 @@ def render_cloud_cockpit_html(
       poolMap[b] = true;
       combined.push(it);
     }});
+    return combined;
+  }}
+
+  function bucketLists(items) {{
+    return {{
+      pass: items.filter(function(x) {{ return x.dt_risk_verdict === "PASS"; }}),
+      tmEdge: items.filter(function(x) {{ return x.dt_tm && num(x.dt_tm.edge_pct) !== null && num(x.dt_tm.edge_pct) >= 5; }}),
+      warn: items.filter(function(x) {{ return x.dt_risk_verdict === "WARN"; }}),
+      block: items.filter(function(x) {{ return x.dt_risk_verdict === "BLOCK" || x.is_disposal; }}),
+      triggered: items.filter(function(x) {{ return x.dt_entry_status === "triggered"; }})
+    }};
+  }}
+
+  /* Buy/sell candidate pool size (dedup by stock code, mirrors the server
+     build_sell_list / build_buy_list candidate set). */
+  function candidateCount() {{
+    var seen = {{}};
+    var n = 0;
+    (Array.isArray(DATA.all_items) ? DATA.all_items : []).concat(Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : []).forEach(function(it) {{
+      var c = String(it.stock_code || "").toUpperCase();
+      if (c && !seen[c]) {{ seen[c] = true; n += 1; }}
+    }});
+    return n;
+  }}
+
+  function renderDivergenceBoard() {{
+    var combined = combinedItems();
+    var bl = bucketLists(combined);
     var buckets = [
-      {{ key: "pass", title: "✅ PASS 可執行計畫", cls: "tw-up", list: combined.filter(function(x) {{ return x.dt_risk_verdict === "PASS"; }}) }},
-      {{ key: "tm_edge", title: "⏳ 時光機高勝率優勢", cls: "tw-up", list: combined.filter(function(x) {{ return x.dt_tm && num(x.dt_tm.edge_pct) !== null && num(x.dt_tm.edge_pct) >= 5; }}) }},
-      {{ key: "warn", title: "⚠️ WARN 等待確認", cls: "", list: combined.filter(function(x) {{ return x.dt_risk_verdict === "WARN"; }}) }},
-      {{ key: "block", title: "⛔ BLOCK 風控攔截／排雷", cls: "tw-down", list: combined.filter(function(x) {{ return x.dt_risk_verdict === "BLOCK" || x.is_disposal; }}) }}
+      {{ key: "pass", title: "✅ PASS 可執行計畫", cls: "tw-up", list: bl.pass }},
+      {{ key: "tm_edge", title: "⏳ 時光機高勝率優勢", cls: "tw-up", list: bl.tmEdge }},
+      {{ key: "warn", title: "⚠️ WARN 等待確認", cls: "", list: bl.warn }},
+      {{ key: "block", title: "⛔ BLOCK 風控攔截／排雷", cls: "tw-down", list: bl.block }}
     ];
     return '<div class="bucket-grid">' + buckets.map(function(b) {{
       var body = b.list.length ? b.list.slice(0, 30).map(function(it) {{
@@ -3314,6 +3475,7 @@ def render_cloud_cockpit_html(
             '<span>主評分 <strong class="mono">' + (num(it.dt_final_score != null ? it.dt_final_score : it.consensus_score) !== null ? num(it.dt_final_score != null ? it.dt_final_score : it.consensus_score).toFixed(1) : "--") + '</strong></span>' +
             '<span class="mono ' + clsSign(avgR) + '">時光機均R ' + (avgR !== null ? ((avgR > 0 ? "+" : "") + avgR.toFixed(2)) : "--") + '</span>' +
           '</div>' +
+          '<div style="margin-top:4px;font-size:0.94rem;">' + (sanDaoLiuBadge(it) || '<span class="muted">三刀流：資料不足</span>') + '</div>' +
           (reason ? '<div style="margin-top:3px;font-size:0.94rem;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escHtml(reason) + '</div>' : '') +
         '</div>';
       }}).join("") : '<div class="empty-state" style="padding:18px 10px;">目前無符合條件個股</div>';
@@ -3374,6 +3536,7 @@ def render_cloud_cockpit_html(
     renderKpis();
     renderToolbar();
     renderContent();
+    renderDetailPane();
   }}
 
   /* === Client-Side Live CNYES CORS Quote Sync === */
@@ -3548,16 +3711,17 @@ def render_cloud_cockpit_html(
       var detailEl = ev.target && ev.target.closest ? ev.target.closest("[data-open-detail], article.stock-card[data-code]") : null;
       if (detailEl) {{
         var dCode = detailEl.getAttribute("data-open-detail") || detailEl.getAttribute("data-code");
-        if (dCode) openStockDetail(dCode);
+        if (dCode) selectStock(dCode);
       }}
     }});
   }}
 
-  var modalEl = document.getElementById("stock-detail-modal");
-  if (modalEl) {{
-    modalEl.addEventListener("click", function(ev) {{
-      if (ev.target === modalEl || (ev.target && ev.target.closest && ev.target.closest("#btn-close-detail"))) {{
-        closeStockDetail();
+  var paneEl = document.getElementById("detail-pane");
+  if (paneEl) {{
+    paneEl.addEventListener("click", function(ev) {{
+      var clearBtn = ev.target && ev.target.closest ? ev.target.closest("[data-clear-detail]") : null;
+      if (clearBtn) {{
+        clearDetailPane();
         return;
       }}
       var pinBtn = ev.target && ev.target.closest ? ev.target.closest("[data-pin-code]") : null;
@@ -3569,13 +3733,10 @@ def render_cloud_cockpit_html(
       if (wlBtn) {{
         var c = wlBtn.getAttribute("data-toggle-wl");
         toggleWatchlistCode(c);
-        openStockDetail(c);
+        renderDetailPane(true);
       }}
     }});
   }}
-  document.addEventListener("keydown", function(ev) {{
-    if (ev.key === "Escape" && state.detailCode) closeStockDetail();
-  }});
 
   var liveBtn = document.getElementById("btn-live-refresh");
   if (liveBtn) liveBtn.addEventListener("click", function() {{ refreshLiveQuotes(true); }});

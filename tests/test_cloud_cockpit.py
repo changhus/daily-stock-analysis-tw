@@ -500,6 +500,185 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertIn("低位區", md)
         self.assertIn("一鍵選", md)
 
+    def test_kpi_counts_use_shared_combined_helper(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        html_text = render_cloud_cockpit_html(comparison=comparison, watchlist=watchlist, run_meta=run_meta)
+        # renderKpis() and renderDivergenceBoard() must share one combined-universe
+        # computation, so every KPI number equals its bucket-list length.
+        self.assertEqual(html_text.count("var combined = combinedItems();"), 2)
+        self.assertEqual(html_text.count("var bl = bucketLists(combined);"), 2)
+        self.assertIn("時光機高勝率優勢", html_text)
+        self.assertIn("全池 ", html_text)
+        # Old mismatched wiring: main-tab KPIs read all_items-only cs counts.
+        self.assertNotIn("cs.dt_positive_ev_count", html_text)
+        self.assertNotIn("cs.dt_block_count", html_text)
+        self.assertNotIn("cs.dt_pass_count", html_text)
+        self.assertNotIn("cs.dt_warn_count", html_text)
+        self.assertNotIn("cs.dt_triggered_count", html_text)
+        self.assertNotIn("全池已回測", html_text)
+
+    def test_time_machine_history_accounts_for_close_and_untriggered(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        comparison["top35"][0]["dt_tm"] = {
+            "p_target": 0.4,
+            "p_stop": 0.3,
+            "avg_R": -0.02,
+            "edge_pct": 6.0,
+            "history": {
+                "sessions": 30,
+                "triggered": 22,
+                "target": 4,
+                "stop": 8,
+                "close": 10,
+                "green": 7,
+                "avg_R": -0.015,
+            },
+        }
+        html_text = render_cloud_cockpit_html(comparison=comparison, watchlist=watchlist, run_meta=run_meta)
+        # 4 + 8 + 10 = 22 triggered; 22 + 8 untriggered = 30 sessions.
+        self.assertIn('"close":10', html_text)
+        self.assertIn("histClose", html_text)
+        self.assertIn("histUntriggered", html_text)
+        self.assertIn("平倉", html_text)
+        self.assertIn("未觸發", html_text)
+
+    def test_san_dao_liu_on_bucket_items_chips_and_detail_modal(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        comparison["top35"][0]["dt_risk_verdict"] = "PASS"
+        comparison["top35"][0]["san_dao_liu"] = {
+            "bars": 260, "price": 1065.0, "ma20": 1050.0, "ma60": 1020.0, "ma240": 980.0,
+            "formation": "bull", "formation_label": "多頭排列",
+            "above_ma60": True, "above_ma240": True,
+            "reclaimed_ma240": True, "broke_below_ma60": False, "last_bar_date": "2026-12-05",
+        }
+        sell_list = [{
+            "stock_code": "2330.TW", "base_code": "2330", "stock_name": "台積電",
+            "price": 1065.0, "score": 82.0,
+            "triggers": ["日線跌破 MA20"], "holdings_note": None,
+        }]
+        html_text = render_cloud_cockpit_html(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta, sell_list=sell_list,
+        )
+        self.assertIn("sanDaoLiuBadge(it)", html_text)  # four bucket columns
+        self.assertIn("sanDaoLiuBadge(src)", html_text)  # one-click buy/sell chips
+        self.assertIn("sanDaoLiuDetailHtml(it)", html_text)  # stock detail pane
+        self.assertIn("三刀流：資料不足", html_text)  # fallback when no 60m data
+        self.assertIn("action-details", html_text)  # collapsible buy/sell panel
+        self.assertIn("點按展開", html_text)
+
+    def test_split_pane_replaces_modal(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        html_text = render_cloud_cockpit_html(comparison=comparison, watchlist=watchlist, run_meta=run_meta)
+        # Split-pane layout: stock list on the left, live detail on the right.
+        self.assertIn('id="detail-pane"', html_text)
+        self.assertIn("split-wrap", html_text)
+        self.assertIn("renderDetailPane", html_text)
+        self.assertIn("selectStock", html_text)
+        self.assertIn("data-clear-detail", html_text)
+        self.assertIn("detail-placeholder", html_text)
+        self.assertIn("action-chip row-clickable", html_text)  # buy/sell chips open the pane
+        # No modal, no page jump, no close-to-return interaction left.
+        self.assertNotIn("stock-detail-modal", html_text)
+        self.assertNotIn("modal-backdrop", html_text)
+        self.assertNotIn("openStockDetail", html_text)
+        self.assertNotIn("closeStockDetail", html_text)
+        self.assertNotIn("btn-close-detail", html_text)
+
+    def test_low_zone_vix_missing_labelled(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        low_zone = {
+            "status": "normal",
+            "status_label": "正常",
+            "pcr_day": 0.95,
+            "pcr_5d_ma": 0.98,
+            "oi_pcr": 0.51,
+            "vix": None,
+            "thresholds_provisional": True,
+            "not_validated": True,
+        }
+        html_text = render_cloud_cockpit_html(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta, low_zone=low_zone,
+        )
+        self.assertIn(': "缺資料"', html_text)
+        bundle = build_cloud_cockpit_bundle(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta, low_zone=low_zone,
+        )
+        md = format_cloud_notification_markdown(bundle)
+        self.assertIn("VIX `缺資料`", md)
+
+    def _pool_item(self, code, name, verdict, edge, triggered=False, setup="orb"):
+        return {
+            "stock_code": code,
+            "base_code": code.split(".")[0],
+            "stock_name": name,
+            "price": 100.0,
+            "change_pct": 1.0,
+            "dt_risk_verdict": verdict,
+            "dt_entry_status": "triggered" if triggered else "watch",
+            "dt_primary_setup": setup,
+            "dt_orb": {"triggered": bool(triggered and setup == "orb")},
+            "dt_tm": {"edge_pct": edge, "avg_R": 0.1 if edge >= 5 else -0.1, "p_target": 0.4, "p_stop": 0.3},
+            "is_disposal": False,
+            "dt_final_score": 80.0,
+            "consensus_score": 80.0,
+            "action": "sell" if verdict == "BLOCK" else "hold",
+            "sentiment_score": 70,
+        }
+
+    def test_notification_pool_counts_match_page_buckets(self) -> None:
+        a = self._pool_item("2330.TW", "台積電", "PASS", 6.0, triggered=True)
+        b = self._pool_item("2317.TW", "鴻海", "WARN", 2.0)
+        c = self._pool_item("2454.TW", "聯發科", "BLOCK", 8.0)
+        d = self._pool_item("9999.TW", "測試股D", "BLOCK", 1.0)
+        e = self._pool_item("8888.TW", "測試股E", "WARN", 7.0)
+        comparison = {
+            "available_industries": [],
+            "active_snapshot": {"trade_date": "2026-12-05", "pick_count": 3},
+            # Deliberately stale all_items-only counts: the notification must
+            # ignore them and use the combined pool instead.
+            "summary": {
+                "dt_pass_count": 91, "dt_block_count": 92,
+                "dt_positive_ev_count": 93, "dt_triggered_count": 94,
+                "dt_covered_count": 3, "orange_highlight_count": 0,
+            },
+            "top35": [a],
+            "top100": [a, b, c],
+            "all_items": [a, b, c],
+        }
+        watchlist = {
+            "watchlist_groups": [],
+            "summary": {"pass_count": 0, "warn_count": 1, "block_count": 1, "buy_count": 0, "hold_count": 1, "sell_count": 2},
+            "items": [a, d, e],
+        }
+        run_meta = {
+            "trade_date": "2026-12-05",
+            "run_label": "盤後完整 16:45",
+            "ai_mode_label": "Groq 主力 + Gemini 備援",
+            "pages_url": "https://changhus.github.io/daily-stock-analysis-tw/",
+        }
+        low_zone = {
+            "status": "normal", "status_label": "正常",
+            "pcr_day": 0.95, "pcr_5d_ma": 0.98, "oi_pcr": 0.51, "vix": None,
+            "thresholds_provisional": True,
+        }
+        sell_list = [{
+            "stock_code": "2454.TW", "base_code": "2454", "stock_name": "聯發科",
+            "price": 100.0, "score": 30.0, "triggers": ["日線跌破 MA60"], "holdings_note": None,
+        }]
+        bundle = build_cloud_cockpit_bundle(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta,
+            low_zone=low_zone, buy_list=[], sell_list=sell_list,
+        )
+        md = format_cloud_notification_markdown(bundle)
+        # Combined pool: A, B, C, D, E = 5; PASS 1, WARN 2, BLOCK 2, edge>=5: 3, triggered 1.
+        self.assertIn("- 全池 5 檔（✅PASS 1 · ⚡已觸發 1 · ⏳高勝率優勢 3 · ⛔攔截 2）", md)
+        self.assertIn("- 一鍵選（全池）：0 檔 / 一鍵賣（全池）：1 檔", md)
+        self.assertIn("VIX `缺資料`", md)
+        self.assertNotIn("91", md)
+        self.assertNotIn("92", md)
+        self.assertNotIn("93", md)
+        self.assertNotIn("94", md)
+
 
 class TestPublishPagesLlmsTxt(unittest.TestCase):
     def test_copies_repo_root_llms_files_into_pages_dir(self) -> None:
