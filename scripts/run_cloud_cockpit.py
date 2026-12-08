@@ -16,7 +16,9 @@ Designed for GitHub Actions (Mon-Fri 11:30 intraday & 16:45 post-market) and loc
    self-contained static HTML (with 1366/1080P/4K auto-adaptive display & live CNYES quotes)
    into `outputs/pages/` ready for GitHub Pages deployment. The render also
    attaches 60-min 三刀流 status per stock, a low-zone (TAIFEX PCR + VIX)
-   block, and one-click buy/sell lists.
+   block, and one-click buy/sell lists. The runner also copies the repo-root
+   `llms.txt` / `llms-full.txt` agent indexes into `outputs/pages/` so the
+   published site serves them alongside `index.html`.
 5. Sends an optional concise summary notification (Discord / Telegram / configured channels)
    within Taipei quiet-hours guardrail (08:00-21:00).
    Local-only holdings (holdings.yaml) are read only when the local run
@@ -943,6 +945,21 @@ def _send_cloud_notification(bundle: Dict[str, Any], *, force_notify: bool = Fal
         return False
 
 
+def _publish_pages_llms_txt(output_dir: Path) -> None:
+    """Copy repo-root llms.txt / llms-full.txt into the Pages output dir.
+
+    Best effort: a missing source file must not fail the cockpit run.
+    """
+    for name in ("llms.txt", "llms-full.txt"):
+        src = REPO_ROOT / name
+        dst = Path(output_dir) / name
+        try:
+            dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+            logger.info("[CloudCockpit] Published %s to %s", name, dst)
+        except Exception as exc:
+            logger.warning("[CloudCockpit] Could not publish %s: %s", name, exc)
+
+
 def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     """Execute the full cloud cockpit workflow end-to-end."""
     now_tpe = datetime.now(_TAIPEI_TZ)
@@ -1300,6 +1317,8 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         buy_list=buy_list,
         sell_list=sell_list,
     )
+
+    _publish_pages_llms_txt(Path(args.output_dir))
 
     bundle = build_cloud_cockpit_bundle(
         comparison=comparison,

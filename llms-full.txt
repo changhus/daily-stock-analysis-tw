@@ -1,0 +1,89 @@
+# daily-stock-analysis-tw (full)
+
+> Taiwan-stock (TWSE/TPEx) AI analysis cockpit: daily quant + LLM consensus on a shared watchlist, published as a static GitHub Pages dashboard. This is the extended index; see [llms.txt](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/llms.txt) for the short version.
+
+## What this project is
+
+- A Taiwan-stock daily analysis system ("DSA"): it builds a target universe from a shared watchlist plus the Radar Top N, runs quant scoring (DayTrader primary engine) with an LLM auxiliary batch, and publishes a Top 35 consensus dashboard plus watchlist board as static HTML + JSON on GitHub Pages.
+- Upstream fork of `ZhuLinsen/daily_stock_analysis` (A/HK/US/JP/KR + TW); the `tw-edition` branch is the Taiwan cockpit line. Local entry is `main.py`; the cloud entry is `scripts/run_cloud_cockpit.py`.
+- Working language is Traditional Chinese for user-visible reports; run logs are concise English.
+
+## Directory structure
+
+- [main.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/main.py): Local analysis entry point (CLI).
+- [server.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/server.py): FastAPI server.
+- [src/](https://github.com/changhus/daily-stock-analysis-tw/tree/tw-edition/src): Backend services (`config.py`, `services/`, `storage.py`).
+- [data_provider/](https://github.com/changhus/daily-stock-analysis-tw/tree/tw-edition/data_provider): Market-data fetchers (yfinance, TWSE, FinMind-adjacent, TAIFEX PCR).
+- [scripts/](https://github.com/changhus/daily-stock-analysis-tw/tree/tw-edition/scripts): Runners, including `run_cloud_cockpit.py` and `check_english_logs.py`.
+- [tests/](https://github.com/changhus/daily-stock-analysis-tw/tree/tw-edition/tests): Deterministic offline tests (`python -m pytest -m "not network"`).
+- [docs/](https://github.com/changhus/daily-stock-analysis-tw/tree/tw-edition/docs): Guides, changelog, and setup docs.
+- [.github/workflows/](https://github.com/changhus/daily-stock-analysis-tw/tree/tw-edition/.github/workflows): CI and the cloud cockpit schedule.
+- `outputs/pages/`: Generated Pages payload (git-ignored); `index.html`, `cloud_cockpit_latest.json`, `archive/`, `.nojekyll`, plus `llms.txt` / `llms-full.txt` copied from the repo root on each run.
+
+## Key files
+
+- [AGENTS.md](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/AGENTS.md): AI collaboration rules (single source of truth; code wins on conflict).
+- [README.md](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/README.md): Project overview and quick start.
+- [CLOUD_COCKPIT_SETUP.md](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/CLOUD_COCKPIT_SETUP.md): Cloud cockpit setup, environment variables, and schedule.
+- [scripts/run_cloud_cockpit.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/scripts/run_cloud_cockpit.py): Cloud entry; `run_cloud_cockpit()` syncs Radar, runs analysis, calls `write_cloud_cockpit_pages()`, then copies repo-root `llms.txt` / `llms-full.txt` into `outputs/pages/` via `_publish_pages_llms_txt()` (best effort; a missing source file only logs a warning).
+- [src/services/cloud_cockpit_renderer.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/cloud_cockpit_renderer.py): `write_cloud_cockpit_pages()` writes `index.html`, `cloud_cockpit_latest.json`, dated archive HTML (`archive/DSA_Cockpit_<trade_date>.html`), and `.nojekyll`; `validate_published_pages()` is the pre-publish gate.
+- [src/services/day_trader_engine.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/day_trader_engine.py): DayTrader primary engine, 10,000 deterministic Monte Carlo bootstrap replays (seed 19) plus 60-day ORB history replay.
+- [src/services/radar_compare_service.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/radar_compare_service.py): Dual-engine comparison, Radar snapshot sync, shared watchlist (`extract_shared_watchlist`), bridge schema `radar_dsa_bridge.v1`.
+- [src/services/radar_html_bridge.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/radar_html_bridge.py): Reconstructs a bridge payload from Radar Pages HTML when no JSON export is available.
+- [src/services/low_zone_service.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/low_zone_service.py): Low-zone service (TAIFEX PCR + VIX); see "Low zone" below.
+- [src/services/sixty_min_trend_service.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/sixty_min_trend_service.py): 60-min K 三刀流 trend service; see "三刀流" below.
+- [src/services/buy_sell_list_service.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/buy_sell_list_service.py): One-click buy list (market + stock + risk, all three layers pass) and sell list (any trigger fires).
+- [src/services/watchlist_board_service.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/watchlist_board_service.py): Watchlist board builder.
+- [data_provider/taifex_pcr_fetcher.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/data_provider/taifex_pcr_fetcher.py): TAIFEX pcRatio page fetcher.
+- [src/config.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/config.py): `Config`, env-driven; watchlist comes from `STOCK_LIST`.
+- [.env.example](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/.env.example): Config template, including `TAIFEX_PCR_*` and `LOW_ZONE_VIX_*` thresholds.
+- [.github/workflows/tw-cloud-cockpit.yml](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/.github/workflows/tw-cloud-cockpit.yml): Schedule and publish workflow; see "Generation and publishing" below.
+
+## Machine-readable data
+
+- [cloud_cockpit_latest.json](https://changhus.github.io/daily-stock-analysis-tw/cloud_cockpit_latest.json): Latest cockpit bundle, schema `dsa_cloud_cockpit.v1` — Top 35 consensus, watchlist items, low-zone block, buy/sell lists, run metadata. Regenerated each scheduled run.
+- [Cloud cockpit (HTML)](https://changhus.github.io/daily-stock-analysis-tw/): Human-readable dashboard for the same bundle; dated archives under `archive/DSA_Cockpit_<trade_date>.html`.
+- Radar bridge (upstream input, not produced here): DSA syncs [tw-stock-radar](https://changhus.github.io/tw-stock-radar/) each run — its `radar_dsa_bridge.v1` JSON export (local fallback `radar_screener_latest.json`) or its Pages HTML, parsed by `radar_compare_service.py` / `radar_html_bridge.py`. The bridge carries Radar Top 100 picks and the shared watchlist groups (自選股1..5).
+
+## Data sources
+
+- Quotes / daily K / 60-min K: yfinance (Yahoo v8 chart; 60-min range `3mo`, kept separate from the daily SQLite table).
+- TWSE/TPEx market data: `data_provider/tw_exchange_batch_fetcher.py`, `tw_market_stats_fetcher.py`, `tw_institutional_fetcher.py`.
+- Options sentiment: TAIFEX official PCR table (`https://www.taifex.com.tw/cht/3/pcRatio`) via `data_provider/taifex_pcr_fetcher.py`; VIX (`^VIX`) via `cross_asset_context_service`.
+- LLM analysis: Groq primary (multi-model pool) + Gemini fallback; degrades cleanly to deterministic quant scoring when no API keys are set.
+- Radar Top 100: [tw-stock-radar](https://changhus.github.io/tw-stock-radar/) Pages site (bridge JSON or HTML).
+
+## Scoring and signals (overview)
+
+- Primary engine: DayTrader quant engine with 10,000 Monte Carlo replays; auxiliary cloud LLM batch maps score to advice (≥68 買進, 50–67 觀望, <50 賣出). Consensus Top 35 merges both engines with Radar.
+- Buy list: market layer + stock layer + risk layer must all pass. Sell list: any single trigger fires.
+- Watchlist: `STOCK_LIST` env var (default 10 TW large caps); Radar watchlist groups are shared through the bridge (`extract_shared_watchlist`).
+- 60-min K is stored separately and never written into the daily SQLite `StockDaily` table.
+
+## 三刀流 (60-min three-sword flow)
+
+- Lines (fixed numbers and colors): 張飛 20MA blue `#3b82f6` (most sensitive) / 關羽 60MA green `#22c55e` (bull/bear watershed) / 劉備 240MA orange `#f59e0b` (slowest, most weight).
+- Taiwan adaptation: the TW session (09:00–13:30) yields ~4 full 60-min bars per day plus a 30-min tail bar, so 240MA ≈ 53–60 trading days ≈ 季線 (quarterly line).
+- Confirmation in three steps: 跌破小綠 (price breaks below 60MA) → no long positions; 收復小橘 (price recovers 240MA) → short side ends; 多頭排列 (price > 20MA > 60MA > 240MA) → go long.
+- Data limit: Yahoo 60-min lookback is ~60 days, so 240 bars may not be fully available; when MA240 cannot be computed the stock reports 資料不足 (insufficient data) — numbers are never fabricated.
+
+## Low zone (TAIFEX PCR + VIX) — provisional thresholds
+
+- Panic zone (恐慌區): volume PCR 5-day average ≥ 1.10. Capitulation day (投降日): single-day volume PCR ≥ 1.22 AND VIX ≥ 30 that day. OI PCR is display-only reference, never a confirmation condition.
+- Calibration: radar-side 709 trading days (2024-01-02..2026-12-07), FinMind `TaiwanOptionDaily` (TXO) volume ratio, percentile method — panic = 5-day MA p90, capitulation = daily p95. DSA uses the same numbers as tw-stock-radar; DSA's own fetcher reads the same underlying TAIFEX official PCR table.
+- ⚠️ NOT VALIDATED as a Taiwan bottom signal (尚未驗證、不得單獨作為買進依據): radar's forward-return check found the opposite of the CBOE logic — the three crash days never reached the capitulation line (2024-08-05 single-day PCR 0.69, 2025-04-07 0.91, 2026-07-29 1.00); 5-day MA ≥ 1.10 showed only a mild 20-day forward edge and no 5-day edge. Thresholds stay PROVISIONAL (暫定、待校準).
+- Do NOT apply CBOE thresholds (0.9 / 1.0 / 1.2) to TAIFEX data; they describe US options. Thresholds are configurable via `TAIFEX_PCR_PANIC_MA5`, `TAIFEX_PCR_CAPITULATION_DAY`, `LOW_ZONE_VIX_CAPITULATION` (30), `LOW_ZONE_VIX_ELEVATED` (20). (`TAIFEX_PCR_OI_CONFIRM` was removed; OI PCR is display-only.)
+- Detail, distribution, and forward check: [src/services/low_zone_service.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/low_zone_service.py) and [CLOUD_COCKPIT_SETUP.md](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/CLOUD_COCKPIT_SETUP.md); radar calibration note is `docs/LOW_ZONE_CALIBRATION.md` in tw-stock-radar.
+
+## Holdings privacy
+
+- Holdings live only on the local machine / local Drive (SQLite `holdings`, `holdings.yaml`) and are NEVER uploaded to the cloud, written into the HTML/JSON output, or committed to the repo.
+- Cloud runs never read holdings: `DSA_ENABLE_LOCAL_HOLDINGS` defaults to off (0); `DSA_HOLDINGS_PATH` / `RADAR_LOCAL_ROOT` are local-only env vars and must not be put in GitHub Actions Secrets/Variables.
+- The shared watchlist (`STOCK_LIST`, Radar watchlist groups) is public configuration; holdings are not.
+
+## Generation and publishing
+
+- Schedule: GitHub Actions, Mon–Fri Taipei 11:30 intraday (`30 3 * * 1-5` UTC) and 16:45 post-market (`45 8 * * 1-5` UTC), plus push-triggered runs on cockpit paths and manual `workflow_dispatch`.
+- Flow: `scripts/run_cloud_cockpit.py --output-dir outputs/pages` → `write_cloud_cockpit_pages()` writes `index.html`, `cloud_cockpit_latest.json`, archive HTML, `.nojekyll` → `_publish_pages_llms_txt()` copies repo-root `llms.txt` / `llms-full.txt` into `outputs/pages/` → `upload-pages-artifact` + `deploy-pages` publishes the directory to `https://changhus.github.io/daily-stock-analysis-tw/`.
+- Workflow file: [.github/workflows/tw-cloud-cockpit.yml](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/.github/workflows/tw-cloud-cockpit.yml).
+- Tests: `python -m pytest -m "not network"` (deterministic offline tests, incl. `tests/test_cloud_cockpit.py`); `python -m py_compile` for changed files; `python scripts/check_english_logs.py` for log language.

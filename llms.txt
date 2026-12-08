@@ -1,0 +1,47 @@
+# daily-stock-analysis-tw
+
+> Taiwan-stock (TWSE/TPEx) AI analysis cockpit: daily quant + LLM consensus on a shared watchlist, published as a static GitHub Pages dashboard.
+
+## Docs
+
+- [AGENTS.md](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/AGENTS.md): AI collaboration rules for this repo (single source of truth; code wins on conflict).
+- [README.md](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/README.md): Project overview and quick start.
+- [CLOUD_COCKPIT_SETUP.md](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/CLOUD_COCKPIT_SETUP.md): Cloud cockpit setup, environment variables, and schedule.
+- [docs/CHANGELOG.md](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/docs/CHANGELOG.md): Release changelog.
+
+## Live dashboard (machine-readable first)
+
+- [Cloud cockpit (HTML)](https://changhus.github.io/daily-stock-analysis-tw/): Latest Top 35 + watchlist dashboard.
+- [cloud_cockpit_latest.json](https://changhus.github.io/daily-stock-analysis-tw/cloud_cockpit_latest.json): Latest bundle, schema `dsa_cloud_cockpit.v1` (top35, watchlist, low zone, buy/sell lists).
+- [llms-full.txt](https://changhus.github.io/daily-stock-analysis-tw/llms-full.txt): Extended version of this index, with data sources, signals, and rules.
+
+## Key files
+
+- [main.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/main.py): Local analysis entry point.
+- [scripts/run_cloud_cockpit.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/scripts/run_cloud_cockpit.py): Cloud entry; `run_cloud_cockpit()` syncs Radar, runs analysis, and writes `outputs/pages/` (also copies this `llms.txt` and `llms-full.txt` into the published site).
+- [src/services/cloud_cockpit_renderer.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/cloud_cockpit_renderer.py): `write_cloud_cockpit_pages()` writes `index.html`, `cloud_cockpit_latest.json`, dated archive HTML, and `.nojekyll`.
+- [src/services/day_trader_engine.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/day_trader_engine.py): DayTrader primary engine (10,000 Monte Carlo replays).
+- [src/services/radar_compare_service.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/radar_compare_service.py): Dual-engine comparison and shared watchlist (`extract_shared_watchlist`); Radar bridge schema `radar_dsa_bridge.v1`.
+- [src/services/low_zone_service.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/low_zone_service.py): Low-zone service (TAIFEX PCR + VIX panic / capitulation detection).
+- [src/services/sixty_min_trend_service.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/sixty_min_trend_service.py): 60-min K 三刀流 (three-sword flow) trend service.
+- [src/services/buy_sell_list_service.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/services/buy_sell_list_service.py): One-click buy list (all three layers pass) and sell list (any trigger).
+- [data_provider/taifex_pcr_fetcher.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/data_provider/taifex_pcr_fetcher.py): TAIFEX pcRatio page fetcher.
+
+## Config
+
+- [src/config.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/src/config.py): `Config`, env-driven; watchlist comes from `STOCK_LIST`.
+- [.env.example](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/.env.example): Config template, including `TAIFEX_PCR_*` and `LOW_ZONE_VIX_*` thresholds.
+
+## Pipeline and schedule
+
+- [.github/workflows/tw-cloud-cockpit.yml](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/.github/workflows/tw-cloud-cockpit.yml): Mon–Fri Taipei 11:30 / 16:45; runs `scripts/run_cloud_cockpit.py --output-dir outputs/pages`, then `upload-pages-artifact` + `deploy-pages`.
+- [scripts/check_english_logs.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/scripts/check_english_logs.py): Log-language check (run logs are concise English).
+
+## Related project
+
+- [tw-stock-radar](https://changhus.github.io/tw-stock-radar/): Radar Top 100 source; each DSA run syncs its `radar_dsa_bridge.v1` export (or HTML bridge) and shares its watchlist groups.
+
+## Notes
+
+- Holdings are local-only (SQLite / local Drive) and never published or committed; cloud runs never read holdings.
+- See [llms-full.txt](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/llms-full.txt) for data sources, scoring, 三刀流 rules, and low-zone thresholds.

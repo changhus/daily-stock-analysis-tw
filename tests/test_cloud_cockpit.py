@@ -12,6 +12,7 @@ import unittest
 from scripts.run_cloud_cockpit import (
     DEFAULT_GEMINI_PRIMARY_MODEL,
     DEFAULT_GROQ_PRIMARY_MODEL,
+    _publish_pages_llms_txt,
     configure_cloud_llm_env,
     format_cloud_notification_markdown,
     is_within_taipei_notify_window,
@@ -344,6 +345,39 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         md = format_cloud_notification_markdown(bundle)
         self.assertIn("低位區", md)
         self.assertIn("一鍵選", md)
+
+
+class TestPublishPagesLlmsTxt(unittest.TestCase):
+    def test_copies_repo_root_llms_files_into_pages_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "pages"
+            out_dir.mkdir()
+            _publish_pages_llms_txt(out_dir)
+            for name in ("llms.txt", "llms-full.txt"):
+                copied = out_dir / name
+                self.assertTrue(copied.is_file())
+                self.assertEqual(
+                    copied.read_text(encoding="utf-8"),
+                    (Path(__file__).resolve().parent.parent / name).read_text(encoding="utf-8"),
+                )
+            self.assertIn("daily-stock-analysis-tw", (out_dir / "llms.txt").read_text(encoding="utf-8"))
+
+    def test_missing_source_does_not_raise(self) -> None:
+        # Best-effort publishing: missing repo-root files only log a warning.
+        import scripts.run_cloud_cockpit as runner
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "pages"
+            out_dir.mkdir()
+            empty_root = Path(tmp) / "empty-root"
+            empty_root.mkdir()
+            original_root = runner.REPO_ROOT
+            try:
+                runner.REPO_ROOT = empty_root
+                _publish_pages_llms_txt(out_dir)  # must not raise
+            finally:
+                runner.REPO_ROOT = original_root
+            self.assertEqual(list(out_dir.iterdir()), [])
 
 
 if __name__ == "__main__":
