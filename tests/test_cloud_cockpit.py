@@ -1180,6 +1180,19 @@ class TestKpiPoolReconciliation(unittest.TestCase):
         self.assertNotIn('<html lang="zh-Hant" data-theme="dark"', html_text)
         self.assertIn("function effectiveTheme()", html_text)
         self.assertIn("function svgThemeColors()", html_text)
+        # Table mode: full-width table, hidden detail pane, compaction.
+        # (isTableMode() / row-click behaviour is runtime JS, covered by
+        # jsdom; assert the CSS + wiring strings here.)
+        self.assertIn(".split-wrap.table {", html_text)
+        self.assertIn(".split-wrap.table #detail-pane { display: none; }", html_text)
+        self.assertIn(".split-wrap.table table { font-size: 0.72rem; }", html_text)
+        self.assertIn("function isTableMode()", html_text)
+        self.assertIn('wrap.classList.toggle("table", isTableMode());', html_text)
+        self.assertIn('var inTableRow = isTableMode()', html_text)
+        # dview/wview toggles must re-apply the view mode (the table class
+        # depends on dualView/wlView, not just viewMode).
+        self.assertIn('state.dualView = b.getAttribute("data-dview"); applyViewMode();', html_text)
+        self.assertIn('state.wlView = b.getAttribute("data-wview"); applyViewMode();', html_text)
 
 
 if __name__ == "__main__":

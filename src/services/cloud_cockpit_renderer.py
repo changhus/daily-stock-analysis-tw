@@ -1154,6 +1154,30 @@ def render_cloud_cockpit_html(
     grid-template-columns: 1fr;
   }}
   .split-wrap.wall #detail-pane {{ display: none; }}
+  /* Table mode (量化表): the horizontal table takes the full content
+     width; the right detail pane hides. The default .split-wrap reserves
+     a fixed 480px detail column even when it shows only the empty
+     placeholder — at ~1543px that left ~1009px for a 14-column table
+     whose intrinsic width is ~1200px, so the last columns scrolled off
+     inside .table-wrap (PE/外投 clipped mid-value). Clicking a row
+     switches to room mode with that stock's detail (same as wall cards).
+     Card mode keeps the split pane (cards left, detail right), so this
+     applies only when the rendered list is a horizontal table. The
+     divergence board is deliberately excluded: its items open their
+     detail in the right pane, and hiding the pane there would break
+     click-to-detail with no room mode to fall back to. */
+  .split-wrap.table {{
+    grid-template-columns: 1fr;
+  }}
+  .split-wrap.table #detail-pane {{ display: none; }}
+  /* Table-mode compaction (same scope, so room/wall/card/divergence are
+     untouched): the 14-column table's conservative intrinsic width is
+     ~1575px at the base 0.76rem/6px padding, just over the ~1503px a
+     1543px viewport leaves; 0.72rem + 4px side padding brings the same
+     upper-bound estimate to ~1440px. The 1366px display mode already
+     uses 6px 4px / 0.73rem as precedent. */
+  .split-wrap.table table {{ font-size: 0.72rem; }}
+  .split-wrap.table th, .split-wrap.table td {{ padding: 6px 4px; }}
   .wall-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); gap: 12px; }}
   .wall-card {{
     background: var(--surface);
@@ -3225,7 +3249,7 @@ def render_cloud_cockpit_html(
       b.addEventListener("click", function() {{ state.dualFilter = b.getAttribute("data-cval"); renderAll(); }});
     }});
     document.querySelectorAll("[data-dview]").forEach(function(b) {{
-      b.addEventListener("click", function() {{ state.dualView = b.getAttribute("data-dview"); renderContent(); renderToolbar(); }});
+      b.addEventListener("click", function() {{ state.dualView = b.getAttribute("data-dview"); applyViewMode(); renderContent(); renderToolbar(); }});
     }});
     var indEl = document.getElementById("sel-dual-ind");
     if (indEl) indEl.addEventListener("change", function() {{ state.dualIndustry = indEl.value; renderContent(); }});
@@ -3248,7 +3272,7 @@ def render_cloud_cockpit_html(
       b.addEventListener("click", function() {{ state.wlFilter = b.getAttribute("data-cval"); renderAll(); }});
     }});
     document.querySelectorAll("[data-wview]").forEach(function(b) {{
-      b.addEventListener("click", function() {{ state.wlView = b.getAttribute("data-wview"); renderContent(); renderToolbar(); }});
+      b.addEventListener("click", function() {{ state.wlView = b.getAttribute("data-wview"); applyViewMode(); renderContent(); renderToolbar(); }});
     }});
     var srchEl = document.getElementById("inp-wl-search");
     if (srchEl) srchEl.addEventListener("input", function() {{ state.wlSearch = srchEl.value; renderContent(); }});
@@ -4173,11 +4197,22 @@ def render_cloud_cockpit_html(
   function isWallMode() {{
     return state.viewMode === "wall" && state.tab !== "divergence";
   }}
+  /* Table mode renders a horizontal table (not cards): the table needs
+     the full content width, so the detail pane hides (see .split-wrap.table).
+     Card mode keeps the split pane, and the divergence board / workbench
+     keep their current layout (their items open detail in the right pane). */
+  function isTableMode() {{
+    if (state.workbench) return false;
+    if (state.tab === "divergence") return false;
+    if (state.tab === "watchlist") return state.viewMode === "table" && state.wlView === "table";
+    return state.viewMode === "table" && state.dualView === "table";
+  }}
   function applyViewMode() {{
     var wrap = document.querySelector(".split-wrap");
     if (wrap) {{
       wrap.classList.toggle("room", isRoomMode());
       wrap.classList.toggle("wall", isWallMode());
+      wrap.classList.toggle("table", isTableMode());
     }}
     /* The switcher sits directly above the list it switches; it has
        nothing to switch on the divergence board or the one-click
@@ -4396,8 +4431,11 @@ def render_cloud_cockpit_html(
         var dCode = detailEl.getAttribute("data-open-detail") || detailEl.getAttribute("data-code");
         if (dCode) {{
           /* Wall card click (mirror radar): leave the wall, open the
-             split room with this stock's detail on the right. */
-          if (detailEl.closest && detailEl.closest(".wall-card")) {{
+             split room with this stock's detail on the right. Same for a
+             table-row click in table mode: the table is full-width there
+             (detail pane hidden), so open the room to show the detail. */
+          var inTableRow = isTableMode() && detailEl.closest && detailEl.closest("tr[data-open-detail]");
+          if ((detailEl.closest && detailEl.closest(".wall-card")) || inTableRow) {{
             state.viewMode = "room";
             applyViewMode();
             renderToolbar();
