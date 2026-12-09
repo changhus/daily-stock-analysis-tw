@@ -412,19 +412,17 @@ def _load_tw_lookup_caches() -> tuple[Dict[str, str], Dict[str, str]]:
         return _TW_CODE_LOOKUP_CACHE, _TW_NAME_LOOKUP_CACHE
 
 
-# TWSE-listed stocks the bundled stock index maps to the WRONG market
-# (TPEx / .TWO). Verified TWSE 上市: 3529 力旺, 5274 信驊, 6245 立端,
-# 6590 普鴻. The index payload itself needs a separate data fix (it
-# returns .TWO for all four, and the bundled loader even prefers .TWO
-# when only one suffix is present); until then these overrides win over
-# resolve_tw_stock_code() at every call site that consults them, so a
-# stale radar bridge or watchlist entry can never split one stock into
-# .TW / .TWO twins again.
+# Canonical market-suffix overrides for stocks frequently mis-labeled by
+# stale external watchlists/bridges. Verified TPEx 上櫃 (.TWO) via Yahoo v8
+# (307 hourly bars on .TWO; HTTP 404 on .TW): 3529 力旺, 5274 信驊,
+# 6245 立端, 6590 普鴻. Keeping the existing constant name so callers stay
+# backwards-compatible while normalizing stale .TW/.TWO inputs to one
+# canonical symbol with zero twins.
 TWSE_LISTED_SUFFIX_OVERRIDES: Dict[str, str] = {
-    "3529": "3529.TW",
-    "5274": "5274.TW",
-    "6245": "6245.TW",
-    "6590": "6590.TW",
+    "3529": "3529.TWO",
+    "5274": "5274.TWO",
+    "6245": "6245.TWO",
+    "6590": "6590.TWO",
 }
 
 

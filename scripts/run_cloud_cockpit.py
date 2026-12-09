@@ -622,6 +622,15 @@ def apply_daytrader_primary_layer(
                 "radar_rev_cum_yoy",
                 "radar_foreign_5d",
                 "radar_trust_5d",
+                "radar_dealer_5d",
+                "radar_total_5d",
+                "chips_latest_date",
+                "chips_1d",
+                "chips_windows",
+                "chips_days",
+                "chips_daily_60d",
+                "radar_reasons",
+                "radar_theme_tags",
                 "inst_streak_days",
                 "inst_streak_label",
                 "orange_highlight",
@@ -670,6 +679,14 @@ def apply_daytrader_primary_layer(
     comparison["top35"] = non_disposal[:35]
     comparison["top100"] = non_disposal[:100]
 
+    pool_counts = _combined_pool_counts({"all_items": all_items, "watchlist_items": wl_items})
+    pool_map: Dict[str, Dict[str, Any]] = {}
+    for _it in all_items + wl_items:
+        _sc = str(_it.get("stock_code") or "").upper()
+        if _sc and _sc not in pool_map:
+            pool_map[_sc] = _it
+    pool_vals = list(pool_map.values())
+
     cmp_sum = dict(comparison.get("summary") or {})
     cmp_sum.update({
         # Cockpit top35/top100 are the risk-sorted non-disposal slices
@@ -680,13 +697,19 @@ def apply_daytrader_primary_layer(
         "top35_count": len(comparison["top35"]),
         "top100_count": len(comparison["top100"]),
         "dual_covered_count": cmp_sum.get("dual_covered_count") or cmp_sum.get("top100_count") or 0,
-        "dt_covered_count": sum(1 for x in all_items if x.get("dt_final_score") is not None),
-        "dt_pass_count": sum(1 for x in all_items if x.get("dt_risk_verdict") == "PASS"),
-        "dt_warn_count": sum(1 for x in all_items if x.get("dt_risk_verdict") == "WARN"),
-        "dt_block_count": sum(1 for x in all_items if x.get("dt_risk_verdict") == "BLOCK"),
-        "dt_triggered_count": sum(1 for x in all_items if x.get("dt_entry_status") == "triggered"),
-        "dt_positive_ev_count": sum(1 for x in all_items if isinstance(x.get("dt_tm"), dict) and (x["dt_tm"].get("avg_R") or 0) > 0),
-        "dt_orb_count": sum(1 for x in all_items if isinstance(x.get("dt_orb"), dict) and x["dt_orb"].get("triggered")),
+        # Unified full-pool DayTrader KPI counts (all_items + watchlist_items,
+        # deduped by stock code, disposal-precedence disjoint partition):
+        # matches page KPI cards and push summary exactly.
+        "dt_pool_total": pool_counts["total"],
+        "dt_no_data_count": pool_counts["no_data"],
+        "dt_covered_count": sum(1 for x in pool_vals if x.get("dt_final_score") is not None),
+        "dt_pass_count": pool_counts["pass"],
+        "dt_warn_count": pool_counts["warn"],
+        "dt_block_count": pool_counts["block"],
+        "dt_triggered_count": pool_counts["triggered"],
+        "dt_tm_edge_count": pool_counts["tm_edge"],
+        "dt_positive_ev_count": sum(1 for x in pool_vals if isinstance(x.get("dt_tm"), dict) and (x["dt_tm"].get("avg_R") or 0) > 0),
+        "dt_orb_count": sum(1 for x in pool_vals if isinstance(x.get("dt_orb"), dict) and x["dt_orb"].get("triggered")),
     })
     comparison["summary"] = cmp_sum
 
@@ -877,9 +900,9 @@ def _run_compact_groq_aux_batch(
             )
 
         prompt = (
-            "你是台股交易輔助分析師，請根據以下 DayTrader 主引擎實測數據，對每檔股票給出精簡繁體中文戰術輔助點評。\n"
+            "你是台股交易輔助分析師，請根據以下 DayTrader 主引擎實測數據，對每檔股票給出精簡 3 點結構化繁體中文點評（結論｜操作重點｜風險提醒，共 55~90 字）。\n"
             "嚴格規則：若風控為 BLOCK，score 必須 <=45 且 advice 必為 賣出；僅輸出純 JSON 陣列，不要任何多餘文字或 markdown：\n"
-            '[{"code":"2330.TW","score":72,"advice":"買進|觀望|賣出","summary":"25~45字繁中精要點評"}]\n\n'
+            '[{"code":"2330.TW","score":72,"advice":"買進|觀望|賣出","summary":"結論：...｜操作：...｜風險：..."}]\n\n'
             + "\n".join(stock_lines)
         )
 
@@ -894,7 +917,7 @@ def _run_compact_groq_aux_batch(
                 "model": m,
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": 0.2,
-                "max_tokens": 700,
+                "max_tokens": 900,
             }
             if m.startswith("qwen/"):
                 body_dict["reasoning_effort"] = "none"
@@ -1133,6 +1156,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     radar_watchlist_entries: List[Dict[str, Any]] = []
     radar_groups_by_code: Dict[str, List[str]] = {}
     radar_series_by_code: Dict[str, Dict[str, Any]] = {}
+    radar_wl_chips_by_code: Dict[str, Dict[str, Any]] = {}
     try:
         from src.services.radar_compare_service import extract_shared_watchlist
         from src.storage import RadarCompareSnapshot, get_db
@@ -1152,6 +1176,10 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 # Canonical shared watchlist (radar bridge export or HTML bridge).
                 radar_watchlist_entries = extract_shared_watchlist(snap_payload)
                 radar_series_by_code = dict(snap_payload.get("radar_series_by_code") or {})
+                for raw_k, raw_v in (snap_payload.get("watchlist_chips_60d") or {}).items():
+                    norm_k = _normalize_tw_code_simple(raw_k)
+                    if norm_k and isinstance(raw_v, dict):
+                        radar_wl_chips_by_code[norm_k] = raw_v
                 for entry in radar_watchlist_entries:
                     radar_groups_by_code[entry["stock_code"]] = list(entry.get("groups") or [])
     except Exception as snap_exc:
@@ -1297,6 +1325,31 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 item["dividend_yield"] = r_ser.get("dividend_yield")
             if r_ser.get("name") and (not item.get("stock_name") or item.get("stock_name") == item.get("base_code")):
                 item["stock_name"] = r_ser["name"]
+        wl_ch = radar_wl_chips_by_code.get(sc) or {}
+        if wl_ch:
+            if not item.get("chips_daily_60d") and wl_ch.get("chips_daily_60d"):
+                item["chips_daily_60d"] = list(wl_ch["chips_daily_60d"])
+            if not item.get("chips_windows") and wl_ch.get("chips_windows"):
+                item["chips_windows"] = dict(wl_ch["chips_windows"])
+            if not item.get("chips_days") and wl_ch.get("chips_days"):
+                item["chips_days"] = int(wl_ch["chips_days"])
+            if not item.get("chips_latest_date") and wl_ch.get("latest_date"):
+                item["chips_latest_date"] = str(wl_ch["latest_date"])
+            if item.get("chips_1d") is None and wl_ch.get("latest_date"):
+                item["chips_1d"] = {
+                    "foreign": wl_ch.get("foreign_1d_lots"),
+                    "trust": wl_ch.get("trust_1d_lots"),
+                    "dealer": wl_ch.get("dealer_1d_lots"),
+                    "total": wl_ch.get("total_1d_lots"),
+                }
+            if item.get("radar_foreign_5d") is None and wl_ch.get("foreign_5d_lots") is not None:
+                item["radar_foreign_5d"] = wl_ch.get("foreign_5d_lots")
+            if item.get("radar_trust_5d") is None and wl_ch.get("trust_5d_lots") is not None:
+                item["radar_trust_5d"] = wl_ch.get("trust_5d_lots")
+            if item.get("radar_dealer_5d") is None and wl_ch.get("dealer_5d_lots") is not None:
+                item["radar_dealer_5d"] = wl_ch.get("dealer_5d_lots")
+            if item.get("radar_total_5d") is None and wl_ch.get("total_5d_lots") is not None:
+                item["radar_total_5d"] = wl_ch.get("total_5d_lots")
 
     comparison = build_dual_engine_comparison(
         watchlist_codes=watchlist_codes,

@@ -82,6 +82,23 @@ def build_cloud_cockpit_bundle(
         if _code and _code not in _pool:
             _pool[_code] = _it
     _pool_items = list(_pool.values())
+    _pool_pass = sum(1 for _it in _pool_items if _it.get("dt_risk_verdict") == "PASS" and not _it.get("is_disposal"))
+    _pool_warn = sum(1 for _it in _pool_items if _it.get("dt_risk_verdict") == "WARN" and not _it.get("is_disposal"))
+    _pool_block = sum(1 for _it in _pool_items if _it.get("dt_risk_verdict") == "BLOCK" or _it.get("is_disposal"))
+    _pool_no_data = sum(1 for _it in _pool_items if not _it.get("dt_risk_verdict") and not _it.get("is_disposal"))
+    _pool_triggered = sum(1 for _it in _pool_items if _it.get("dt_entry_status") == "triggered")
+    _pool_covered = sum(1 for _it in _pool_items if _it.get("dt_final_score") is not None)
+    cmp_summary = dict(cmp_summary)
+    if _pool_items:
+        cmp_summary.update({
+            "dt_pool_total": len(_pool_items),
+            "dt_no_data_count": _pool_no_data,
+            "dt_covered_count": _pool_covered,
+            "dt_pass_count": _pool_pass,
+            "dt_warn_count": _pool_warn,
+            "dt_block_count": _pool_block,
+            "dt_triggered_count": _pool_triggered,
+        })
 
     return {
         "schema_version": "dsa_cloud_cockpit.v1",
@@ -1082,7 +1099,18 @@ def render_cloud_cockpit_html(
     max-height: none;
     overflow-y: visible;
   }}
-  .split-wrap.room #detail-pane .detail-grid {{ grid-template-columns: 1.35fr 1fr; }}
+  .split-wrap.room #detail-pane .detail-grid {{ grid-template-columns: 1.25fr 1fr; align-items: start; }}
+  .detail-col-stack {{ display: flex; flex-direction: column; gap: 10px; min-width: 0; }}
+  .chips-scroll {{ max-height: 210px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; margin-top: 6px; scrollbar-width: thin; }}
+  .chips-tbl {{ width: 100%; border-collapse: collapse; font-size: 0.74rem; }}
+  .chips-tbl th, .chips-tbl td {{ padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }}
+  .chips-tbl th:first-child, .chips-tbl td:first-child {{ text-align: left; }}
+  .chips-tbl thead th {{ position: sticky; top: 0; background: var(--surface-2); z-index: 1; font-weight: 700; color: var(--muted); }}
+  .chips-pill-row {{ display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }}
+  .chips-pill {{ font-size: 0.72rem; padding: 3px 6px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); }}
+  .groq-points {{ display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; color: var(--text-2); line-height: 1.5; }}
+  .groq-pt {{ padding: 4px 7px; border-radius: 6px; background: var(--surface-2); border-left: 3px solid var(--accent); }}
+  .wall-ohlc {{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.72rem; }}
   @media (min-width: 1600px) {{
     .split-wrap.room {{ grid-template-columns: 360px minmax(0, 1fr); }}
   }}
@@ -3777,6 +3805,111 @@ def render_cloud_cockpit_html(
     '</div>';
   }}
 
+  function fmtSignedLotsHtml(v) {{
+    var n = num(v);
+    if (n === null) return '<span class="muted">--</span>';
+    var cls = n > 0 ? "tw-up" : (n < 0 ? "tw-down" : "muted");
+    return '<span class="' + cls + '">' + (n > 0 ? "+" : "") + Math.round(n).toLocaleString() + '</span>';
+  }}
+
+  function renderGroqPointsHtml(comment, it) {{
+    var txt = String(comment || "").trim();
+    var parts = txt ? txt.split(/[｜|]/).map(function(s) {{ return s.trim(); }}).filter(Boolean) : [];
+    var body = parts.length > 1
+      ? '<div class="groq-points">' + parts.map(function(p) {{ return '<div class="groq-pt">' + escHtml(p) + '</div>'; }}).join("") + '</div>'
+      : '<div style="font-size:0.78rem;color:var(--text-2);line-height:1.5;">' + escHtml(txt || "尚無 DSA AI 輔助點評") + '</div>';
+    var reasons = Array.isArray(it.radar_reasons) ? it.radar_reasons.slice(0, 4) : [];
+    var reasonHtml = reasons.length
+      ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;">' + reasons.map(function(r) {{ return '<span class="badge b-muted" style="font-size:0.7rem;">' + escHtml(r) + '</span>'; }}).join("") + '</div>'
+      : '';
+    return body + reasonHtml;
+  }}
+
+  function renderChips60dPanel(it) {{
+    var daily = Array.isArray(it.chips_daily_60d) ? it.chips_daily_60d : [];
+    var wins = (it.chips_windows && typeof it.chips_windows === "object") ? it.chips_windows : {{}};
+    var latestDt = String(it.chips_latest_date || (daily.length ? daily[daily.length - 1][0] : "") || "");
+    var nowTpe = new Date(Date.now() + 8 * 3600 * 1000);
+    var tpeYmd = nowTpe.toISOString().slice(0, 10);
+    var isIntradayTpe = (nowTpe.getUTCDay() >= 1 && nowTpe.getUTCDay() <= 5) && (nowTpe.getUTCHours() * 60 + nowTpe.getUTCMinutes() < 15 * 60 + 30);
+    var statusTxt = "";
+    if (latestDt && latestDt === tpeYmd) {{
+      statusTxt = '✅ 當日盤後官方公告（' + escHtml(latestDt) + ' · TWSE／TPEx 三大法人＋自營）';
+    }} else if (isIntradayTpe) {{
+      statusTxt = '⏱️ 盤中無官方即時法人流（約 15:30 公告）；下方為最新公告日 <b>' + escHtml(latestDt || "--") + '</b> 官方籌碼，盤中請搭配上方即時價量。';
+    }} else {{
+      statusTxt = '🏛️ 最新官方公告日：<b>' + escHtml(latestDt || "--") + '</b>（共 ' + (daily.length || it.chips_days || 0) + ' 交易日）';
+    }}
+
+    var pills = [];
+    var winKeys = [["1", "最新1日"], ["5", "近5日"], ["20", "近20日"], ["60", "近60日"]];
+    winKeys.forEach(function(pair) {{
+      var wk = pair[0], lbl = pair[1];
+      var arr = wins[wk];
+      if (Array.isArray(arr) && arr.length >= 2) {{
+        var f = arr[0], t = arr[1], d = arr.length >= 4 ? arr[3] : null, tot = arr.length >= 5 ? arr[4] : (f + t + (d || 0));
+        pills.push('<div class="chips-pill mono"><b>' + lbl + '</b> 外' + fmtSignedLotsHtml(f) + ' 投' + fmtSignedLotsHtml(t) + (d !== null ? (' 自' + fmtSignedLotsHtml(d)) : '') + ' 合<b>' + fmtSignedLotsHtml(tot) + '</b></div>');
+      }}
+    }});
+    if (!pills.length) {{
+      var f5 = num(it.radar_foreign_5d);
+      var t5 = num(it.radar_trust_5d);
+      var d5 = num(it.radar_dealer_5d);
+      if (f5 !== null || t5 !== null || d5 !== null) {{
+        var tot5 = (f5 || 0) + (t5 || 0) + (d5 || 0);
+        pills.push('<div class="chips-pill mono"><b>近5日</b> 外' + fmtSignedLotsHtml(f5) + ' 投' + fmtSignedLotsHtml(t5) + (d5 !== null ? (' 自' + fmtSignedLotsHtml(d5)) : '') + ' 合<b>' + fmtSignedLotsHtml(tot5) + '</b></div>');
+      }}
+    }}
+
+    var tableHtml = "";
+    if (daily.length) {{
+      var rev = daily.slice(-60).reverse();
+      tableHtml = '<div class="chips-scroll"><table class="chips-tbl"><thead><tr><th>日期</th><th>外資</th><th>投信</th><th>自營</th><th>合計</th></tr></thead><tbody>' +
+        rev.map(function(r) {{
+          return '<tr><td class="mono">' + escHtml(r[0]) + '</td>' +
+            '<td class="mono">' + fmtSignedLotsHtml(r[1]) + '</td>' +
+            '<td class="mono">' + fmtSignedLotsHtml(r[2]) + '</td>' +
+            '<td class="mono">' + fmtSignedLotsHtml(r[3]) + '</td>' +
+            '<td class="mono"><b>' + fmtSignedLotsHtml(r[4]) + '</b></td></tr>';
+        }}).join("") +
+      '</tbody></table></div>';
+    }} else {{
+      tableHtml = '<div class="muted" style="font-size:0.74rem;margin-top:6px;">尚無近 60 日逐日三大法人明細（待下次 Radar 同步更新）。</div>';
+    }}
+
+    return '<div class="detail-panel">' +
+      '<div class="detail-panel-title"><span>🏛️ 近 60 日三大法人＋自營買賣超（張）</span><span class="muted" style="font-size:0.7rem;">' + (daily.length ? daily.length + '日明細' : '5日摘要') + '</span></div>' +
+      '<div class="muted" style="font-size:0.72rem;line-height:1.4;">' + statusTxt + '</div>' +
+      (pills.length ? '<div class="chips-pill-row">' + pills.join("") + '</div>' : '') +
+      tableHtml +
+    '</div>';
+  }}
+
+  function renderFundamentalsAndTechPanel(it) {{
+    var pe = num(it.pe_ratio != null ? it.pe_ratio : it.radar_pe);
+    var dy = num(it.dividend_yield != null ? it.dividend_yield : it.radar_dividend_yield);
+    var yoy = num(it.radar_rev_yoy);
+    var cumYoy = num(it.radar_rev_cum_yoy);
+    var ma5 = num(it.dt_ma5);
+    var ma20 = num(it.dt_ma20);
+    var ma60 = num(it.dt_ma60);
+    var bias5 = num(it.bias_ma5);
+    var tm = num(it.radar_turnover_m);
+    return '<div class="detail-panel">' +
+      '<div class="detail-panel-title"><span>📊 基本面與技術體質（對齊 Radar）</span><span class="muted" style="font-size:0.72rem;">' + escHtml(it.radar_industry || "") + '</span></div>' +
+      '<div class="metrics-grid">' +
+        '<div class="m-item"><span class="m-k">本益比 PE</span><span class="m-v mono">' + (pe !== null ? pe.toFixed(1) : '--') + '</span></div>' +
+        '<div class="m-item"><span class="m-k">殖利率</span><span class="m-v mono">' + (dy !== null ? dy.toFixed(2) + '%' : '--') + '</span></div>' +
+        '<div class="m-item"><span class="m-k">月營收 YoY</span><span class="m-v mono ' + clsSign(yoy) + '">' + (yoy !== null ? (yoy > 0 ? '+' : '') + yoy.toFixed(1) + '%' : '--') + '</span></div>' +
+        '<div class="m-item"><span class="m-k">累計營收 YoY</span><span class="m-v mono ' + clsSign(cumYoy) + '">' + (cumYoy !== null ? (cumYoy > 0 ? '+' : '') + cumYoy.toFixed(1) + '%' : '--') + '</span></div>' +
+        '<div class="m-item"><span class="m-k">MA5 / MA20</span><span class="m-v mono">' + (ma5 !== null ? ma5.toFixed(1) : '--') + ' / ' + (ma20 !== null ? ma20.toFixed(1) : '--') + '</span></div>' +
+        '<div class="m-item"><span class="m-k">MA60 / MA5乖離</span><span class="m-v mono">' + (ma60 !== null ? ma60.toFixed(1) : '--') + ' / ' + (bias5 !== null ? (bias5 > 0 ? '+' : '') + bias5.toFixed(1) + '%' : '--') + '</span></div>' +
+        '<div class="m-item"><span class="m-k">日成交額</span><span class="m-v mono">' + (tm !== null ? (tm / 100).toFixed(2) + '億' : '--') + '</span></div>' +
+        '<div class="m-item"><span class="m-k">Radar 評分</span><span class="m-v mono">' + (num(it.radar_score) !== null ? num(it.radar_score).toFixed(1) : '--') + '</span></div>' +
+      '</div>' +
+    '</div>';
+  }}
+
   function stockDetailHtml(it) {{
     var base = it.base_code || normBaseCode(it.stock_code);
     var pinned = isPinnedCode(base);
@@ -3854,9 +3987,13 @@ def render_cloud_cockpit_html(
               renderPlanAndSizeRow(it, ePx, sPx, tPx) +
               riskListHtml +
             '</div>' +
-            '<div class="detail-panel">' +
-              '<div class="detail-panel-title"><span>🤖 DSA Groq AI &amp; Radar 輔助分析</span><span>DSA:' + (num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score) !== null ? num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score).toFixed(0) : '--') + ' · Radar:' + (num(it.radar_score) !== null ? num(it.radar_score).toFixed(0) : '--') + '</span></div>' +
-              '<div style="font-size:0.78rem;color:var(--text-2);line-height:1.5;">' + escHtml(dsaComment) + '</div>' +
+            '<div class="detail-col-stack">' +
+              '<div class="detail-panel">' +
+                '<div class="detail-panel-title"><span>🤖 DSA Groq AI &amp; Radar 輔助分析</span><span>DSA:' + (num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score) !== null ? num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score).toFixed(0) : '--') + ' · Radar:' + (num(it.radar_score) !== null ? num(it.radar_score).toFixed(0) : '--') + '</span></div>' +
+                renderGroqPointsHtml(dsaComment, it) +
+              '</div>' +
+              renderChips60dPanel(it) +
+              renderFundamentalsAndTechPanel(it) +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -4123,7 +4260,7 @@ def render_cloud_cockpit_html(
       '<div class="wall-card-top"><div><b>' + escHtml(it.stock_name) + '</b> <span class="mono dim small">' + escHtml(base) + '</span></div>' + renderRiskBadge(it) + '</div>' +
       '<div class="wall-price mono ' + clsSign(it.change_pct) + '">' + fmtPrice(it.price) + ' <span style="font-size:15px;">' + fmtPct(it.change_pct) + '</span></div>' +
       '<div class="wall-svg-box">' + renderWallMiniKlineSvg(it) + '</div>' +
-      '<div class="small mono dim">' + escHtml(ohlcLine) + '</div>' +
+      '<div class="small mono dim wall-ohlc" title="' + escHtml(ohlcLine) + '">' + escHtml(ohlcLine) + '</div>' +
       '<div style="margin-top:6px;display:flex;gap:5px;flex-wrap:wrap;">' + chipTag + ' <span class="badge">主評分 ' + (dtScore !== null ? dtScore.toFixed(1) : '--') + '</span>' + sanDaoLiuBadge(it) + '</div>' +
     '</div>';
   }}

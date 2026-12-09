@@ -109,14 +109,31 @@ def compute_san_dao_liu(
     return result
 
 
+def _alt_tw_symbol(symbol: str) -> Optional[str]:
+    upper = str(symbol or "").strip().upper()
+    if upper.endswith(".TW"):
+        return upper[:-3] + ".TWO"
+    if upper.endswith(".TWO"):
+        return upper[:-4] + ".TW"
+    return None
+
+
 def fetch_sixty_min_closes(
     symbol: str,
     *,
     range_: str = "3mo",
     timeout: float = 15.0,
 ) -> Dict[str, Any]:
-    """Fetch 60-min closes for one Yahoo symbol. Fail-open per symbol."""
+    """Fetch 60-min closes for one Yahoo symbol. Fail-open per symbol, with .TW/.TWO fallback."""
+    used_symbol = symbol
     payload = _yahoo_fetch_json(symbol, rng=range_, interval="60m", timeout=timeout)
+    if not payload:
+        alt = _alt_tw_symbol(symbol)
+        if alt:
+            alt_payload = _yahoo_fetch_json(alt, rng=range_, interval="60m", timeout=timeout)
+            if alt_payload:
+                payload = alt_payload
+                used_symbol = alt
     if not payload:
         return {
             "symbol": symbol, "closes": [], "bars": 0,
@@ -125,7 +142,7 @@ def fetch_sixty_min_closes(
     _, bars = parse_yahoo_chart_bars(payload)
     closes = [float(bar["c"]) for bar in bars]
     return {
-        "symbol": symbol,
+        "symbol": used_symbol,
         "closes": closes,
         "bars": len(closes),
         "last_close": closes[-1] if closes else None,

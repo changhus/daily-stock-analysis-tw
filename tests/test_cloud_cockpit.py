@@ -1007,11 +1007,12 @@ class TestKpiPoolReconciliation(unittest.TestCase):
 
     def test_canonical_tw_code_twse_override_beats_stale_two(self) -> None:
         _canonical_tw_code, _ = self._radar_compare()
-        # Bundled index maps all four to .TWO; the curated TWSE override wins.
+        # Verified TPEx 上櫃 (.TWO) stocks: 3529 力旺, 5274 信驊, 6245 立端, 6590 普鴻.
+        # Stale .TW inputs must normalize to canonical .TWO so zero twins appear.
         for code in ("3529", "5274", "6245", "6590"):
-            self.assertEqual(_canonical_tw_code(code), f"{code}.TW")
-            self.assertEqual(_canonical_tw_code(f"{code}.TWO"), f"{code}.TW")
-            self.assertEqual(_canonical_tw_code(f"{code}.TW"), f"{code}.TW")
+            self.assertEqual(_canonical_tw_code(code), f"{code}.TWO")
+            self.assertEqual(_canonical_tw_code(f"{code}.TWO"), f"{code}.TWO")
+            self.assertEqual(_canonical_tw_code(f"{code}.TW"), f"{code}.TWO")
         # Controls keep their real market: 8415/6199 are TPEx-listed.
         self.assertEqual(_canonical_tw_code("8415"), "8415.TWO")
         self.assertEqual(_canonical_tw_code("6199"), "6199.TWO")
@@ -1027,29 +1028,29 @@ class TestKpiPoolReconciliation(unittest.TestCase):
             "generated_at": "2026-12-09T08:22:10+08:00",
             "trade_date": "2026-12-08",
             "picks": [
-                {"stock_code": "6245.TWO", "name": "立端", "market": "TWO", "score": 80.0},
+                {"stock_code": "6245.TW", "name": "立端", "market": "TW", "score": 80.0},
                 {"stock_code": "2330.TW", "name": "台積電", "market": "TW", "score": 88.0},
             ],
             "industry_top_picks": {
-                "其他業": [{"stock_code": "6245.TWO", "name": "立端", "market": "TWO", "score": 80.0}],
+                "其他業": [{"stock_code": "6245.TW", "name": "立端", "market": "TW", "score": 80.0}],
             },
-            "disposal_codes": ["3529.TWO"],
+            "disposal_codes": ["3529.TW"],
             "notice_codes": [],
             "radar_watchlist": [
-                {"code": "3529", "name": "力旺", "market": "TWO", "groups": ["自選股4"]},
+                {"code": "3529", "name": "力旺", "market": "TW", "groups": ["自選股4"]},
             ],
         }
         norm = normalize_radar_import_json(bridge)
-        self.assertEqual([p["stock_code"] for p in norm["picks"]], ["6245.TW", "2330.TW"])
-        self.assertEqual(norm["disposal_codes"], ["3529.TW"])
+        self.assertEqual([p["stock_code"] for p in norm["picks"]], ["6245.TWO", "2330.TW"])
+        self.assertEqual(norm["disposal_codes"], ["3529.TWO"])
         self.assertEqual(
-            [p["stock_code"] for p in norm["industry_top_picks"]["其他業"]], ["6245.TW"]
+            [p["stock_code"] for p in norm["industry_top_picks"]["其他業"]], ["6245.TWO"]
         )
 
     def test_normalize_tw_code_simple_override(self) -> None:
-        self.assertEqual(_normalize_tw_code_simple("3529"), "3529.TW")
-        self.assertEqual(_normalize_tw_code_simple("3529.TWO"), "3529.TW")
-        self.assertEqual(_normalize_tw_code_simple("6245"), "6245.TW")
+        self.assertEqual(_normalize_tw_code_simple("3529"), "3529.TWO")
+        self.assertEqual(_normalize_tw_code_simple("3529.TW"), "3529.TWO")
+        self.assertEqual(_normalize_tw_code_simple("6245"), "6245.TWO")
         self.assertEqual(_normalize_tw_code_simple("8415"), "8415.TWO")
         self.assertEqual(_normalize_tw_code_simple("2330"), "2330.TW")
 
@@ -1067,7 +1068,7 @@ class TestKpiPoolReconciliation(unittest.TestCase):
             mock_queue.return_value.list_pending_tasks.return_value = []
             board = wbs.build_watchlist_board(["3529.TWO", "3529.TW", "2330.TW"])
         codes = [it["stock_code"] for it in board["items"]]
-        self.assertEqual(codes, ["3529.TW", "2330.TW"])
+        self.assertEqual(codes, ["3529.TWO", "2330.TW"])
 
     def _pool_fixture(self):
         # 3529.TWO is both WARN and disposal: the naive PASS+WARN+BLOCK
