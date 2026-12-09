@@ -72,6 +72,17 @@ def build_cloud_cockpit_bundle(
         reverse=True,
     )
 
+    # Combined pool (all_items + watchlist_items, deduped by stock code):
+    # the single pool number every KPI card, bucket list and buy/sell
+    # subtitle must agree on. pool_no_data counts items with no DayTrader
+    # verdict that are not disposal — the 缺資料 KPI cell.
+    _pool: Dict[str, Dict[str, Any]] = {}
+    for _it in all_items + wl_items:
+        _code = str(_it.get("stock_code") or "").upper()
+        if _code and _code not in _pool:
+            _pool[_code] = _it
+    _pool_items = list(_pool.values())
+
     return {
         "schema_version": "dsa_cloud_cockpit.v1",
         "generated_at": str(meta.get("generated_at") or now_iso),
@@ -87,7 +98,12 @@ def build_cloud_cockpit_bundle(
         )[:10],
         "pages_url": str(meta.get("pages_url") or ""),
         "analyzed_count": int(meta.get("analyzed_count") or 0),
+        "pool_total": len(_pool_items),
+        "pool_no_data": sum(
+            1 for _it in _pool_items if not _it.get("dt_risk_verdict") and not _it.get("is_disposal")
+        ),
         "available_industries": list(comparison.get("available_industries") or []),
+        "industry_top_picks": comparison.get("industry_top_picks") or {},
         "active_snapshot": comparison.get("active_snapshot"),
         "comparison_summary": cmp_summary,
         "watchlist_summary": wl_summary,
@@ -138,13 +154,56 @@ def render_cloud_cockpit_html(
     generated_at = _esc(bundle["generated_at"].replace("T", " ")[:19])
 
     html_doc = f"""<!DOCTYPE html>
-<html lang="zh-Hant" data-theme="dark" data-display-mode="1080p" data-display-pref="auto">
+<html lang="zh-Hant" data-display-mode="1080p" data-display-pref="auto">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>台股 DSA 雲端戰情室 × 雙引擎超精選 Top 35 ({title_date})</title>
 <style>
+  /* Light is the :root default (what a light OS/browser sees with no
+     saved theme). Dark comes from an explicit data-theme="dark" choice,
+     or — when no theme is saved — from the prefers-color-scheme media
+     query below, which follows the OS/browser setting. */
   :root {{
+    --bg: #f1f5f9;
+    --bg-grad: radial-gradient(circle at 12% 0%, rgba(14, 165, 233, 0.08), transparent 36%),
+               radial-gradient(circle at 88% 0%, rgba(249, 115, 22, 0.07), transparent 32%),
+               #f1f5f9;
+    --surface: rgba(255, 255, 255, 0.94);
+    --surface-solid: #ffffff;
+    --surface-2: #f8fafc;
+    --border: rgba(15, 23, 42, 0.11);
+    --border-strong: rgba(15, 23, 42, 0.22);
+    --text: #0f172a;
+    --text-2: #334155;
+    --muted: #64748b;
+    --accent: #0284c7;
+    --accent-soft: rgba(2, 132, 199, 0.11);
+    --tw-up: #ef4444;
+    --tw-up-soft: rgba(239, 68, 68, 0.15);
+    --tw-up-text: #dc2626;
+    --tw-down: #22c55e;
+    --tw-down-soft: rgba(34, 197, 94, 0.14);
+    --tw-down-text: #16a34a;
+    --orange: #f97316;
+    --orange-soft: rgba(249, 115, 22, 0.16);
+    --orange-glow: 0 0 0 1.5px rgba(249, 115, 22, 0.72), 0 8px 22px rgba(249, 115, 22, 0.16);
+    --amber: #f59e0b;
+    --purple: #a78bfa;
+    --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+
+    /* Display mode adaptive tokens (1080p default) */
+    --page-max-w: 1720px;
+    --base-font: 17px;
+    --page-px: 20px;
+    --card-gap: 14px;
+    --card-pad: 14px;
+    --grid-cols: 4;
+    --kpi-cols: 6;
+    --radius: 14px;
+  }}
+
+  html[data-theme="dark"] {{
     --bg: #0b1120;
     --bg-grad: radial-gradient(circle at 12% 0%, rgba(56, 189, 248, 0.11), transparent 36%),
                radial-gradient(circle at 88% 0%, rgba(249, 115, 22, 0.09), transparent 32%),
@@ -159,28 +218,10 @@ def render_cloud_cockpit_html(
     --muted: #94a3b8;
     --accent: #38bdf8;
     --accent-soft: rgba(56, 189, 248, 0.14);
-    --tw-up: #ef4444;
-    --tw-up-soft: rgba(239, 68, 68, 0.15);
     --tw-up-text: #f87171;
-    --tw-down: #22c55e;
-    --tw-down-soft: rgba(34, 197, 94, 0.14);
     --tw-down-text: #4ade80;
-    --orange: #f97316;
-    --orange-soft: rgba(249, 115, 22, 0.16);
-    --orange-glow: 0 0 0 1px rgba(249, 115, 22, 0.55), 0 8px 26px rgba(249, 115, 22, 0.22);
-    --amber: #f59e0b;
-    --purple: #a78bfa;
     --shadow: 0 10px 30px rgba(2, 6, 23, 0.38);
-
-    /* Display mode adaptive tokens (1080p default) */
-    --page-max-w: 1720px;
-    --base-font: 17px;
-    --page-px: 20px;
-    --card-gap: 14px;
-    --card-pad: 14px;
-    --grid-cols: 4;
-    --kpi-cols: 6;
-    --radius: 14px;
+    --orange-glow: 0 0 0 1px rgba(249, 115, 22, 0.55), 0 8px 26px rgba(249, 115, 22, 0.22);
   }}
 
   html[data-theme="light"] {{
@@ -435,6 +476,20 @@ def render_cloud_cockpit_html(
     box-shadow: var(--shadow);
   }}
   .kpi-card.orange {{ border-color: rgba(249, 115, 22, 0.55); background: linear-gradient(160deg, var(--orange-soft), var(--surface)); }}
+  .kpi-card.kpi-clickable {{ cursor: pointer; }}
+  .kpi-card.kpi-clickable:hover {{ border-color: var(--accent); }}
+  .pool-footnote {{
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin: -6px 2px 14px;
+  }}
+  .pool-footnote:empty {{ display: none; }}
+  .industry-tag-row {{ width: 100%; }}
+  .industry-tag-copy {{
+    font-size: 0.8rem;
+    color: var(--muted);
+    padding: 2px 2px 6px;
+  }}
 
   /* Ma Xinfa (馬克羊心法) market strip: MaTuiTui monitor card + BoBoCao gate */
   #ma-xinfa-strip {{ margin-bottom: 14px; }}
@@ -576,14 +631,25 @@ def render_cloud_cockpit_html(
     white-space: nowrap;
   }}
   .b-muted {{ background: var(--surface-2); color: var(--text-2); border-color: var(--border); }}
-  .b-up {{ background: var(--tw-up-soft); color: var(--tw-up-text); border-color: rgba(239, 68, 68, 0.35); }}
-  .b-down {{ background: var(--tw-down-soft); color: var(--tw-down-text); border-color: rgba(34, 197, 94, 0.35); }}
-  .b-orange {{ background: var(--orange-soft); color: #fb923c; border-color: rgba(249, 115, 22, 0.55); }}
-  .b-accent {{ background: var(--accent-soft); color: var(--accent); border-color: rgba(56, 189, 248, 0.35); }}
-  .b-amber {{ background: rgba(245, 158, 11, 0.16); color: #fbbf24; border-color: rgba(245, 158, 11, 0.4); }}
-  .b-purple {{ background: rgba(167, 139, 250, 0.16); color: #c4b5fd; border-color: rgba(167, 139, 250, 0.38); }}
-  .b-pass {{ background: rgba(16, 185, 129, 0.18); color: #34d399; border-color: rgba(16, 185, 129, 0.45); }}
-  .b-block {{ background: rgba(244, 63, 94, 0.16); color: #fda4af; border-color: rgba(244, 63, 94, 0.45); }}
+  /* Badge base rules are the LIGHT values; dark values live under
+     html[data-theme="dark"] below and in the prefers-color-scheme media
+     query (same values, same order as the light overrides). */
+  .b-orange {{ background: rgba(234, 88, 12, 0.12); color: #c2410c; border-color: rgba(234, 88, 12, 0.40); }}
+  .b-accent {{ background: rgba(2, 132, 199, 0.11); color: #0369a1; border-color: rgba(2, 132, 199, 0.34); }}
+  .b-amber {{ background: rgba(217, 119, 6, 0.12); color: #b45309; border-color: rgba(217, 119, 6, 0.36); }}
+  .b-purple {{ background: rgba(124, 58, 237, 0.11); color: #6d28d9; border-color: rgba(124, 58, 237, 0.34); }}
+  .b-pass {{ background: rgba(16, 185, 129, 0.14); color: #047857; border-color: rgba(16, 185, 129, 0.45); }}
+  .b-block {{ background: rgba(225, 29, 72, 0.11); color: #be123c; border-color: rgba(225, 29, 72, 0.38); }}
+  .b-up {{ background: rgba(220, 38, 38, 0.10); color: #b91c1c; border-color: rgba(220, 38, 38, 0.32); }}
+  .b-down {{ background: rgba(22, 163, 74, 0.11); color: #15803d; border-color: rgba(22, 163, 74, 0.34); }}
+  html[data-theme="dark"] .b-pass {{ background: rgba(16, 185, 129, 0.18); color: #34d399; border-color: rgba(16, 185, 129, 0.45); }}
+  html[data-theme="dark"] .b-block {{ background: rgba(244, 63, 94, 0.16); color: #fda4af; border-color: rgba(244, 63, 94, 0.45); }}
+  html[data-theme="dark"] .b-up {{ background: var(--tw-up-soft); color: var(--tw-up-text); border-color: rgba(239, 68, 68, 0.35); }}
+  html[data-theme="dark"] .b-down {{ background: var(--tw-down-soft); color: var(--tw-down-text); border-color: rgba(34, 197, 94, 0.35); }}
+  html[data-theme="dark"] .b-amber {{ background: rgba(245, 158, 11, 0.16); color: #fbbf24; border-color: rgba(245, 158, 11, 0.4); }}
+  html[data-theme="dark"] .b-orange {{ background: var(--orange-soft); color: #fb923c; border-color: rgba(249, 115, 22, 0.55); }}
+  html[data-theme="dark"] .b-purple {{ background: rgba(167, 139, 250, 0.16); color: #c4b5fd; border-color: rgba(167, 139, 250, 0.38); }}
+  html[data-theme="dark"] .b-accent {{ background: var(--accent-soft); color: var(--accent); border-color: rgba(56, 189, 248, 0.35); }}
   html[data-theme="light"] .b-pass {{ background: rgba(16, 185, 129, 0.14); color: #047857; border-color: rgba(16, 185, 129, 0.45); }}
   html[data-theme="light"] .b-block {{ background: rgba(225, 29, 72, 0.11); color: #be123c; border-color: rgba(225, 29, 72, 0.38); }}
   html[data-theme="light"] .b-up {{ background: rgba(220, 38, 38, 0.10); color: #b91c1c; border-color: rgba(220, 38, 38, 0.32); }}
@@ -638,11 +704,12 @@ def render_cloud_cockpit_html(
   }}
   .tm-fan {{
     flex-shrink: 0;
-    background: rgba(15, 23, 42, 0.35);
+    background: #ffffff;
     border: 1px solid var(--border);
     border-radius: 7px;
     padding: 2px;
   }}
+  html[data-theme="dark"] .tm-fan {{ background: rgba(15, 23, 42, 0.35); }}
   html[data-theme="light"] .tm-fan {{ background: #ffffff; }}
   .tm-verdict {{
     font-size: 0.72rem;
@@ -1277,6 +1344,49 @@ def render_cloud_cockpit_html(
     .kpi-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }}
     .bucket-grid {{ grid-template-columns: 1fr !important; }}
   }}
+
+  /* Follow the OS/browser color scheme when no explicit theme is saved.
+     This block sits last in the stylesheet on purpose: its plain class
+     rules must come AFTER the light base badge rules to win when the
+     media matches. The :root light palette above is the default; dark
+     systems get the dark palette (same values as
+     html[data-theme="dark"]). An explicit data-theme="light" still wins
+     over this block (higher specificity), and an explicit
+     data-theme="dark" renders identically. */
+  @media (prefers-color-scheme: dark) {{
+    :root {{
+      --bg: #0b1120;
+      --bg-grad: radial-gradient(circle at 12% 0%, rgba(56, 189, 248, 0.11), transparent 36%),
+                 radial-gradient(circle at 88% 0%, rgba(249, 115, 22, 0.09), transparent 32%),
+                 #0b1120;
+      --surface: rgba(15, 23, 42, 0.88);
+      --surface-solid: #111b30;
+      --surface-2: #17233b;
+      --border: rgba(148, 163, 184, 0.18);
+      --border-strong: rgba(148, 163, 184, 0.34);
+      --text: #f1f5f9;
+      --text-2: #cbd5e1;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --tw-up-text: #f87171;
+      --tw-down-text: #4ade80;
+      --shadow: 0 10px 30px rgba(2, 6, 23, 0.38);
+      --orange-glow: 0 0 0 1px rgba(249, 115, 22, 0.55), 0 8px 26px rgba(249, 115, 22, 0.22);
+    }}
+    /* Hard-coded badge colors are light by default (base rules above);
+       dark systems need the dark badge values. These plain class rules
+       lose to an explicit html[data-theme="light"] override. */
+    .b-pass {{ background: rgba(16, 185, 129, 0.18); color: #34d399; border-color: rgba(16, 185, 129, 0.45); }}
+    .b-block {{ background: rgba(244, 63, 94, 0.16); color: #fda4af; border-color: rgba(244, 63, 94, 0.45); }}
+    .b-up {{ background: var(--tw-up-soft); color: var(--tw-up-text); border-color: rgba(239, 68, 68, 0.35); }}
+    .b-down {{ background: var(--tw-down-soft); color: var(--tw-down-text); border-color: rgba(34, 197, 94, 0.35); }}
+    .b-amber {{ background: rgba(245, 158, 11, 0.16); color: #fbbf24; border-color: rgba(245, 158, 11, 0.4); }}
+    .b-orange {{ background: var(--orange-soft); color: #fb923c; border-color: rgba(249, 115, 22, 0.55); }}
+    .b-purple {{ background: rgba(167, 139, 250, 0.16); color: #c4b5fd; border-color: rgba(167, 139, 250, 0.38); }}
+    .b-accent {{ background: var(--accent-soft); color: var(--accent); border-color: rgba(56, 189, 248, 0.35); }}
+    .tm-fan {{ background: rgba(15, 23, 42, 0.35); }}
+  }}
 </style>
 </head>
 <body>
@@ -1328,6 +1438,7 @@ def render_cloud_cockpit_html(
     </div>
 
     <section id="kpi-strip" class="kpi-grid"></section>
+    <div id="pool-footnote" class="pool-footnote"></div>
     <section id="ma-xinfa-strip"></section>
     <section id="toolbar-area" class="toolbar"></section>
     <!-- View switcher sits directly above the table / list it switches
@@ -1422,6 +1533,7 @@ def render_cloud_cockpit_html(
     dualScope: "top35",
     dualFilter: "all",
     dualIndustry: "all",
+    dualIndustryTag: "all",
     dualSort: "daytrader",
     dualSearch: "",
     dualView: "table",
@@ -1539,14 +1651,29 @@ def render_cloud_cockpit_html(
     }}
   }}
 
+  /* Effective theme: an explicit saved data-theme wins; with no saved
+     choice the page follows the OS/browser prefers-color-scheme (light
+     :root default, dark via the media query). */
+  function effectiveTheme() {{
+    var t = document.documentElement.getAttribute("data-theme");
+    if (t === "light" || t === "dark") return t;
+    return (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+  }}
+
   function initDisplayAndTheme() {{
     var savedPref = "auto";
     try {{ savedPref = localStorage.getItem(LS_DISPLAY_KEY) || "auto"; }} catch (e) {{}}
     applyDisplayMode(savedPref);
 
-    var savedTheme = "dark";
-    try {{ savedTheme = localStorage.getItem(LS_THEME_KEY) || "dark"; }} catch (e) {{}}
-    document.documentElement.setAttribute("data-theme", savedTheme === "light" ? "light" : "dark");
+    var savedTheme = null;
+    try {{ savedTheme = localStorage.getItem(LS_THEME_KEY) || null; }} catch (e) {{}}
+    if (savedTheme === "light" || savedTheme === "dark") {{
+      document.documentElement.setAttribute("data-theme", savedTheme);
+    }} else {{
+      /* No saved choice: leave data-theme unset so the page follows the
+         OS/browser color scheme instead of forcing dark. */
+      document.documentElement.removeAttribute("data-theme");
+    }}
     syncThemeBtn();
 
     document.querySelectorAll("#display-mode-group .seg-btn").forEach(function(btn) {{
@@ -1563,7 +1690,7 @@ def render_cloud_cockpit_html(
     var themeBtn = document.getElementById("btn-theme-toggle");
     if (themeBtn) {{
       themeBtn.addEventListener("click", function() {{
-        var cur = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+        var cur = effectiveTheme() === "light" ? "dark" : "light";
         document.documentElement.setAttribute("data-theme", cur);
         try {{ localStorage.setItem(LS_THEME_KEY, cur); }} catch (e) {{}}
         syncThemeBtn();
@@ -1574,8 +1701,7 @@ def render_cloud_cockpit_html(
   function syncThemeBtn() {{
     var btn = document.getElementById("btn-theme-toggle");
     if (!btn) return;
-    var isLight = document.documentElement.getAttribute("data-theme") === "light";
-    btn.textContent = isLight ? "🌙 暗色" : "☀️ 亮色";
+    btn.textContent = effectiveTheme() === "light" ? "🌙 暗色" : "☀️ 亮色";
   }}
 
   /* === In-Page Watchlist Add / Remove (persisted in localStorage) === */
@@ -2201,10 +2327,50 @@ def render_cloud_cockpit_html(
   }}
 
   /* === Filtering & Sorting === */
+  /* Industry tag subset: that industry's Top 35初篩名單 rows that DSA
+     actually analyzed (present in all_items), matched by base code so a
+     stale .TW/.TWO twin can never slip in. Returns all_items objects so
+     every filter/sort field is available. */
+  function industryTagSubset(tag) {{
+    var rows = (DATA.industry_top_picks && DATA.industry_top_picks[tag]) || [];
+    var byBase = {{}};
+    (Array.isArray(DATA.all_items) ? DATA.all_items : []).forEach(function(it) {{
+      var b = normBaseCode(it.base_code || it.stock_code);
+      if (b && !byBase[b]) byBase[b] = it;
+    }});
+    var out = [];
+    rows.forEach(function(r) {{
+      var b = normBaseCode(r.base_code || r.code || r.stock_code);
+      if (b && byBase[b]) out.push(byBase[b]);
+    }});
+    return out;
+  }}
+
   function getDualBaseList() {{
+    /* An active industry tag replaces the base list with that industry's
+       Top 35 DSA-analyzed subset; the scope selector then narrows within
+       the subset (scope "all" keeps the whole subset). */
+    if (state.dualIndustryTag && state.dualIndustryTag !== "all") {{
+      var sub = industryTagSubset(state.dualIndustryTag);
+      if (state.dualScope === "top35") {{
+        var t35 = {{}};
+        (DATA.top35 || []).forEach(function(it) {{ t35[normBaseCode(it.base_code || it.stock_code)] = true; }});
+        return sub.filter(function(it) {{ return !!t35[normBaseCode(it.base_code || it.stock_code)]; }});
+      }}
+      if (state.dualScope === "top100") {{
+        var t100 = {{}};
+        (DATA.top100 || []).forEach(function(it) {{ t100[normBaseCode(it.base_code || it.stock_code)] = true; }});
+        return sub.filter(function(it) {{ return !!t100[normBaseCode(it.base_code || it.stock_code)]; }});
+      }}
+      if (state.dualScope === "radar100") {{
+        return sub.filter(function(it) {{ return !!it.in_radar; }});
+      }}
+      return sub;
+    }}
     if (state.dualScope === "top35") return Array.isArray(DATA.top35) ? DATA.top35 : [];
     if (state.dualScope === "top100") return Array.isArray(DATA.top100) ? DATA.top100 : [];
-    return Array.isArray(DATA.all_items) ? DATA.all_items : [];
+    if (state.dualScope === "radar100") return (Array.isArray(DATA.all_items) ? DATA.all_items : []).filter(function(it) {{ return !!it.in_radar; }});
+    return combinedItems();
   }}
 
   function isPinnedCode(rawCode) {{
@@ -2332,11 +2498,19 @@ def render_cloud_cockpit_html(
     if (state.dualIndustry !== "all") {{
       list = list.filter(function(it) {{ return (it.radar_industry || "") === state.dualIndustry; }});
     }}
-    if (state.dualFilter === "pass") list = list.filter(function(it) {{ return it.dt_risk_verdict === "PASS"; }});
+    if (state.dualFilter === "pass") list = list.filter(function(it) {{ return it.dt_risk_verdict === "PASS" && !it.is_disposal; }});
     else if (state.dualFilter === "triggered") list = list.filter(function(it) {{ return it.dt_entry_status === "triggered"; }});
     else if (state.dualFilter === "has_setup") list = list.filter(function(it) {{ return Array.isArray(it.dt_setups) && it.dt_setups.length > 0; }});
     else if (state.dualFilter === "pos_ev") list = list.filter(function(it) {{ return it.dt_tm && num(it.dt_tm.avg_R) !== null && num(it.dt_tm.avg_R) > 0; }});
-    else if (state.dualFilter === "block") list = list.filter(function(it) {{ return it.dt_risk_verdict === "BLOCK"; }});
+    else if (state.dualFilter === "tm_edge") list = list.filter(function(it) {{ return it.dt_tm && num(it.dt_tm.edge_pct) !== null && num(it.dt_tm.edge_pct) >= 5; }});
+    else if (state.dualFilter === "warn") list = list.filter(function(it) {{ return it.dt_risk_verdict === "WARN" && !it.is_disposal; }});
+    else if (state.dualFilter === "block") list = list.filter(function(it) {{ return it.dt_risk_verdict === "BLOCK" || it.is_disposal; }});
+    else if (state.dualFilter === "nodata") list = list.filter(function(it) {{ return !it.dt_risk_verdict && !it.is_disposal; }});
+    else if (state.dualFilter === "sdl_bull") list = list.filter(function(it) {{ return it.san_dao_liu && it.san_dao_liu.formation === "bull"; }});
+    else if (state.dualFilter === "sdl_bear") list = list.filter(function(it) {{ return it.san_dao_liu && it.san_dao_liu.formation === "bear"; }});
+    else if (state.dualFilter === "sdl_tangled") list = list.filter(function(it) {{ return it.san_dao_liu && it.san_dao_liu.formation === "tangled"; }});
+    else if (state.dualFilter === "sdl_insufficient") list = list.filter(function(it) {{ return !it.san_dao_liu || !it.san_dao_liu.formation || it.san_dao_liu.formation === "insufficient"; }});
+    else if (state.dualFilter === "bobo") list = list.filter(function(it) {{ return it.bo_bo_cao && it.bo_bo_cao.eligible === true; }});
     else if (state.dualFilter === "orange") list = list.filter(function(it) {{ return !!it.orange_highlight; }});
     else if (state.dualFilter === "near_orange") list = list.filter(function(it) {{ return Number(it.orange_score || 0) >= 4; }});
     else if (state.dualFilter === "s_consensus") list = list.filter(function(it) {{ return it.consensus_tier === "s_consensus"; }});
@@ -2414,7 +2588,7 @@ def render_cloud_cockpit_html(
     if (mtt.limit_down_day) mxSub += " · " + (mtt.limit_down_date || "") + " 出現過跌停日";
     return kpiCard("📉 低位區", label, sub, valCls, isOrange) +
       kpiCard("🛒 一鍵選 / 一鍵賣", (DATA.buy_list || []).length + " / " + (DATA.sell_list || []).length,
-        "全池 " + candidateCount() + " 檔 · 買進須三層全過 · 賣出任一觸發", "", false) +
+        "全池 " + combinedItems().length + " 檔 · 買進須三層全過 · 賣出任一觸發即入選，非 verdict 加總", "", false) +
       kpiCard("🐑 馬推推", mtt.status || "待即時報價", mxSub, "", false);
   }}
 
@@ -2606,8 +2780,10 @@ def render_cloud_cockpit_html(
     }}
     /* KPI numbers come from the same combinedItems()/bucketLists() the four
        bucket columns use, so every KPI equals its list length. "全池" is the
-       combined universe (watchlist + all_items, deduped); "回測池" is the
-       dt_covered subset with DayTrader scores. */
+       combined universe (watchlist + all_items, deduped by stock code);
+       "回測池" is the dt_covered subset with DayTrader scores. Buckets are
+       a disjoint partition with disposal taking precedence (see
+       bucketLists), so PASS + WARN + BLOCK + 缺資料 === 全池. */
     var combined = combinedItems();
     var bl = bucketLists(combined);
     var trigBySetup = {{}};
@@ -2621,26 +2797,78 @@ def render_cloud_cockpit_html(
     var trigSub = bl.triggered.length
       ? ("全池 " + combined.length + " 檔 · " + setupParts.join(" · ") + " · 盤中 ORB 觸發共 " + orbAll + " 檔")
       : ("全池 " + combined.length + " 檔 · 目前無已觸發進場");
-    /* 正期望 count is a subtitle annotation only (server-computed 回測池
-       value when present); the KPI number itself stays bl.tmEdge.length. */
-    var posEv = cs.dt_positive_ev_count;
-    if (posEv == null) posEv = combined.filter(function(x) {{ return x.dt_tm && num(x.dt_tm.avg_R) !== null && num(x.dt_tm.avg_R) > 0; }}).length;
+    /* 正期望 counts the FULL pool (same pool as its card), computed here
+       from combinedItems() — never the all_items-only server count. */
+    var posEv = combined.filter(function(x) {{ return x.dt_tm && num(x.dt_tm.avg_R) !== null && num(x.dt_tm.avg_R) > 0; }}).length;
     el.innerHTML =
-      kpiCard("DayTrader 精選名單", (DATA.top35 || []).length, "回測池 " + (cs.dt_covered_count || (DATA.all_items || []).length) + " 檔") +
-      kpiCard("✅ PASS 風控通過", bl.pass.length, "全池 " + combined.length + " 檔 · 符合風報比與趨勢紀律", "tw-up") +
-      kpiCard("⚡ 已觸發進場", bl.triggered.length, trigSub, "", true) +
-      kpiCard("⏳ 時光機高勝率優勢", bl.tmEdge.length, "全池 " + combined.length + " 檔 · 勝率優勢 edge ≥ 5pp（10,000次模擬）· 正期望 " + posEv + " 檔", "tw-up") +
-      kpiCard("⚠️ WARN 觀察等待", bl.warn.length, "全池 " + combined.length + " 檔 · 🔥 橘框輔助 " + (cs.orange_highlight_count || 0) + " 檔") +
-      kpiCard("⛔ BLOCK 風控攔截", bl.block.length, "全池 " + combined.length + " 檔 · 破線轉弱/處置自動擋下", "tw-down") +
+      kpiCard("DayTrader 精選名單", (DATA.top35 || []).length, "全池 " + combined.length + " 檔 · 依風控／觸發／評分排序取前 35（非處置）· 回測池 " + (cs.dt_covered_count || (DATA.all_items || []).length) + " 檔（有 DayTrader 分數）", "", false, "top35") +
+      kpiCard("✅ PASS 風控通過", bl.pass.length, "全池 " + combined.length + " 檔 · 符合風報比與趨勢紀律 · 處置股計入 BLOCK", "tw-up", false, "pass") +
+      kpiCard("⚡ 已觸發進場", bl.triggered.length, trigSub, "", true, "triggered") +
+      kpiCard("⏳ 時光機高勝率優勢", bl.tmEdge.length, "全池 " + combined.length + " 檔 · 勝率優勢 edge ≥ 5pp（10,000次模擬）· 全池正期望 " + posEv + " 檔", "tw-up", false, "tm_edge") +
+      kpiCard("⚠️ WARN 觀察等待", bl.warn.length, "全池 " + combined.length + " 檔 · 🔥 橘框輔助 " + (cs.orange_highlight_count || 0) + " 檔 · 處置股計入 BLOCK", "", false, "warn") +
+      kpiCard("⛔ BLOCK 風控攔截", bl.block.length, "全池 " + combined.length + " 檔 · 破線轉弱/處置自動擋下", "tw-down", false, "block") +
+      kpiCard("📭 缺資料", bl.nodata.length, "Radar 選入，本次無回測分數", "", false, "nodata") +
       lowZoneKpiCards();
+    /* Pool footnote (main tab only): how the single pool number is built. */
+    var footnoteEl = document.getElementById("pool-footnote");
+    if (footnoteEl) {{
+      if (state.tab === "dual") {{
+        var wlBases = {{}};
+        (Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : []).forEach(function(x) {{ var b = normBaseCode(x.base_code || x.stock_code); if (b) wlBases[b] = true; }});
+        var radarBases = {{}}, dsaOnlyBases = {{}};
+        (Array.isArray(DATA.all_items) ? DATA.all_items : []).forEach(function(x) {{
+          var b = normBaseCode(x.base_code || x.stock_code);
+          if (!b) return;
+          if (x.in_radar) radarBases[b] = true; else dsaOnlyBases[b] = true;
+        }});
+        footnoteEl.textContent = "全池＝自選 " + Object.keys(wlBases).length + "＋Radar 精選 " + Object.keys(radarBases).length + "＋DSA 另 " + Object.keys(dsaOnlyBases).length + "，去重後 " + combined.length;
+      }} else {{
+        footnoteEl.textContent = "";
+      }}
+    }}
+    /* Clickable KPI cards: clicking one filters the dual list below to
+       that exact set (scope "all" so the bucket is not scope-limited;
+       the 精選名單 card switches to the Top 35 scope instead). */
+    el.querySelectorAll("[data-kpi]").forEach(function(card) {{
+      card.addEventListener("click", function() {{
+        var key = card.getAttribute("data-kpi");
+        state.tab = "dual";
+        state.dualIndustryTag = "all";
+        if (key === "top35") {{
+          state.dualScope = "top35";
+          state.dualFilter = "all";
+        }} else {{
+          state.dualScope = "all";
+          state.dualFilter = key;
+        }}
+        renderAll();
+      }});
+    }});
   }}
 
-  function kpiCard(label, val, sub, valCls, isOrange) {{
-    return '<div class="kpi-card' + (isOrange ? ' orange' : '') + '">' +
+  function kpiCard(label, val, sub, valCls, isOrange, kpiKey) {{
+    return '<div class="kpi-card' + (isOrange ? ' orange' : '') + (kpiKey ? ' kpi-clickable' : '') + '"' + (kpiKey ? ' data-kpi="' + kpiKey + '"' : '') + '>' +
       '<div class="kpi-label">' + escHtml(label) + '</div>' +
       '<div class="kpi-val mono ' + (valCls || '') + '">' + escHtml(val) + '</div>' +
       '<div class="kpi-sub">' + escHtml(sub) + '</div>' +
       '</div>';
+  }}
+
+  /* Industry tag row (mirrors Radar): official industry Top 35初篩名單.
+     Each tag shows (DSA-analyzed / Top 35); the 155 Radar picks with no
+     DSA analysis are excluded from the subset, never listed. */
+  function renderIndustryTagRow() {{
+    var itp = (DATA && DATA.industry_top_picks) || {{}};
+    var tags = Object.keys(itp).sort();
+    if (!tags.length) return "";
+    var radar100n = (Array.isArray(DATA.all_items) ? DATA.all_items : []).filter(function(it) {{ return !!it.in_radar; }}).length;
+    var btns = '<button type="button" class="chip' + (state.dualIndustryTag === "all" ? ' active' : '') + '" data-ind-tag="all">🌐 全部精選 (' + radar100n + ')</button>' +
+      tags.map(function(tag) {{
+        var rows = itp[tag] || [];
+        var sub = industryTagSubset(tag);
+        return '<button type="button" class="chip' + (state.dualIndustryTag === tag ? ' active' : '') + '" data-ind-tag="' + escHtml(tag) + '">🏷️ ' + escHtml(tag) + ' (' + sub.length + '/' + rows.length + ')</button>';
+      }}).join("");
+    return '<div class="industry-tag-row"><div class="industry-tag-copy">全市場精選最高 100 檔，點擊下方官方產業標籤可展開各產業 Top 35 初篩名單</div><div class="chip-group">' + btns + '</div></div>';
   }}
 
   /* === Render Filter Toolbar === */
@@ -2659,19 +2887,27 @@ def render_cloud_cockpit_html(
       el.innerHTML =
         '<div class="chip-group">' +
           '<div class="segmented">' +
+            '<button type="button" class="seg-btn' + (state.dualScope === "radar100" ? ' active' : '') + '" data-scope="radar100">精選100檔</button>' +
             '<button type="button" class="seg-btn' + (state.dualScope === "top35" ? ' active' : '') + '" data-scope="top35">Top 35</button>' +
-            '<button type="button" class="seg-btn' + (state.dualScope === "top100" ? ' active' : '') + '" data-scope="top100">Top 100</button>' +
+            '<button type="button" class="seg-btn' + (state.dualScope === "top100" ? ' active' : '') + '" data-scope="top100">Top 100（DSA）</button>' +
             '<button type="button" class="seg-btn' + (state.dualScope === "all" ? ' active' : '') + '" data-scope="all">全部名單</button>' +
           '</div>' +
           chipBtn("dualFilter", "all", "全部") +
           chipBtn("dualFilter", "pass", "✅ PASS 通過") +
+          chipBtn("dualFilter", "warn", "⚠️ WARN 觀察") +
           chipBtn("dualFilter", "triggered", "⚡ 已觸發進場", "orange-chip") +
           chipBtn("dualFilter", "has_setup", "📈 有技術型態") +
           chipBtn("dualFilter", "pos_ev", "⏳ 時光機正期望") +
           chipBtn("dualFilter", "orange", "🔥 橘框輔助") +
           chipBtn("dualFilter", "watchlist", "⭐ 自選重疊") +
           chipBtn("dualFilter", "block", "⛔ 風控攔截") +
+          chipBtn("dualFilter", "sdl_bull", "⚔️ 三刀流・多頭排列") +
+          chipBtn("dualFilter", "sdl_bear", "⚔️ 三刀流・空頭排列") +
+          chipBtn("dualFilter", "sdl_tangled", "⚔️ 三刀流・糾結觀望") +
+          chipBtn("dualFilter", "sdl_insufficient", "⚔️ 三刀流・資料不足") +
+          chipBtn("dualFilter", "bobo", "🌊 波波操") +
         '</div>' +
+        renderIndustryTagRow() +
         '<div class="toolbar-right">' +
           '<select class="select" id="sel-dual-ind">' + indOpts + '</select>' +
           '<select class="select" id="sel-dual-sort">' +
@@ -2833,6 +3069,15 @@ def render_cloud_cockpit_html(
     return {{ shares: shares, label: lbl, notional: Math.round(shares * e), maxLoss: Math.round(shares * risk) }};
   }}
 
+  /* Baked-in SVG label colors, resolved from the effective theme at
+     render time. Candle red/green (#ef4444/#22c55e) and the 三刀流 MA
+     colors stay fixed (TW convention, readable on both themes); only the
+     light-on-dark text/label tones need darker variants on light. */
+  function svgThemeColors() {{
+    if (effectiveTheme() === "dark") return {{ upText: "#f87171", downText: "#4ade80", accent: "#38bdf8", muted: "#94a3b8" }};
+    return {{ upText: "#dc2626", downText: "#16a34a", accent: "#0284c7", muted: "#64748b" }};
+  }}
+
   function renderFanChartSvg(tm, plan) {{
     if (!tm || !Array.isArray(tm.bands) || tm.bands.length < 2) return "";
     var bands = tm.bands;
@@ -2854,12 +3099,13 @@ def render_cloud_cockpit_html(
     var p50 = bands.map(function(r, i) {{ return xOf(i).toFixed(1) + "," + yOf(r[2]).toFixed(1); }}).join(" ");
     var tLine = (plan && num(plan.target)) ? '<line x1="0" x2="' + w + '" y1="' + yOf(num(plan.target)).toFixed(1) + '" y2="' + yOf(num(plan.target)).toFixed(1) + '" stroke="#ef4444" stroke-width="1" stroke-dasharray="2,2" opacity="0.8"/>' : "";
     var sLine = (plan && num(plan.stop)) ? '<line x1="0" x2="' + w + '" y1="' + yOf(num(plan.stop)).toFixed(1) + '" y2="' + yOf(num(plan.stop)).toFixed(1) + '" stroke="#22c55e" stroke-width="1" stroke-dasharray="2,2" opacity="0.8"/>' : "";
+    var svgC = svgThemeColors();
     return '<div class="tm-fan" title="時光機 10,000 次模擬扇形區間 (5%-95% / 25%-75% / 中位數)">' +
       '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" style="display:block;">' +
         '<polygon points="' + p95.concat(p05).join(" ") + '" fill="rgba(56,189,248,0.16)"/>' +
         '<polygon points="' + p75.concat(p25).join(" ") + '" fill="rgba(56,189,248,0.28)"/>' +
         tLine + sLine +
-        '<polyline fill="none" stroke="#38bdf8" stroke-width="1.6" points="' + p50 + '"/>' +
+        '<polyline fill="none" stroke="' + svgC.accent + '" stroke-width="1.6" points="' + p50 + '"/>' +
       '</svg></div>';
   }}
 
@@ -2964,6 +3210,16 @@ def render_cloud_cockpit_html(
   function bindDualToolbar() {{
     document.querySelectorAll("[data-scope]").forEach(function(b) {{
       b.addEventListener("click", function() {{ state.dualScope = b.getAttribute("data-scope"); renderAll(); }});
+    }});
+    document.querySelectorAll("[data-ind-tag]").forEach(function(b) {{
+      b.addEventListener("click", function() {{
+        var tag = b.getAttribute("data-ind-tag");
+        state.dualIndustryTag = tag;
+        /* Tag click starts from the full set it names: the whole industry
+           subset for a tag, the full Radar 100 for 全部精選. */
+        state.dualScope = (tag === "all") ? "radar100" : "all";
+        renderAll();
+      }});
     }});
     document.querySelectorAll('[data-ckey="dualFilter"]').forEach(function(b) {{
       b.addEventListener("click", function() {{ state.dualFilter = b.getAttribute("data-cval"); renderAll(); }});
@@ -3448,30 +3704,31 @@ def render_cloud_cockpit_html(
       return pts.length >= 2 ? '<polyline fill="none" stroke="' + color + '" stroke-width="1.3" points="' + pts.join(" ") + '"/>' : "";
     }}
 
+    var svgC = svgThemeColors();
     var levels = "";
     if (plan.target) {{
       var yt = yOf(plan.target);
       levels += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yt.toFixed(1) + '" y2="' + yt.toFixed(1) + '" stroke="#ef4444" stroke-dasharray="4,3" stroke-width="1.1"/>' +
-        '<text x="' + (W - padR + 4) + '" y="' + (yt + 3).toFixed(1) + '" fill="#f87171" font-size="9">目標 ' + fmtPrice(plan.target) + '</text>';
+        '<text x="' + (W - padR + 4) + '" y="' + (yt + 3).toFixed(1) + '" fill="' + svgC.upText + '" font-size="9">目標 ' + fmtPrice(plan.target) + '</text>';
     }}
     if (plan.stop) {{
       var ys = yOf(plan.stop);
       levels += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + ys.toFixed(1) + '" y2="' + ys.toFixed(1) + '" stroke="#22c55e" stroke-dasharray="4,3" stroke-width="1.1"/>' +
-        '<text x="' + (W - padR + 4) + '" y="' + (ys + 3).toFixed(1) + '" fill="#4ade80" font-size="9">停損 ' + fmtPrice(plan.stop) + '</text>';
+        '<text x="' + (W - padR + 4) + '" y="' + (ys + 3).toFixed(1) + '" fill="' + svgC.downText + '" font-size="9">停損 ' + fmtPrice(plan.stop) + '</text>';
     }}
     var lastB = bars[bars.length - 1];
     var yLast = yOf(lastB[4]);
-    levels += '<text x="' + (W - padR + 4) + '" y="' + (yLast + 3).toFixed(1) + '" fill="#38bdf8" font-size="9" font-weight="700">' + fmtPrice(lastB[4]) + '</text>';
+    levels += '<text x="' + (W - padR + 4) + '" y="' + (yLast + 3).toFixed(1) + '" fill="' + svgC.accent + '" font-size="9" font-weight="700">' + fmtPrice(lastB[4]) + '</text>';
 
     var dStart = bars[0][0], dMid = bars[Math.floor(bars.length / 2)][0], dEnd = lastB[0];
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block;">' +
       candles +
       maPolyline(5, "#f59e0b") +
-      maPolyline(20, "#38bdf8") +
+      maPolyline(20, svgC.accent) +
       levels +
-      '<text x="' + padL + '" y="' + (H - 1) + '" fill="#94a3b8" font-size="9">' + escHtml(dStart) + '</text>' +
-      '<text x="' + (W / 2 - 20) + '" y="' + (H - 1) + '" fill="#94a3b8" font-size="9">' + escHtml(dMid) + '</text>' +
-      '<text x="' + (W - padR - 28) + '" y="' + (H - 1) + '" fill="#94a3b8" font-size="9">' + escHtml(dEnd) + '</text>' +
+      '<text x="' + padL + '" y="' + (H - 1) + '" fill="' + svgC.muted + '" font-size="9">' + escHtml(dStart) + '</text>' +
+      '<text x="' + (W / 2 - 20) + '" y="' + (H - 1) + '" fill="' + svgC.muted + '" font-size="9">' + escHtml(dMid) + '</text>' +
+      '<text x="' + (W - padR - 28) + '" y="' + (H - 1) + '" fill="' + svgC.muted + '" font-size="9">' + escHtml(dEnd) + '</text>' +
     '</svg>';
   }}
 
@@ -3675,28 +3932,34 @@ def render_cloud_cockpit_html(
     }}
   }}
 
-  /* Combined universe: watchlist + all_items deduped by base code.
-     renderKpis() and renderDivergenceBoard() must both use these helpers,
-     so every KPI number equals its bucket-list length. */
+  /* Combined universe: watchlist + all_items deduped by stock code
+     (upper-cased full code, mirroring candidateCount() and the server
+     _combined_pool_counts()). renderKpis() and renderDivergenceBoard()
+     must both use these helpers, so every KPI number equals its
+     bucket-list length. */
   function combinedItems() {{
     var poolMap = {{}};
     var combined = [];
     (Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : []).concat(Array.isArray(DATA.all_items) ? DATA.all_items : []).forEach(function(it) {{
-      var b = normBaseCode(it.base_code || it.stock_code);
-      if (!b || poolMap[b]) return;
-      poolMap[b] = true;
+      var c = String(it.stock_code || "").toUpperCase();
+      if (!c || poolMap[c]) return;
+      poolMap[c] = true;
       combined.push(it);
     }});
     return combined;
   }}
 
+  /* Disjoint partition — disposal takes precedence: a disposal stock
+     counts in BLOCK even when its verdict is PASS/WARN, so
+     pass + warn + block + nodata === pool exactly. */
   function bucketLists(items) {{
     return {{
-      pass: items.filter(function(x) {{ return x.dt_risk_verdict === "PASS"; }}),
+      pass: items.filter(function(x) {{ return x.dt_risk_verdict === "PASS" && !x.is_disposal; }}),
       tmEdge: items.filter(function(x) {{ return x.dt_tm && num(x.dt_tm.edge_pct) !== null && num(x.dt_tm.edge_pct) >= 5; }}),
-      warn: items.filter(function(x) {{ return x.dt_risk_verdict === "WARN"; }}),
+      warn: items.filter(function(x) {{ return x.dt_risk_verdict === "WARN" && !x.is_disposal; }}),
       block: items.filter(function(x) {{ return x.dt_risk_verdict === "BLOCK" || x.is_disposal; }}),
-      triggered: items.filter(function(x) {{ return x.dt_entry_status === "triggered"; }})
+      triggered: items.filter(function(x) {{ return x.dt_entry_status === "triggered"; }}),
+      nodata: items.filter(function(x) {{ return !x.dt_risk_verdict && !x.is_disposal; }})
     }};
   }}
 
@@ -3837,7 +4100,7 @@ def render_cloud_cockpit_html(
       '<div class="wall-price mono ' + clsSign(it.change_pct) + '">' + fmtPrice(it.price) + ' <span style="font-size:15px;">' + fmtPct(it.change_pct) + '</span></div>' +
       '<div class="wall-svg-box">' + renderWallMiniKlineSvg(it) + '</div>' +
       '<div class="small mono dim">' + escHtml(ohlcLine) + '</div>' +
-      '<div style="margin-top:6px;display:flex;gap:5px;flex-wrap:wrap;">' + chipTag + ' <span class="badge">主評分 ' + (dtScore !== null ? dtScore.toFixed(1) : '--') + '</span></div>' +
+      '<div style="margin-top:6px;display:flex;gap:5px;flex-wrap:wrap;">' + chipTag + ' <span class="badge">主評分 ' + (dtScore !== null ? dtScore.toFixed(1) : '--') + '</span>' + sanDaoLiuBadge(it) + '</div>' +
     '</div>';
   }}
 

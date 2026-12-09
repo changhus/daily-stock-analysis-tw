@@ -33,7 +33,7 @@ from data_provider.tw_exchange_batch_fetcher import (
 )
 from data_provider.tw_institutional_fetcher import TwInstitutionalFetcher
 from src.config import get_config
-from src.data.stock_index_loader import get_index_stock_name
+from src.data.stock_index_loader import TWSE_LISTED_SUFFIX_OVERRIDES, get_index_stock_name
 from src.report_language import infer_decision_type_from_advice
 from src.schemas.decision_action import display_action_fields
 from src.services.task_queue import TaskStatus, get_task_queue
@@ -360,6 +360,27 @@ def build_watchlist_board(
     """Assemble full Watchlist Cockpit payload in parallel (<1.5s cold, <0.25s warm)."""
     t0 = time.perf_counter()
     clean_codes = [str(c).strip().upper() for c in codes if str(c).strip()]
+    # Collapse same-base suffix twins (e.g. 3529.TW vs 3529.TWO from a
+    # stale history record or watchlist merge) to one canonical code so
+    # the board can never emit both variants; the TWSE-listed override
+    # wins over a stale .TWO.
+    deduped_codes: List[str] = []
+    seen_bases: set[str] = set()
+    for _c in clean_codes:
+        _base = _c.rsplit(".", 1)[0] if "." in _c else _c
+        _canon = TWSE_LISTED_SUFFIX_OVERRIDES.get(_base) or _c
+        _canon_base = _canon.rsplit(".", 1)[0]
+        if _canon_base in seen_bases:
+            logger.warning(
+                "[WatchlistBoard] Duplicate base code %s (%s) skipped; keeping %s",
+                _canon_base,
+                _c,
+                _canon,
+            )
+            continue
+        seen_bases.add(_canon_base)
+        deduped_codes.append(_canon)
+    clean_codes = deduped_codes
     tw_codes = [c for c in clean_codes if c.endswith((".TW", ".TWO"))]
 
     quotes_map: Dict[str, Dict[str, Any]] = {}

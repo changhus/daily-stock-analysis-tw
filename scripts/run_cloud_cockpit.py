@@ -199,10 +199,20 @@ def _normalize_tw_code_simple(raw: str) -> Optional[str]:
     if not text:
         return None
     if text.endswith((".TW", ".TWO")):
-        return text
-    try:
-        from src.data.stock_index_loader import resolve_tw_stock_code
+        # Curated TWSE-listing override wins over a stale .TWO suffix;
+        # the resolver is NOT consulted for these codes.
+        try:
+            from src.data.stock_index_loader import TWSE_LISTED_SUFFIX_OVERRIDES
 
+            return TWSE_LISTED_SUFFIX_OVERRIDES.get(text.rsplit(".", 1)[0]) or text
+        except Exception:
+            return text
+    try:
+        from src.data.stock_index_loader import TWSE_LISTED_SUFFIX_OVERRIDES, resolve_tw_stock_code
+
+        override = TWSE_LISTED_SUFFIX_OVERRIDES.get(text)
+        if override:
+            return override.upper()
         resolved = resolve_tw_stock_code(text)
         if resolved:
             return resolved.upper()
@@ -465,6 +475,14 @@ def apply_daytrader_primary_layer(
     """Promote Day-Trader-Skill (Scanner/Entry/Exit/TimeMachine/RiskGate) to primary ranking & action.
 
     DSA AI commentary and tw_stock_radar fundamentals/chips remain preserved as auxiliary confirmation.
+
+    Cockpit top35/top100 contract: the arrays are the risk-sorted
+    non-disposal slices of all_items, and summary top35_count /
+    top100_count always equal their lengths. The pre-overwrite
+    dual-engine-covered count (in_radar + dsa_covered, non-disposal) is
+    preserved separately as dual_covered_count. dsa_covered is the
+    "DSA 輔助評論覆蓋" count; dt_covered_count is the separate
+    "DayTrader 回測覆蓋" count.
     """
     from src.services.day_trader_engine import compute_primary_daytrader_score
 
@@ -654,6 +672,14 @@ def apply_daytrader_primary_layer(
 
     cmp_sum = dict(comparison.get("summary") or {})
     cmp_sum.update({
+        # Cockpit top35/top100 are the risk-sorted non-disposal slices
+        # just overwritten above, so their counts equal the array
+        # lengths. The old top100_count was the dual-engine-covered
+        # count (len(dual_covered), 45 in the 2026-12-09 run) and is
+        # preserved separately instead of being silently redefined.
+        "top35_count": len(comparison["top35"]),
+        "top100_count": len(comparison["top100"]),
+        "dual_covered_count": cmp_sum.get("dual_covered_count") or cmp_sum.get("top100_count") or 0,
         "dt_covered_count": sum(1 for x in all_items if x.get("dt_final_score") is not None),
         "dt_pass_count": sum(1 for x in all_items if x.get("dt_risk_verdict") == "PASS"),
         "dt_warn_count": sum(1 for x in all_items if x.get("dt_risk_verdict") == "WARN"),
@@ -670,6 +696,10 @@ def _combined_pool_counts(bundle: Dict[str, Any]) -> Dict[str, int]:
 
     Mirrors the cockpit page's combinedItems()/bucketLists() so the push
     summary counts always equal the page's bucket-list lengths.
+
+    Buckets are a DISJOINT PARTITION with disposal taking precedence: a
+    disposal stock counts in BLOCK even when its verdict is PASS/WARN,
+    so pass + warn + block + no_data == total exactly.
     """
     pool: Dict[str, Dict[str, Any]] = {}
     for item in list(bundle.get("all_items") or []) + list(bundle.get("watchlist_items") or []):
@@ -679,9 +709,10 @@ def _combined_pool_counts(bundle: Dict[str, Any]) -> Dict[str, int]:
     items = list(pool.values())
     return {
         "total": len(items),
-        "pass": sum(1 for x in items if x.get("dt_risk_verdict") == "PASS"),
-        "warn": sum(1 for x in items if x.get("dt_risk_verdict") == "WARN"),
+        "pass": sum(1 for x in items if x.get("dt_risk_verdict") == "PASS" and not x.get("is_disposal")),
+        "warn": sum(1 for x in items if x.get("dt_risk_verdict") == "WARN" and not x.get("is_disposal")),
         "block": sum(1 for x in items if x.get("dt_risk_verdict") == "BLOCK" or x.get("is_disposal")),
+        "no_data": sum(1 for x in items if not x.get("dt_risk_verdict") and not x.get("is_disposal")),
         "tm_edge": sum(
             1
             for x in items
@@ -707,7 +738,7 @@ def format_cloud_notification_markdown(bundle: Dict[str, Any]) -> str:
         f"## 🎯 台股 DayTrader 主引擎戰情室 × 時光機回測（{trade_date} · {run_label}）",
         f"- 主/輔引擎：`{ai_mode}`",
         f"- 自選群組：{len(bundle.get('watchlist_items') or [])} 檔（✅PASS {ws.get('pass_count', ws.get('buy_count', 0))} / ⚠️WARN {ws.get('warn_count', ws.get('hold_count', 0))} / ⛔BLOCK {ws.get('block_count', ws.get('sell_count', 0))}）",
-        f"- 全池 {pool['total']} 檔（✅PASS {pool['pass']} · ⚡已觸發 {pool['triggered']} · ⏳高勝率優勢 {pool['tm_edge']} · ⛔攔截 {pool['block']}）",
+        f"- 全池 {pool['total']} 檔（✅PASS {pool['pass']} · ⚠️WARN {pool['warn']} · ⛔攔截 {pool['block']} · 📭缺資料 {pool['no_data']} · ⚡已觸發 {pool['triggered']} · ⏳高勝率優勢 {pool['tm_edge']}）",
     ]
 
     low_zone = bundle.get("low_zone") or {}
@@ -1313,6 +1344,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         _san_fields = (
             "bars", "price", "ma20", "ma60", "ma240", "formation", "formation_label",
             "above_ma60", "above_ma240", "reclaimed_ma240", "broke_below_ma60", "last_bar_date",
+            "fetch_error",
         )
         for _item in list(comparison.get("all_items") or []) + list(watchlist_board.get("items") or []):
             _trend = san_dao_liu_by_code.get(str(_item.get("stock_code") or "").upper())

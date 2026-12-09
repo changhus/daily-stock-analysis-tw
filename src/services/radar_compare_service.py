@@ -40,7 +40,7 @@ from data_provider.tw_exchange_batch_fetcher import (
     format_inst_streak_label,
     get_tw_institutional_streaks,
 )
-from src.data.stock_index_loader import get_index_stock_name, resolve_tw_stock_code
+from src.data.stock_index_loader import TWSE_LISTED_SUFFIX_OVERRIDES, get_index_stock_name, resolve_tw_stock_code
 from src.services.radar_html_bridge import (
     extract_js_json_var as _extract_js_json_var,
     parse_radar_html_to_bridge_raw,
@@ -283,9 +283,30 @@ def _canonical_tw_code(raw_code: Any, market_hint: Any = None) -> Optional[str]:
     text = str(raw_code or "").strip().upper()
     if not text:
         return None
-    if text.endswith((".TW", ".TWO")):
-        return text
-    resolved = resolve_tw_stock_code(text)
+    if "." in text:
+        base, suffix = text.rsplit(".", 1)
+        if suffix in ("TW", "TWO"):
+            # Curated TWSE-listing override wins over a stale .TWO suffix
+            # from the radar bridge (3529/5274/6245/6590 are TWSE-listed;
+            # the bundled stock index itself maps them to .TWO). The
+            # resolver is NOT consulted for these codes.
+            override = TWSE_LISTED_SUFFIX_OVERRIDES.get(base)
+            if override is not None and override != text:
+                logger.warning(
+                    "[RadarCompare] TWSE listing override: %s corrected to %s",
+                    text,
+                    override,
+                )
+                return override
+            return text
+        text = base
+    override = TWSE_LISTED_SUFFIX_OVERRIDES.get(text)
+    if override is not None:
+        return override
+    try:
+        resolved = resolve_tw_stock_code(text)
+    except Exception:
+        resolved = None
     if resolved:
         return resolved.upper()
     mkt = str(market_hint or "").strip().upper()
@@ -997,6 +1018,7 @@ def build_dual_engine_comparison(
             "pending_radar_top35_codes": [],
             "pending_radar_top100_codes": [],
             "pending_radar_all_codes": [],
+            "industry_top_picks": {},
             "top35": [],
             "top100": [],
             "all_items": [],
@@ -1024,6 +1046,33 @@ def build_dual_engine_comparison(
     wl_clean = [str(c).strip().upper() for c in watchlist_codes if str(c).strip()]
     wl_keys = {watchlist_match_key(c) for c in wl_clean}
     union_codes = list(dict.fromkeys(list(radar_by_code.keys()) + wl_clean))
+
+    # Runtime guard: one base code must never enter the union under two
+    # suffixes (e.g. 3529.TW from the watchlist vs 3529.TWO from a stale
+    # radar bridge). Collapse to the canonical code and re-key its radar
+    # pick so no stock is analyzed twice or shown as a twin.
+    _base_groups: Dict[str, List[str]] = {}
+    for _uc in union_codes:
+        _base_groups.setdefault(_uc.rsplit(".", 1)[0], []).append(_uc)
+    for _base, _codes in _base_groups.items():
+        _distinct = sorted(set(_codes))
+        if len(_distinct) < 2:
+            continue
+        _canonical = _canonical_tw_code(_base) or _distinct[0]
+        logger.warning(
+            "[RadarCompare] Suffix conflict for %s: %s; keeping %s",
+            _base,
+            _distinct,
+            _canonical,
+        )
+        for _old in _distinct:
+            if _old == _canonical:
+                continue
+            if _old in radar_by_code:
+                radar_by_code.setdefault(_canonical, radar_by_code.pop(_old))
+            union_codes = [u for u in union_codes if u != _old]
+        if _canonical not in union_codes:
+            union_codes.append(_canonical)
 
     # Batch load DSA AnalysisHistory, StockDaily (MA5/sparkline), live TWSE MIS quotes,
     # and whole-market consecutive Three-Institutional buy/sell streaks in parallel!
@@ -1382,6 +1431,7 @@ def build_dual_engine_comparison(
         "pending_radar_top35_codes": pending_radar_codes[:35],
         "pending_radar_top100_codes": pending_radar_codes[:100],
         "pending_radar_all_codes": pending_radar_codes,
+        "industry_top_picks": ind_top_map,
         "top35": top35,
         "top100": top100,
         "all_items": all_items,

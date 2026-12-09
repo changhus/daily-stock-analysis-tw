@@ -14,9 +14,12 @@ import urllib.error
 from scripts.run_cloud_cockpit import (
     DEFAULT_GEMINI_PRIMARY_MODEL,
     DEFAULT_GROQ_PRIMARY_MODEL,
+    _combined_pool_counts,
+    _normalize_tw_code_simple,
     _publish_pages_llms_txt,
     _resolve_groq_keys,
     _run_compact_groq_aux_batch,
+    apply_daytrader_primary_layer,
     configure_cloud_llm_env,
     format_cloud_notification_markdown,
     is_within_taipei_notify_window,
@@ -510,9 +513,9 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertIn("時光機高勝率優勢", html_text)
         self.assertIn("全池 ", html_text)
         # Old mismatched wiring: main-tab KPIs read all_items-only cs counts.
-        # One allowed use of cs.dt_positive_ev_count: the 時光機 subtitle
-        # annotation ("正期望 N 檔"), not the KPI value (bucketLists owns it).
-        self.assertEqual(html_text.count("cs.dt_positive_ev_count"), 1)
+        # The 時光機 subtitle now counts the FULL pool from combinedItems(),
+        # so there is no remaining cs.dt_positive_ev_count use in the page.
+        self.assertEqual(html_text.count("cs.dt_positive_ev_count"), 0)
         self.assertNotIn("cs.dt_block_count", html_text)
         self.assertNotIn("cs.dt_pass_count", html_text)
         self.assertNotIn("cs.dt_warn_count", html_text)
@@ -731,9 +734,10 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         comparison, watchlist, run_meta = self._sample_data()
         html_text = render_cloud_cockpit_html(comparison=comparison, watchlist=watchlist, run_meta=run_meta)
         self.assertIn("時光機高勝率優勢", html_text)
-        self.assertIn("正期望 ", html_text)
-        # Single allowed cs read is the subtitle annotation, not the KPI value.
-        self.assertEqual(html_text.count("cs.dt_positive_ev_count"), 1)
+        self.assertIn("全池正期望 ", html_text)
+        # The 正期望 annotation counts the FULL pool from combinedItems(),
+        # not the all_items-only server count.
+        self.assertEqual(html_text.count("cs.dt_positive_ev_count"), 0)
 
     def test_low_zone_vix_missing_labelled(self) -> None:
         comparison, watchlist, run_meta = self._sample_data()
@@ -940,8 +944,8 @@ class TestCloudCockpitRenderer(unittest.TestCase):
             low_zone=low_zone, buy_list=[], sell_list=sell_list,
         )
         md = format_cloud_notification_markdown(bundle)
-        # Combined pool: A, B, C, D, E = 5; PASS 1, WARN 2, BLOCK 2, edge>=5: 3, triggered 1.
-        self.assertIn("- 全池 5 檔（✅PASS 1 · ⚡已觸發 1 · ⏳高勝率優勢 3 · ⛔攔截 2）", md)
+        # Combined pool: A, B, C, D, E = 5; PASS 1, WARN 2, BLOCK 2, no_data 0, edge>=5: 3, triggered 1.
+        self.assertIn("- 全池 5 檔（✅PASS 1 · ⚠️WARN 2 · ⛔攔截 2 · 📭缺資料 0 · ⚡已觸發 1 · ⏳高勝率優勢 3）", md)
         self.assertIn("- 一鍵選（全池）：0 檔 / 一鍵賣（全池）：1 檔", md)
         self.assertIn("VIX `缺資料`", md)
         self.assertNotIn("91", md)
@@ -981,6 +985,201 @@ class TestPublishPagesLlmsTxt(unittest.TestCase):
             finally:
                 runner.REPO_ROOT = original_root
             self.assertEqual(list(out_dir.iterdir()), [])
+
+
+class TestKpiPoolReconciliation(unittest.TestCase):
+    """Pool reconciliation (KPI 7-item fix) + new options + follow-system theme.
+
+    Fixtures mirror the 2026-12-09 live run: four TWSE-listed PQC stocks
+    (3529/5274/6245/6590) arriving as .TWO from the radar bridge, and
+    3529.TWO carrying both a WARN verdict and a disposal flag.
+    """
+
+    def _radar_compare(self):
+        # Method-local import: radar_compare_service pulls the full
+        # storage/quote stack, which is heavy for thin environments.
+        from src.services.radar_compare_service import (
+            _canonical_tw_code,
+            normalize_radar_import_json,
+        )
+
+        return _canonical_tw_code, normalize_radar_import_json
+
+    def test_canonical_tw_code_twse_override_beats_stale_two(self) -> None:
+        _canonical_tw_code, _ = self._radar_compare()
+        # Bundled index maps all four to .TWO; the curated TWSE override wins.
+        for code in ("3529", "5274", "6245", "6590"):
+            self.assertEqual(_canonical_tw_code(code), f"{code}.TW")
+            self.assertEqual(_canonical_tw_code(f"{code}.TWO"), f"{code}.TW")
+            self.assertEqual(_canonical_tw_code(f"{code}.TW"), f"{code}.TW")
+        # Controls keep their real market: 8415/6199 are TPEx-listed.
+        self.assertEqual(_canonical_tw_code("8415"), "8415.TWO")
+        self.assertEqual(_canonical_tw_code("6199"), "6199.TWO")
+        self.assertEqual(_canonical_tw_code("2330"), "2330.TW")
+        # Fail-open: unknown bare code falls back to the market hint.
+        self.assertEqual(_canonical_tw_code("9999", "TWO"), "9999.TWO")
+        self.assertEqual(_canonical_tw_code("9999"), "9999.TW")
+
+    def test_normalize_radar_import_fixes_stale_suffixes(self) -> None:
+        _, normalize_radar_import_json = self._radar_compare()
+        bridge = {
+            "schema_version": "radar_dsa_bridge.v1",
+            "generated_at": "2026-12-09T08:22:10+08:00",
+            "trade_date": "2026-12-08",
+            "picks": [
+                {"stock_code": "6245.TWO", "name": "立端", "market": "TWO", "score": 80.0},
+                {"stock_code": "2330.TW", "name": "台積電", "market": "TW", "score": 88.0},
+            ],
+            "industry_top_picks": {
+                "其他業": [{"stock_code": "6245.TWO", "name": "立端", "market": "TWO", "score": 80.0}],
+            },
+            "disposal_codes": ["3529.TWO"],
+            "notice_codes": [],
+            "radar_watchlist": [
+                {"code": "3529", "name": "力旺", "market": "TWO", "groups": ["自選股4"]},
+            ],
+        }
+        norm = normalize_radar_import_json(bridge)
+        self.assertEqual([p["stock_code"] for p in norm["picks"]], ["6245.TW", "2330.TW"])
+        self.assertEqual(norm["disposal_codes"], ["3529.TW"])
+        self.assertEqual(
+            [p["stock_code"] for p in norm["industry_top_picks"]["其他業"]], ["6245.TW"]
+        )
+
+    def test_normalize_tw_code_simple_override(self) -> None:
+        self.assertEqual(_normalize_tw_code_simple("3529"), "3529.TW")
+        self.assertEqual(_normalize_tw_code_simple("3529.TWO"), "3529.TW")
+        self.assertEqual(_normalize_tw_code_simple("6245"), "6245.TW")
+        self.assertEqual(_normalize_tw_code_simple("8415"), "8415.TWO")
+        self.assertEqual(_normalize_tw_code_simple("2330"), "2330.TW")
+
+    def test_build_watchlist_board_dedups_suffix_twins(self) -> None:
+        from src.services import watchlist_board_service as wbs
+
+        with (
+            mock.patch.object(wbs, "fetch_tw_mis_realtime_batch", return_value={}),
+            mock.patch.object(wbs, "get_tw_valuation_table", return_value={}),
+            mock.patch.object(wbs, "get_tw_mops_announcements_table", return_value={}),
+            mock.patch.object(wbs, "_fetch_institutional_batch", return_value={}),
+            mock.patch.object(wbs, "_query_local_db_snapshot", return_value=({}, {})),
+            mock.patch.object(wbs, "get_task_queue") as mock_queue,
+        ):
+            mock_queue.return_value.list_pending_tasks.return_value = []
+            board = wbs.build_watchlist_board(["3529.TWO", "3529.TW", "2330.TW"])
+        codes = [it["stock_code"] for it in board["items"]]
+        self.assertEqual(codes, ["3529.TW", "2330.TW"])
+
+    def _pool_fixture(self):
+        # 3529.TWO is both WARN and disposal: the naive PASS+WARN+BLOCK
+        # sum double-counts it; the disjoint partition must not.
+        return {
+            "all_items": [
+                {"stock_code": "2330.TW", "dt_risk_verdict": "PASS"},
+                {"stock_code": "3529.TWO", "dt_risk_verdict": "WARN", "is_disposal": True},
+                {"stock_code": "2317.TW", "dt_risk_verdict": "BLOCK"},
+                {"stock_code": "2454.TW", "is_disposal": False},
+            ],
+            "watchlist_items": [
+                {"stock_code": "2330.TW", "dt_risk_verdict": "PASS"},
+                {"stock_code": "2379.TW", "dt_risk_verdict": "WARN"},
+            ],
+        }
+
+    def test_combined_pool_counts_disjoint_partition(self) -> None:
+        pool = _combined_pool_counts(self._pool_fixture())
+        self.assertEqual(pool["total"], 5)
+        self.assertEqual(pool["pass"], 1)
+        self.assertEqual(pool["warn"], 1)
+        self.assertEqual(pool["block"], 2)
+        self.assertEqual(pool["no_data"], 1)
+        self.assertEqual(
+            pool["pass"] + pool["warn"] + pool["block"] + pool["no_data"], pool["total"]
+        )
+
+    def test_notification_includes_no_data(self) -> None:
+        bundle = dict(self._pool_fixture())
+        bundle.update({"trade_date": "2026-12-08", "run_label": "test"})
+        md = format_cloud_notification_markdown(bundle)
+        self.assertIn("全池 5 檔", md)
+        self.assertIn("📭缺資料 1", md)
+
+    def test_bundle_pool_fields_and_industry_picks(self) -> None:
+        comparison = {
+            "summary": {"dt_covered_count": 3},
+            "top35": [{"stock_code": "2330.TW"}],
+            "top100": [{"stock_code": "2330.TW"}],
+            "all_items": self._pool_fixture()["all_items"],
+            "available_industries": ["半導體業"],
+            "industry_top_picks": {
+                "半導體業": [{"stock_code": "2330.TW", "code": "2330"}],
+            },
+        }
+        watchlist = {"items": self._pool_fixture()["watchlist_items"], "summary": {}}
+        bundle = build_cloud_cockpit_bundle(comparison=comparison, watchlist=watchlist)
+        self.assertEqual(bundle["pool_total"], 5)
+        self.assertEqual(bundle["pool_no_data"], 1)
+        self.assertIn("半導體業", bundle["industry_top_picks"])
+
+    def test_apply_daytrader_primary_layer_counts_match_arrays(self) -> None:
+        all_items = [
+            {"stock_code": f"100{i}.TW", "base_code": f"100{i}", "in_radar": True, "dsa_covered": True}
+            for i in range(5)
+        ]
+        comparison = {
+            "summary": {"top35_count": 5, "top100_count": 45},
+            "top35": list(all_items),
+            "top100": list(all_items),
+            "all_items": list(all_items),
+        }
+        watchlist_board = {"items": [], "summary": {}}
+        dt_results = {it["stock_code"]: {} for it in all_items}
+        apply_daytrader_primary_layer(
+            watchlist_board=watchlist_board, comparison=comparison, dt_results=dt_results
+        )
+        summary = comparison["summary"]
+        self.assertEqual(summary["top35_count"], len(comparison["top35"]))
+        self.assertEqual(summary["top100_count"], len(comparison["top100"]))
+        # The pre-overwrite dual-covered count (45) is preserved, not lost.
+        self.assertEqual(summary["dual_covered_count"], 45)
+
+    def test_renderer_pool_labels_options_and_theme(self) -> None:
+        comparison, watchlist, run_meta = TestCloudCockpitRenderer._sample_data(self)
+        comparison["industry_top_picks"] = {
+            "半導體業": [{"stock_code": "2330.TW", "code": "2330", "name": "台積電"}],
+        }
+        html_text = render_cloud_cockpit_html(
+            comparison=comparison, watchlist=watchlist, run_meta=run_meta
+        )
+        # Part 1: pool labels, 缺資料 cell, footnote, clickable KPIs.
+        self.assertIn("📭 缺資料", html_text)
+        self.assertIn('id="pool-footnote"', html_text)
+        self.assertIn("賣出任一觸發即入選，非 verdict 加總", html_text)
+        # kpiCard renders data-kpi at runtime from its kpiKey argument.
+        self.assertIn('data-kpi="', html_text)
+        self.assertIn(', "nodata")', html_text)
+        self.assertIn(', "top35")', html_text)
+        self.assertIn("var c = String(it.stock_code || \"\").toUpperCase();", html_text)
+        self.assertIn("nodata: items.filter", html_text)
+        # Part 2: scope selector, chips, industry tag row, wall badge.
+        # (chip/tag attributes are composed at runtime by chipBtn(), so
+        # assert the call sites; runtime behaviour is covered by jsdom.)
+        self.assertIn('data-scope="radar100"', html_text)
+        self.assertIn("精選100檔", html_text)
+        self.assertIn("Top 100（DSA）", html_text)
+        self.assertIn('chipBtn("dualFilter", "warn"', html_text)
+        self.assertIn('chipBtn("dualFilter", "sdl_bull"', html_text)
+        self.assertIn('chipBtn("dualFilter", "sdl_insufficient"', html_text)
+        self.assertIn('chipBtn("dualFilter", "bobo"', html_text)
+        self.assertIn("全市場精選最高 100 檔", html_text)
+        self.assertIn('data-ind-tag="', html_text)
+        self.assertIn("sanDaoLiuBadge(it)", html_text)
+        # Theme: light is the :root default; dark follows the system.
+        self.assertIn("@media (prefers-color-scheme: dark)", html_text)
+        self.assertIn("--bg: #f1f5f9;", html_text)
+        self.assertIn('html[data-theme="dark"]', html_text)
+        self.assertNotIn('<html lang="zh-Hant" data-theme="dark"', html_text)
+        self.assertIn("function effectiveTheme()", html_text)
+        self.assertIn("function svgThemeColors()", html_text)
 
 
 if __name__ == "__main__":

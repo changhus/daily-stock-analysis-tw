@@ -412,6 +412,22 @@ def _load_tw_lookup_caches() -> tuple[Dict[str, str], Dict[str, str]]:
         return _TW_CODE_LOOKUP_CACHE, _TW_NAME_LOOKUP_CACHE
 
 
+# TWSE-listed stocks the bundled stock index maps to the WRONG market
+# (TPEx / .TWO). Verified TWSE 上市: 3529 力旺, 5274 信驊, 6245 立端,
+# 6590 普鴻. The index payload itself needs a separate data fix (it
+# returns .TWO for all four, and the bundled loader even prefers .TWO
+# when only one suffix is present); until then these overrides win over
+# resolve_tw_stock_code() at every call site that consults them, so a
+# stale radar bridge or watchlist entry can never split one stock into
+# .TW / .TWO twins again.
+TWSE_LISTED_SUFFIX_OVERRIDES: Dict[str, str] = {
+    "3529": "3529.TW",
+    "5274": "5274.TW",
+    "6245": "6245.TW",
+    "6590": "6590.TW",
+}
+
+
 def resolve_tw_stock_code(raw_code: str) -> str | None:
     """Resolve a Taiwan bare code (e.g. '2330', '6488', '00878', '00407A', '00679B', '2881A') to canonical '.TW'/'.TWO'."""
     text = unicodedata.normalize("NFKC", str(raw_code or "")).strip().upper()
