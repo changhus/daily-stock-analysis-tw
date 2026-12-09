@@ -183,24 +183,58 @@ def parse_taiex_change(rows: Any) -> Tuple[Optional[str], Optional[float]]:
 def parse_ms_margin_amount(payload: Any) -> Tuple[Optional[str], Optional[float], Optional[float]]:
     """Margin amount + total lots from one MS (信用交易統計) payload.
 
+    Supports both the current TWSE RWD ``tables`` schema
+    (``{"stat": "OK", "date": "20261208", "tables": [{"title": ..., "data": [...]}]}``)
+    and the legacy ``creditList`` / ``creditTitle`` schema.
+
     Returns ``(date_iso, margin_amount_twd, total_lots)``. The amount row
     is ``融資金額(仟元)`` (今日餘額, in thousands of TWD); the lots row is
     ``融資(交易單位)`` (今日餘額, in lots). Either value is None when its
-    row is absent. The date comes from ``creditTitle``.
+    row is absent.
     """
     if not isinstance(payload, dict) or payload.get("stat") != "OK":
         return None, None, None
+
     title_date = roc_to_iso(payload.get("creditTitle"))
+    rows: Optional[List[Any]] = payload.get("creditList") if isinstance(payload.get("creditList"), list) else None
+
+    if rows is None:
+        tables = payload.get("tables")
+        if isinstance(tables, list):
+            for tbl in tables:
+                if not isinstance(tbl, dict):
+                    continue
+                t_data = tbl.get("data")
+                if not isinstance(t_data, list):
+                    continue
+                has_margin_row = any(
+                    isinstance(r, list) and r and str(r[0] or "").strip().startswith("融資金額")
+                    for r in t_data
+                )
+                if has_margin_row:
+                    rows = t_data
+                    if title_date is None:
+                        title_date = roc_to_iso(tbl.get("title"))
+                    break
+
+    if title_date is None:
+        raw_date = str(payload.get("date") or "").strip()
+        if len(raw_date) == 8 and raw_date.isdigit():
+            try:
+                title_date = date(int(raw_date[:4]), int(raw_date[4:6]), int(raw_date[6:8])).isoformat()
+            except ValueError:
+                title_date = None
+
+    if not isinstance(rows, list):
+        return title_date, None, None
+
     amount_twd: Optional[float] = None
     total_lots: Optional[float] = None
-    credit_list = payload.get("creditList")
-    if not isinstance(credit_list, list):
-        return title_date, None, None
-    for row in credit_list:
+    for row in rows:
         if not isinstance(row, list) or len(row) < 2:
             continue
         label = str(row[0] or "").strip()
-        # 今日餘額 is the LAST column (creditFields ends with 今日餘額).
+        # 今日餘額 is the LAST column (fields end with 今日餘額).
         value = _parse_num(row[-1])
         if value is None:
             continue

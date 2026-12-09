@@ -95,16 +95,18 @@ _GROQ_KEY_FAILOVER_STATUSES = frozenset({401, 403, 429})
 def _resolve_groq_keys(target: MutableMapping[str, str]) -> List[str]:
     """Merge Groq API keys from all supported sources, deduped, order preserved.
 
-    Order: GROQ_API_KEY (primary) — or GROQ_API_KEYS (comma list) when the
-    former is unset, as before — then GROQ_API_KEY_2 (backup). When
-    GROQ_API_KEY_2 is unset the result is identical to before. Only key
-    labels ("key 1" / "key 2") are ever logged; key values never leave
-    this module.
+    Default order: GROQ_API_KEY (key 1) then GROQ_API_KEY_2 (key 2).
+    When ``DSA_GROQ_KEY_PRIMARY=2`` is set (used in cloud cockpit to split
+    load from tw_stock_radar's Key 1), GROQ_API_KEY_2 is tried FIRST and
+    GROQ_API_KEY becomes the failover backup. Only key labels ("key 1" /
+    "key 2") are ever logged; key values never leave this module.
     """
     keys = _split_keys(_first_non_empty(target.get("GROQ_API_KEY"), target.get("GROQ_API_KEYS")))
     backup = str(target.get("GROQ_API_KEY_2") or "").strip()
     if backup and backup not in keys:
         keys.append(backup)
+    if str(target.get("DSA_GROQ_KEY_PRIMARY") or "").strip() == "2" and backup and len(keys) >= 2:
+        keys = [backup] + [k for k in keys if k != backup]
     return keys
 
 
@@ -832,6 +834,104 @@ def format_cloud_notification_markdown(bundle: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _persist_shared_radar_ai_notes(
+    codes: Sequence[str],
+    *,
+    radar_wl_ai_notes: Dict[str, Dict[str, Any]],
+    dt_results: Dict[str, Dict[str, Any]],
+    radar_picks_by_code: Dict[str, Dict[str, Any]],
+    radar_series_by_code: Dict[str, Dict[str, Any]],
+) -> tuple[int, List[str]]:
+    """Reuse verified Radar Groq AI notes for overlapping stocks (0 Groq calls).
+
+    Enforces DayTrader BLOCK guardrail (caps score <= 45, advice = 賣出) and
+    returns ``(reused_count, remaining_codes_needing_groq)``.
+    """
+    if not codes or not radar_wl_ai_notes:
+        return 0, list(codes)
+
+    from src.storage import AnalysisHistory, get_db
+
+    reused = 0
+    remaining: List[str] = []
+    to_save: List[tuple[str, Dict[str, Any]]] = []
+
+    for sc in codes:
+        note = radar_wl_ai_notes.get(sc)
+        if not isinstance(note, dict) or not str(note.get("summary") or "").strip():
+            remaining.append(sc)
+            continue
+        to_save.append((sc, note))
+
+    if to_save:
+        db = get_db()
+        with db.session_scope() as session:
+            for sc, note in to_save:
+                dt = dt_results.get(sc) or {}
+                risk = dt.get("risk_gate") or {}
+                plan = dt.get("exit_plan") or {}
+                rp = radar_picks_by_code.get(sc) or {}
+                rs = radar_series_by_code.get(sc) or {}
+                name = str(rp.get("name") or rs.get("name") or sc)
+                score = int(round(float(note.get("score") or 55.0)))
+                act_raw = str(note.get("action") or "觀望")
+                advice = "買進" if ("買" in act_raw or "低接" in act_raw) else ("賣出" if ("賣" in act_raw or "避開" in act_raw or "減碼" in act_raw) else "觀望")
+                summary = str(note.get("summary") or "").strip()
+                if risk.get("verdict") == "BLOCK":
+                    score = min(score, 45)
+                    advice = "賣出"
+                    blocks = "; ".join((risk.get("block_reasons") or [])[:1])
+                    if blocks and "風控攔截" not in summary:
+                        summary = f"{summary}｜DayTrader風控攔截：{blocks}"
+                model_used = str(note.get("model_used") or "radar-shared:groq")
+                raw_obj = {
+                    "code": sc,
+                    "name": name,
+                    "sentiment_score": score,
+                    "operation_advice": advice,
+                    "trend_prediction": "偏多格局" if advice == "買進" else ("轉弱警戒" if advice == "賣出" else "區間整理"),
+                    "confidence_level": "高",
+                    "analysis_summary": summary,
+                    "model_used": model_used,
+                    "dashboard": {
+                        "core_conclusion": {"one_sentence": summary},
+                        "battle_plan": {
+                            "sniper_points": {
+                                "ideal_buy": plan.get("entry"),
+                                "stop_loss": plan.get("stop"),
+                                "take_profit": plan.get("target"),
+                            }
+                        },
+                    },
+                }
+                session.add(
+                    AnalysisHistory(
+                        query_id=f"radar_shared_{uuid.uuid4().hex[:10]}",
+                        code=sc,
+                        name=name,
+                        report_type="simple",
+                        sentiment_score=score,
+                        operation_advice=advice,
+                        trend_prediction=raw_obj["trend_prediction"],
+                        analysis_summary=summary,
+                        raw_result=json.dumps(raw_obj, ensure_ascii=False),
+                        ideal_buy=plan.get("entry"),
+                        stop_loss=plan.get("stop"),
+                        take_profit=plan.get("target"),
+                        created_at=datetime.now(),
+                    )
+                )
+                reused += 1
+
+    if reused:
+        logger.info(
+            "[CloudCockpit] Reused %d Radar AI notes (0 duplicate Groq calls); %d remaining targets",
+            reused,
+            len(remaining),
+        )
+    return reused, remaining
+
+
 def _run_compact_groq_aux_batch(
     codes: Sequence[str],
     *,
@@ -1157,6 +1257,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     radar_groups_by_code: Dict[str, List[str]] = {}
     radar_series_by_code: Dict[str, Dict[str, Any]] = {}
     radar_wl_chips_by_code: Dict[str, Dict[str, Any]] = {}
+    radar_wl_ai_notes: Dict[str, Dict[str, Any]] = {}
     try:
         from src.services.radar_compare_service import extract_shared_watchlist
         from src.storage import RadarCompareSnapshot, get_db
@@ -1180,6 +1281,10 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                     norm_k = _normalize_tw_code_simple(raw_k)
                     if norm_k and isinstance(raw_v, dict):
                         radar_wl_chips_by_code[norm_k] = raw_v
+                for raw_k, raw_v in (snap_payload.get("watchlist_ai_notes") or {}).items():
+                    norm_k = _normalize_tw_code_simple(raw_k)
+                    if norm_k and isinstance(raw_v, dict):
+                        radar_wl_ai_notes[norm_k] = raw_v
                 for entry in radar_watchlist_entries:
                     radar_groups_by_code[entry["stock_code"]] = list(entry.get("groups") or [])
     except Exception as snap_exc:
@@ -1265,9 +1370,19 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     logger.info("[CloudCockpit] Pending DSA AI auxiliary targets: %d / %d", len(pending_codes), len(target_codes))
 
     if llm_meta["ai_enabled"] and pending_codes:
+        reused_ai, pending_codes = _persist_shared_radar_ai_notes(
+            pending_codes,
+            radar_wl_ai_notes=radar_wl_ai_notes,
+            dt_results=dt_results,
+            radar_picks_by_code=radar_picks_by_code,
+            radar_series_by_code=radar_series_by_code,
+        )
+        analyzed_count += reused_ai
+
+    if llm_meta["ai_enabled"] and pending_codes:
         groq_keys = _resolve_groq_keys(os.environ)
         if groq_keys:
-            analyzed_count = _run_compact_groq_aux_batch(
+            batch_analyzed = _run_compact_groq_aux_batch(
                 pending_codes,
                 dt_results=dt_results,
                 radar_picks_by_code=radar_picks_by_code,
@@ -1276,7 +1391,8 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 batch_size=5,
                 max_stocks=60,
             )
-        if not groq_keys or analyzed_count == 0:
+            analyzed_count += batch_analyzed
+        if not groq_keys or (analyzed_count == 0 and pending_codes):
             # No Groq key, or every Groq key exhausted (401/403/429 on each):
             # fall through to the existing Gemini-capable pipeline fallback.
             from src.core.pipeline import StockAnalysisPipeline

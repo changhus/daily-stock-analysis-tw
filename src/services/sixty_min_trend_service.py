@@ -94,8 +94,26 @@ def compute_san_dao_liu(
         return result
     result["above_ma60"] = price > ma60 if ma60 is not None else None
     result["above_ma240"] = price > ma240
-    result["reclaimed_ma240"] = bool(result["above_ma240"])
-    result["broke_below_ma60"] = bool(ma60 is not None and price < ma60)
+    # Match Radar compute_technicals_60m crossover semantics:
+    # reclaimed_ma240 = previous bar close <= prev MA240 and current close > MA240
+    # broke_below_ma60 = previous bar close >= prev MA60 and current close < MA60
+    prev_closes = closes[:-1]
+    prev_price = prev_closes[-1] if prev_closes else None
+    prev_ma60 = _sma(prev_closes, 60)
+    prev_ma240 = _sma(prev_closes, 240)
+    result["reclaimed_ma240"] = bool(
+        prev_price is not None
+        and prev_ma240 is not None
+        and prev_price <= prev_ma240
+        and price > ma240
+    )
+    result["broke_below_ma60"] = bool(
+        ma60 is not None
+        and prev_price is not None
+        and prev_ma60 is not None
+        and prev_price >= prev_ma60
+        and price < ma60
+    )
     if ma20 is not None and ma60 is not None:
         if price > ma20 > ma60 > ma240:
             result["formation"] = "bull"

@@ -131,6 +131,27 @@ class TestTwseMarginParsers(unittest.TestCase):
         self.assertFalse(snap["limit_down_day"])
         self.assertTrue(snap["errors"])
 
+    def test_parse_ms_margin_amount_rwd_tables_schema(self) -> None:
+        rwd_payload = {
+            "stat": "OK",
+            "date": "20261208",
+            "tables": [
+                {
+                    "title": "115年12月08日 信用交易統計",
+                    "fields": ["項目", "買進", "賣出", "現金(券)償還", "前日餘額", "今日餘額"],
+                    "data": [
+                        ["融資(交易單位)", "211,778", "183,520", "13,942", "8,470,763", "8,485,079"],
+                        ["融券(交易單位)", "20,882", "17,812", "10,769", "201,177", "187,338"],
+                        ["融資金額(仟元)", "11,768,676", "9,641,866", "672,550", "427,640,553", "429,094,813"],
+                    ],
+                }
+            ],
+        }
+        iso_date, amt_twd, lots = parse_ms_margin_amount(rwd_payload)
+        self.assertEqual(iso_date, "2026-12-08")
+        self.assertAlmostEqual(amt_twd, 429_094_813_000.0)
+        self.assertAlmostEqual(lots, 8_485_079.0)
+
 
 if __name__ == "__main__":
     unittest.main()

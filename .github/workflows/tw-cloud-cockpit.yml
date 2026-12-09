@@ -100,16 +100,18 @@ jobs:
       - name: 建立輸出目錄
         run: mkdir -p data logs outputs/pages
 
-      - name: 執行離線品質與雲端模組驗證
+      - name: 執行離線品質與雲端模組驗證 (Gate 5)
         run: |
+          python -m compileall -q scripts/run_cloud_cockpit.py src/services/cloud_cockpit_renderer.py src/services/day_trader_engine.py src/services/sixty_min_trend_service.py data_provider/twse_margin_fetcher.py
           python scripts/check_english_logs.py src/services/day_trader_engine.py src/services/radar_html_bridge.py src/services/radar_compare_service.py src/services/cloud_cockpit_renderer.py scripts/run_cloud_cockpit.py
-          python -m unittest tests/test_cloud_cockpit.py tests/test_day_trader_engine.py -v
+          python -m unittest tests/test_cloud_cockpit.py tests/test_day_trader_engine.py tests/test_san_dao_liu.py tests/test_twse_margin_fetcher.py -v
 
       - name: 執行台股 DSA 戰情室 × 雙引擎超精選 Top 35
         env:
-          # === 雲端 AI 引擎（Groq 主力 + Gemini / OpenAI 備援；自動相容 Secrets 或 Variables）===
+          # === 雲端 AI 引擎（DSA 預設以 GROQ_API_KEY_2 分流主力、GROQ_API_KEY 備援，與 Radar Key 1 錯開）===
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY || vars.GROQ_API_KEY }}
           GROQ_API_KEY_2: ${{ secrets.GROQ_API_KEY_2 || vars.GROQ_API_KEY_2 }}
+          DSA_GROQ_KEY_PRIMARY: '2'
           GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS || vars.GROQ_API_KEYS }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GOOGLE_API_KEY || vars.GEMINI_API_KEY }}
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS || vars.GEMINI_API_KEYS }}

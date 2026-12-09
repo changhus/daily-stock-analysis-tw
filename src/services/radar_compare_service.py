@@ -426,6 +426,7 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
             "radar_watchlist": list(data.get("radar_watchlist") or []),
             "radar_series_by_code": dict(data.get("radar_series_by_code") or {}),
             "watchlist_chips_60d": dict(data.get("watchlist_chips_60d") or {}) if isinstance(data.get("watchlist_chips_60d"), dict) else {},
+            "watchlist_ai_notes": dict(data.get("watchlist_ai_notes") or {}) if isinstance(data.get("watchlist_ai_notes"), dict) else {},
             "frozen_dsa_baselines": {},
         }
 

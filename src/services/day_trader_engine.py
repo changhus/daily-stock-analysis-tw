@@ -107,8 +107,20 @@ TIMEFRAME_SPECS: Tuple[Tuple[str, str, int], ...] = (
 # Taiwan Tick-Size & Numeric Helpers
 # ---------------------------------------------------------------------------
 
-def tw_tick_size(price: float) -> float:
-    """Return official TWSE/TPEx stock tick size for a given TWD price."""
+def is_tw_etf_code(code: str) -> bool:
+    """Return True if a Taiwan stock code is an ETF (starts with '00', e.g. 0050.TW, 00878)."""
+    base = str(code or "").strip().upper().split(".")[0]
+    return base.startswith("00") and len(base) >= 4
+
+
+def tw_tick_size(price: float, *, is_etf: bool = False) -> float:
+    """Return official TWSE/TPEx tick size for a given TWD price.
+
+    Taiwan ETFs (00xxx) use 0.01 below NT$50 and 0.05 at/above NT$50;
+    regular equities follow the 6-tier TWSE/TPEx tick schedule.
+    """
+    if is_etf:
+        return 0.01 if price < 50.0 else 0.05
     if price < 10.0:
         return 0.01
     if price < 50.0:
@@ -122,11 +134,11 @@ def tw_tick_size(price: float) -> float:
     return 5.00
 
 
-def round_tw_price(price: float, *, direction: str = "nearest") -> float:
+def round_tw_price(price: float, *, direction: str = "nearest", is_etf: bool = False) -> float:
     """Round price to a valid TWSE/TPEx tick size (`down`, `up`, or `nearest`)."""
     if price <= 0 or not math.isfinite(price):
         return 0.0
-    tick = tw_tick_size(price)
+    tick = tw_tick_size(price, is_etf=is_etf)
     steps = price / tick
     if direction == "down":
         val = math.floor(steps + 1e-9) * tick

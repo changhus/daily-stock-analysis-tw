@@ -25,7 +25,8 @@ class TestSanDaoLiu(unittest.TestCase):
         self.assertEqual(result["formation_label"], "多頭排列")
         self.assertTrue(result["above_ma60"])  # 關羽
         self.assertTrue(result["above_ma240"])  # 劉備
-        self.assertTrue(result["reclaimed_ma240"])
+        # Already above MA240 on previous bar -> not a fresh crossover event
+        self.assertFalse(result["reclaimed_ma240"])
         self.assertFalse(result["broke_below_ma60"])
         self.assertLess(result["ma240"], result["ma60"])
         self.assertLess(result["ma60"], result["ma20"])
@@ -37,7 +38,23 @@ class TestSanDaoLiu(unittest.TestCase):
         self.assertEqual(result["formation_label"], "空頭排列")
         self.assertFalse(result["above_ma60"])
         self.assertFalse(result["above_ma240"])
-        self.assertTrue(result["broke_below_ma60"])
+        # Already below MA60 on previous bar -> not a fresh breakdown crossover
+        self.assertFalse(result["broke_below_ma60"])
+
+    def test_reclaimed_ma240_and_broke_below_ma60_are_true_crossovers(self) -> None:
+        # 250 bars at 100.0 -> prev bar at 99.0 (<= MA240), last bar at 105.0 (> MA240)
+        reclaim_closes = [100.0] * 250 + [99.0, 105.0]
+        r_rec = compute_san_dao_liu(reclaim_closes)
+        self.assertTrue(r_rec["above_ma240"])
+        self.assertTrue(r_rec["reclaimed_ma240"])
+        self.assertFalse(r_rec["broke_below_ma60"])
+
+        # 250 bars at 100.0 -> prev bar at 101.0 (>= MA60), last bar at 95.0 (< MA60)
+        break_closes = [100.0] * 250 + [101.0, 95.0]
+        r_brk = compute_san_dao_liu(break_closes)
+        self.assertFalse(r_brk["above_ma60"])
+        self.assertTrue(r_brk["broke_below_ma60"])
+        self.assertFalse(r_brk["reclaimed_ma240"])
 
     def test_tangled_on_flat_closes(self) -> None:
         closes = [100.0 + (1.0 if i % 2 else -1.0) for i in range(300)]

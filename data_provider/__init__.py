@@ -32,39 +32,55 @@
 提示：优先级数字越小越优先，同优先级按初始化顺序排列
 """
 
-from src.utils.mini_racer_guard import ensure_mini_racer_thread_safety
+import importlib
+from typing import Any
 
-ensure_mini_racer_thread_safety()
+_LAZY_EXPORTS: dict[str, tuple[str, str]] = {
+    'BaseFetcher': ('.base', 'BaseFetcher'),
+    'DataFetcherManager': ('.base', 'DataFetcherManager'),
+    'EfinanceFetcher': ('.efinance_fetcher', 'EfinanceFetcher'),
+    'TencentFetcher': ('.tencent_fetcher', 'TencentFetcher'),
+    'AkshareFetcher': ('.akshare_fetcher', 'AkshareFetcher'),
+    'is_hk_stock_code': ('.akshare_fetcher', 'is_hk_stock_code'),
+    'TushareFetcher': ('.tushare_fetcher', 'TushareFetcher'),
+    'PytdxFetcher': ('.pytdx_fetcher', 'PytdxFetcher'),
+    'BaostockFetcher': ('.baostock_fetcher', 'BaostockFetcher'),
+    'YfinanceFetcher': ('.yfinance_fetcher', 'YfinanceFetcher'),
+    'LongbridgeFetcher': ('.longbridge_fetcher', 'LongbridgeFetcher'),
+    'FinnhubFetcher': ('.finnhub_fetcher', 'FinnhubFetcher'),
+    'AlphaVantageFetcher': ('.alphavantage_fetcher', 'AlphaVantageFetcher'),
+    'is_us_index_code': ('.us_index_mapping', 'is_us_index_code'),
+    'is_us_stock_code': ('.us_index_mapping', 'is_us_stock_code'),
+    'get_us_index_yf_symbol': ('.us_index_mapping', 'get_us_index_yf_symbol'),
+    'US_INDEX_MAPPING': ('.us_index_mapping', 'US_INDEX_MAPPING'),
+}
 
-from .base import BaseFetcher, DataFetcherManager
-from .efinance_fetcher import EfinanceFetcher
-from .tencent_fetcher import TencentFetcher
-from .akshare_fetcher import AkshareFetcher, is_hk_stock_code
-from .tushare_fetcher import TushareFetcher
-from .pytdx_fetcher import PytdxFetcher
-from .baostock_fetcher import BaostockFetcher
-from .yfinance_fetcher import YfinanceFetcher
-from .longbridge_fetcher import LongbridgeFetcher
-from .finnhub_fetcher import FinnhubFetcher
-from .alphavantage_fetcher import AlphaVantageFetcher
-from .us_index_mapping import is_us_index_code, is_us_stock_code, get_us_index_yf_symbol, US_INDEX_MAPPING
+_MINI_RACER_INITIALIZED = False
 
-__all__ = [
-    'BaseFetcher',
-    'DataFetcherManager',
-    'EfinanceFetcher',
-    'TencentFetcher',
-    'AkshareFetcher',
-    'TushareFetcher',
-    'PytdxFetcher',
-    'BaostockFetcher',
-    'YfinanceFetcher',
-    'LongbridgeFetcher',
-    'FinnhubFetcher',
-    'AlphaVantageFetcher',
-    'is_us_index_code',
-    'is_us_stock_code',
-    'is_hk_stock_code',
-    'get_us_index_yf_symbol',
-    'US_INDEX_MAPPING',
-]
+
+def __getattr__(name: str) -> Any:
+    """Lazy-load legacy A-share/US fetchers on demand (PEP 562).
+
+    Prevents lightweight stdlib Taiwan fetchers (e.g. ``twse_margin_fetcher``,
+    ``taifex_pcr_fetcher``) from pulling in heavy optional dependencies
+    (tenacity, efinance, akshare, baostock, tushare) on package import.
+    """
+    global _MINI_RACER_INITIALIZED
+    target = _LAZY_EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    if not _MINI_RACER_INITIALIZED:
+        try:
+            from src.utils.mini_racer_guard import ensure_mini_racer_thread_safety
+            ensure_mini_racer_thread_safety()
+        except Exception:
+            pass
+        _MINI_RACER_INITIALIZED = True
+    mod_name, attr_name = target
+    mod = importlib.import_module(mod_name, __name__)
+    val = getattr(mod, attr_name)
+    globals()[name] = val
+    return val
+
+
+__all__ = list(_LAZY_EXPORTS.keys())
