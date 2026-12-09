@@ -1101,11 +1101,22 @@ def render_cloud_cockpit_html(
   }}
   .split-wrap.room #detail-pane .detail-grid {{ grid-template-columns: 1.25fr 1fr; align-items: start; }}
   .detail-col-stack {{ display: flex; flex-direction: column; gap: 10px; min-width: 0; }}
-  .chips-scroll {{ max-height: 210px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; margin-top: 6px; scrollbar-width: thin; }}
-  .chips-tbl {{ width: 100%; border-collapse: collapse; font-size: 0.74rem; }}
-  .chips-tbl th, .chips-tbl td {{ padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }}
-  .chips-tbl th:first-child, .chips-tbl td:first-child {{ text-align: left; }}
-  .chips-tbl thead th {{ position: sticky; top: 0; background: var(--surface-2); z-index: 1; font-weight: 700; color: var(--muted); }}
+  .chips-scroll {{ max-height: 265px; overflow-y: auto; border-top: 1px solid var(--border); margin-top: 8px; scrollbar-width: thin; }}
+  .chips-tbl {{ width: 100%; border-collapse: collapse; font-size: 0.80rem; }}
+  .chips-tbl th, .chips-tbl td {{ padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }}
+  .chips-tbl th:first-child, .chips-tbl td:first-child {{ text-align: left; font-weight: 600; }}
+  .chips-tbl thead th {{ position: sticky; top: 0; background: var(--surface); z-index: 1; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border-strong); }}
+  .chips-tbl tbody tr:hover {{ background: var(--surface-2); }}
+  .wl-modal-backdrop {{ display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.58); z-index: 9990; align-items: center; justify-content: center; padding: 16px; }}
+  .wl-modal-backdrop.open {{ display: flex; }}
+  .wl-modal-box {{ background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; max-width: 560px; width: 100%; max-height: 86vh; overflow-y: auto; padding: 16px 18px; box-shadow: 0 20px 45px rgba(0,0,0,0.35); }}
+  .wl-modal-head {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }}
+  .wl-modal-head h3 {{ margin: 0; font-size: 1.02rem; font-weight: 800; }}
+  .wl-grp-pills {{ display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }}
+  .grp-check-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; margin: 6px 0 12px; }}
+  .grp-check-item {{ display: flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: 0.84rem; cursor: pointer; }}
+  .wl-mgr-row {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 9px; border-bottom: 1px solid var(--border); font-size: 0.84rem; }}
+  .wl-mgr-row:last-child {{ border-bottom: none; }}
   .chips-pill-row {{ display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }}
   .chips-pill {{ font-size: 0.72rem; padding: 3px 6px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); }}
   .groq-points {{ display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; color: var(--text-2); line-height: 1.5; }}
@@ -1512,6 +1523,45 @@ def render_cloud_cockpit_html(
   </main>
   <div id="cloud-toast" class="toast-msg" role="status" aria-live="polite"></div>
 
+  <!-- Radar-style Watchlist Group Edit Modal (single stock) -->
+  <div id="wl-grp-modal" class="wl-modal-backdrop" role="dialog" aria-modal="true" aria-label="編輯自選股分組">
+    <div class="wl-modal-box">
+      <div class="wl-modal-head">
+        <h3 id="wl-grp-modal-title">🏷️ 編輯自選股分組</h3>
+        <button type="button" class="btn" id="close-wl-grp-btn">✕ 關閉</button>
+      </div>
+      <div class="muted" style="font-size:0.78rem;">快速移動至單一分組（點一下立即套用）：</div>
+      <div id="wl-grp-quick-pills" class="wl-grp-pills"></div>
+      <div class="muted" style="font-size:0.78rem;">或複選多個分組：</div>
+      <div id="wl-grp-check-grid" class="grp-check-grid"></div>
+      <div style="display:flex;gap:6px;margin-bottom:12px;">
+        <input type="text" class="input" id="wl-grp-new-input" style="flex:1;" placeholder="輸入新分組名稱（例如：AI伺服器）…" />
+        <button type="button" class="btn" id="wl-grp-add-custom-btn">＋ 新增分組並加入</button>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:10px;border-top:1px solid var(--border);">
+        <button type="button" class="btn" id="wl-grp-remove-stock-btn" style="color:var(--tw-up-text);border-color:var(--tw-up);">🗑️ 從自選股移除</button>
+        <button type="button" class="btn" id="wl-grp-save-btn" style="background:var(--accent);color:#fff;border-color:var(--accent);">💾 套用分組設定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Radar-style Watchlist Manager Modal (full list + groups) -->
+  <div id="wl-mgr-modal" class="wl-modal-backdrop" role="dialog" aria-modal="true" aria-label="編輯自選股清單與分組">
+    <div class="wl-modal-box" style="max-width:660px;">
+      <div class="wl-modal-head">
+        <h3>✏️ 編輯自選股清單與分組（比照 Radar）</h3>
+        <button type="button" class="btn" id="close-wl-mgr-btn">✕ 關閉</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
+        <input type="text" class="input" id="wl-mgr-new-grp-input" style="flex:1;min-width:180px;" placeholder="新增自選分組名稱（如：半導體核心）…" />
+        <button type="button" class="btn" id="wl-mgr-add-grp-btn">＋ 新增分組</button>
+        <button type="button" class="btn" id="wl-mgr-copy-yaml-btn" title="複製成 Radar config/watchlist.yaml 格式">📋 複製 watchlist.yaml</button>
+      </div>
+      <div id="wl-mgr-grp-filter" class="wl-grp-pills"></div>
+      <div id="wl-mgr-list" style="max-height:360px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;"></div>
+    </div>
+  </div>
+
 <script>
 (function() {{
   var DATA = {payload_json};
@@ -1520,6 +1570,7 @@ def render_cloud_cockpit_html(
   var LS_WL_ADDED_KEY = "dsa_cloud_wl_added_v1";
   var LS_WL_REMOVED_KEY = "dsa_cloud_wl_removed_v1";
   var LS_WL_GROUPS_KEY = "dsa_cloud_wl_groups_v1";
+  var LS_WL_CUSTOM_GROUPS_KEY = "dsa_cloud_wl_custom_groups_v1";
   var LS_BUDGET_KEY = "dsa_cloud_dt_budget_v1";
   var LS_MAXLOSS_KEY = "dsa_cloud_dt_maxloss_v1";
   var LS_PINNED_KEY = "dsa_cloud_pinned_v1";
@@ -1531,6 +1582,10 @@ def render_cloud_cockpit_html(
   var localWlAdded = [];
   var localWlRemoved = [];
   var localWlGroups = {{}};
+  var localWlCustomGroups = [];
+  var INITIAL_CLOUD_GROUPS = Array.isArray(DATA.watchlist_groups) ? DATA.watchlist_groups.slice() : [];
+  var wlGrpEditCode = null;
+  var wlMgrFilterGrp = "all";
   var pinnedCodes = [];
 
   var TF_OPTIONS = [
@@ -1781,6 +1836,7 @@ def render_cloud_cockpit_html(
     try {{ localStorage.setItem(LS_WL_ADDED_KEY, JSON.stringify(localWlAdded)); }} catch (e) {{}}
     try {{ localStorage.setItem(LS_WL_REMOVED_KEY, JSON.stringify(localWlRemoved)); }} catch (e) {{}}
     try {{ localStorage.setItem(LS_WL_GROUPS_KEY, JSON.stringify(localWlGroups)); }} catch (e) {{}}
+    try {{ localStorage.setItem(LS_WL_CUSTOM_GROUPS_KEY, JSON.stringify(localWlCustomGroups)); }} catch (e) {{}}
   }}
 
   function loadLocalWatchlistState() {{
@@ -1796,6 +1852,133 @@ def render_cloud_cockpit_html(
       var g = JSON.parse(localStorage.getItem(LS_WL_GROUPS_KEY) || "{{}}");
       localWlGroups = (g && typeof g === "object" && !Array.isArray(g)) ? g : {{}};
     }} catch (e) {{ localWlGroups = {{}}; }}
+    try {{
+      var cg = JSON.parse(localStorage.getItem(LS_WL_CUSTOM_GROUPS_KEY) || "[]");
+      localWlCustomGroups = Array.isArray(cg) ? dedupeStrings(cg) : [];
+    }} catch (e) {{ localWlCustomGroups = []; }}
+  }}
+
+  function getAllWatchlistGroups() {{
+    var base = INITIAL_CLOUD_GROUPS.slice();
+    if (!base.length) base = ["自選股1", "自選股2", "自選股3", "自選股4", "自選股5"];
+    var extra = localWlCustomGroups.slice();
+    Object.keys(localWlGroups).forEach(function(k) {{
+      if (Array.isArray(localWlGroups[k])) extra = extra.concat(localWlGroups[k]);
+    }});
+    return dedupeStrings(base.concat(extra));
+  }}
+
+  function applyGroupsForCode(rawCode, groupsArr, toastMsg) {{
+    var base = normBaseCode(rawCode);
+    if (!base) return;
+    var clean = dedupeStrings(groupsArr || []);
+    localWlGroups[base] = clean;
+    clean.forEach(function(g) {{
+      if (INITIAL_CLOUD_GROUPS.indexOf(g) < 0 && localWlCustomGroups.indexOf(g) < 0) {{
+        localWlCustomGroups.push(g);
+      }}
+    }});
+    localWlAdded.forEach(function(rec) {{
+      if (normBaseCode(rec.stock_code) === base) rec.radar_groups = clean.slice();
+    }});
+    DATA.watchlist_groups = getAllWatchlistGroups();
+    saveLocalWatchlistState();
+    rebuildWatchlistAndFlags();
+    renderAll();
+    if (state.detailCode && normBaseCode(state.detailCode) === base) renderDetailPane(true);
+    if (toastMsg) showToast(toastMsg);
+  }}
+
+  function openGroupEditModal(rawCode) {{
+    var modal = document.getElementById("wl-grp-modal");
+    if (!modal) return;
+    var base = normBaseCode(rawCode);
+    if (!base) return;
+    wlGrpEditCode = base;
+    var it = findStockByCode(rawCode) || {{ stock_code: normFullTwCode(base), stock_name: base, radar_groups: [] }};
+    var curGrps = dedupeStrings(Array.isArray(localWlGroups[base]) ? localWlGroups[base] : (it.radar_groups || []));
+    var owners = getAllWatchlistGroups();
+    var titleEl = document.getElementById("wl-grp-modal-title");
+    if (titleEl) titleEl.textContent = "🏷️ 編輯自選股分組 — " + (it.stock_name || base) + " " + (it.stock_code || base);
+    var pillsEl = document.getElementById("wl-grp-quick-pills");
+    if (pillsEl) {{
+      pillsEl.innerHTML = owners.map(function(o) {{
+        var isOnly = (curGrps.length === 1 && curGrps[0] === o);
+        return '<button type="button" class="btn" style="' + (isOnly ? 'background:var(--accent);color:#fff;border-color:var(--accent);' : '') + '" data-quick-move-grp="' + escHtml(o) + '">🏷️ 移至 ' + escHtml(o) + '</button>';
+      }}).join("");
+    }}
+    var chkEl = document.getElementById("wl-grp-check-grid");
+    if (chkEl) {{
+      chkEl.innerHTML = owners.map(function(o) {{
+        var ck = curGrps.indexOf(o) >= 0 ? " checked" : "";
+        return '<label class="grp-check-item"><input type="checkbox" value="' + escHtml(o) + '"' + ck + '><span>' + escHtml(o) + '</span></label>';
+      }}).join("");
+    }}
+    var inp = document.getElementById("wl-grp-new-input");
+    if (inp) inp.value = "";
+    modal.classList.add("open");
+  }}
+
+  function renderWlMgrModalBody() {{
+    var owners = getAllWatchlistGroups();
+    var fEl = document.getElementById("wl-mgr-grp-filter");
+    var allWl = Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : [];
+    if (fEl) {{
+      fEl.innerHTML = '<button type="button" class="chip' + (wlMgrFilterGrp === "all" ? ' active' : '') + '" data-mgr-grp="all">📂 全部 (' + allWl.length + ')</button>' +
+        owners.map(function(o) {{
+          var cnt = allWl.filter(function(x) {{ return Array.isArray(x.radar_groups) && x.radar_groups.indexOf(o) >= 0; }}).length;
+          return '<button type="button" class="chip' + (wlMgrFilterGrp === o ? ' active' : '') + '" data-mgr-grp="' + escHtml(o) + '">📁 ' + escHtml(o) + ' (' + cnt + ')</button>';
+        }}).join("");
+    }}
+    var listEl = document.getElementById("wl-mgr-list");
+    if (listEl) {{
+      var rows = wlMgrFilterGrp === "all"
+        ? allWl
+        : allWl.filter(function(x) {{ return Array.isArray(x.radar_groups) && x.radar_groups.indexOf(wlMgrFilterGrp) >= 0; }});
+      if (!rows.length) {{
+        listEl.innerHTML = '<div class="muted" style="padding:16px;text-align:center;">此分組目前無自選股，可關閉視窗後直接輸入代號加入，或從其他標的「✏️ 編輯分組」移入。</div>';
+      }} else {{
+        listEl.innerHTML = rows.map(function(it) {{
+          var grps = Array.isArray(it.radar_groups) && it.radar_groups.length ? it.radar_groups.join("、") : "未分組";
+          return '<div class="wl-mgr-row">' +
+            '<div><strong>' + escHtml(it.stock_name || it.base_code) + '</strong> <span class="mono muted">' + escHtml(it.stock_code) + '</span> <span class="badge b-muted" style="font-size:0.7rem;">' + escHtml(grps) + '</span></div>' +
+            '<div style="display:flex;gap:5px;flex-shrink:0;">' +
+              '<button type="button" class="btn" style="padding:3px 8px;font-size:0.76rem;" data-edit-wl-grp="' + escHtml(it.stock_code) + '">✏️ 編輯分組</button>' +
+              '<button type="button" class="btn" style="padding:3px 8px;font-size:0.76rem;color:var(--tw-up-text);" data-mgr-del="' + escHtml(it.stock_code) + '">移除</button>' +
+            '</div>' +
+          '</div>';
+        }}).join("");
+      }}
+    }}
+  }}
+
+  function openWatchlistManagerModal() {{
+    var modal = document.getElementById("wl-mgr-modal");
+    if (!modal) return;
+    wlMgrFilterGrp = (state.wlGroup && state.wlGroup !== "all") ? state.wlGroup : "all";
+    renderWlMgrModalBody();
+    modal.classList.add("open");
+  }}
+
+  function copyWatchlistYaml() {{
+    var allWl = Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : [];
+    var lines = ["watchlist:"];
+    allWl.forEach(function(it) {{
+      var sc = String(it.stock_code || "").toUpperCase();
+      var base = normBaseCode(sc);
+      var mkt = sc.endsWith(".TWO") ? "TWO" : "TW";
+      var grps = Array.isArray(it.radar_groups) && it.radar_groups.length ? it.radar_groups : ["自選股1"];
+      lines.push('  - code: "' + base + '"');
+      lines.push('    name: "' + String(it.stock_name || base).replace(/"/g, "") + '"');
+      lines.push('    market: "' + mkt + '"');
+      lines.push('    groups: [' + grps.map(function(g) {{ return '"' + String(g).replace(/"/g, "") + '"'; }}).join(", ") + ']');
+    }});
+    var txt = lines.join("\\n") + "\\n";
+    if (navigator.clipboard && navigator.clipboard.writeText) {{
+      navigator.clipboard.writeText(txt).then(function() {{ showToast("✓ 已複製 watchlist.yaml（共 " + allWl.length + " 檔）"); }}).catch(function() {{ showToast("複製失敗，請手動選取"); }});
+    }} else {{
+      showToast("瀏覽器不支援自動複製");
+    }}
   }}
 
   function dedupeStrings(arr) {{
@@ -1926,6 +2109,7 @@ def render_cloud_cockpit_html(
       merged.push(entry);
     }});
 
+    DATA.watchlist_groups = getAllWatchlistGroups();
     DATA.watchlist_items = merged;
     DATA.watchlist_summary = {{
       analyzed_today: merged.filter(function(x) {{ return x.sentiment_score != null; }}).length,
@@ -3027,6 +3211,7 @@ def render_cloud_cockpit_html(
       '<div class="wl-add-bar">' +
         '<input type="text" class="input" id="inp-wl-add" style="min-width:260px;flex:1;max-width:400px;" placeholder="' + escHtml(addPlaceholder) + '" />' +
         '<button type="button" class="btn" id="btn-wl-add">' + escHtml(addBtnLabel) + '</button>' +
+        '<button type="button" class="btn" id="btn-wl-edit-mgr" title="比照 Radar：管理自選分組、移動或移除自選股、匯出 watchlist.yaml">✏️ 編輯自選股</button>' +
         '<button type="button" class="btn" id="btn-wl-copy" title="複製目前自選清單，貼到 GitHub Variables STOCK_LIST 即可讓雲端排程永久分析">📋 複製 STOCK_LIST</button>' +
         (hasLocalDiff ? '<button type="button" class="btn" id="btn-wl-reset">↺ 還原雲端預設</button>' : '') +
       '</div>';
@@ -3321,6 +3506,8 @@ def render_cloud_cockpit_html(
     }}
     var copyBtn = document.getElementById("btn-wl-copy");
     if (copyBtn) copyBtn.addEventListener("click", copyWatchlistStockList);
+    var editMgrBtn = document.getElementById("btn-wl-edit-mgr");
+    if (editMgrBtn) editMgrBtn.addEventListener("click", openWatchlistManagerModal);
     var resetBtn = document.getElementById("btn-wl-reset");
     if (resetBtn) resetBtn.addEventListener("click", function() {{
       localWlAdded = [];
@@ -3967,6 +4154,7 @@ def render_cloud_cockpit_html(
           '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
             '<button type="button" class="btn" data-pin-code="' + escHtml(it.stock_code) + '">' + (pinned ? '📌 已鎖定置頂' : '○ 鎖定比較') + '</button>' +
             '<button type="button" class="btn" data-toggle-wl="' + escHtml(it.stock_code) + '">' + (it.in_personal_watchlist ? '⭐ 已自選' : '☆ 加自選') + '</button>' +
+            (it.in_personal_watchlist ? '<button type="button" class="btn" data-edit-wl-grp="' + escHtml(it.stock_code) + '" title="編輯或移動所屬自選分組">✏️ 編輯分組</button>' : '') +
             '<a class="btn" href="' + escHtml(it.yahoo_url || "#") + '" target="_blank" rel="noopener">Yahoo ↗</a>' +
             '<a class="btn" href="' + escHtml(it.mops_url || "#") + '" target="_blank" rel="noopener">重訊 ↗</a>' +
             '<button type="button" class="btn" data-clear-detail>✕ 清除</button>' +
@@ -4539,6 +4727,12 @@ def render_cloud_cockpit_html(
         toggleWatchlistCode(toggleBtn.getAttribute("data-toggle-wl"));
         return;
       }}
+      var editGrpBtn = ev.target && ev.target.closest ? ev.target.closest("[data-edit-wl-grp]") : null;
+      if (editGrpBtn) {{
+        ev.stopPropagation();
+        openGroupEditModal(editGrpBtn.getAttribute("data-edit-wl-grp"));
+        return;
+      }}
       var remBtn = ev.target && ev.target.closest ? ev.target.closest("[data-remove-wl]") : null;
       if (remBtn) {{
         ev.stopPropagation();
@@ -4603,6 +4797,11 @@ def render_cloud_cockpit_html(
         togglePinCode(pinBtn.getAttribute("data-pin-code"));
         return;
       }}
+      var editPaneBtn = ev.target && ev.target.closest ? ev.target.closest("[data-edit-wl-grp]") : null;
+      if (editPaneBtn) {{
+        openGroupEditModal(editPaneBtn.getAttribute("data-edit-wl-grp"));
+        return;
+      }}
       var wlBtn = ev.target && ev.target.closest ? ev.target.closest("[data-toggle-wl]") : null;
       if (wlBtn) {{
         var c = wlBtn.getAttribute("data-toggle-wl");
@@ -4614,6 +4813,107 @@ def render_cloud_cockpit_html(
 
   var liveBtn = document.getElementById("btn-live-refresh");
   if (liveBtn) liveBtn.addEventListener("click", function() {{ refreshLiveQuotes(true); }});
+
+  /* === Radar-style Watchlist Group Edit & Manager Modal Event Handlers === */
+  var wlGrpModalEl = document.getElementById("wl-grp-modal");
+  var closeWlGrpBtn = document.getElementById("close-wl-grp-btn");
+  if (closeWlGrpBtn && wlGrpModalEl) closeWlGrpBtn.addEventListener("click", function() {{ wlGrpModalEl.classList.remove("open"); }});
+  if (wlGrpModalEl) {{
+    wlGrpModalEl.addEventListener("click", function(ev) {{
+      if (ev.target === wlGrpModalEl) {{ wlGrpModalEl.classList.remove("open"); return; }}
+      var qBtn = ev.target && ev.target.closest ? ev.target.closest("[data-quick-move-grp]") : null;
+      if (qBtn && wlGrpEditCode) {{
+        var tgt = qBtn.getAttribute("data-quick-move-grp");
+        applyGroupsForCode(wlGrpEditCode, [tgt], "✓ 已將 " + wlGrpEditCode + " 移動至「" + tgt + "」");
+        wlGrpModalEl.classList.remove("open");
+        var mgrEl = document.getElementById("wl-mgr-modal");
+        if (mgrEl && mgrEl.classList.contains("open")) renderWlMgrModalBody();
+      }}
+    }});
+  }}
+  var saveWlGrpBtn = document.getElementById("wl-grp-save-btn");
+  if (saveWlGrpBtn && wlGrpModalEl) {{
+    saveWlGrpBtn.addEventListener("click", function() {{
+      if (!wlGrpEditCode) return;
+      var checked = [];
+      wlGrpModalEl.querySelectorAll('#wl-grp-check-grid input[type="checkbox"]:checked').forEach(function(cb) {{ checked.push(cb.value); }});
+      applyGroupsForCode(wlGrpEditCode, checked, "✓ 已更新 " + wlGrpEditCode + " 分組（" + (checked.length ? checked.join("、") : "未分組") + "）");
+      wlGrpModalEl.classList.remove("open");
+      var mgrEl = document.getElementById("wl-mgr-modal");
+      if (mgrEl && mgrEl.classList.contains("open")) renderWlMgrModalBody();
+    }});
+  }}
+  var addCustomGrpBtn = document.getElementById("wl-grp-add-custom-btn");
+  if (addCustomGrpBtn && wlGrpModalEl) {{
+    addCustomGrpBtn.addEventListener("click", function() {{
+      var inp = document.getElementById("wl-grp-new-input");
+      var name = String((inp && inp.value) || "").trim();
+      if (!name || !wlGrpEditCode) {{ showToast("請輸入新分組名稱"); return; }}
+      var checked = [];
+      wlGrpModalEl.querySelectorAll('#wl-grp-check-grid input[type="checkbox"]:checked').forEach(function(cb) {{ checked.push(cb.value); }});
+      checked.push(name);
+      applyGroupsForCode(wlGrpEditCode, checked, "✓ 已新增分組「" + name + "」並加入 " + wlGrpEditCode);
+      openGroupEditModal(wlGrpEditCode);
+      var mgrEl = document.getElementById("wl-mgr-modal");
+      if (mgrEl && mgrEl.classList.contains("open")) renderWlMgrModalBody();
+    }});
+  }}
+  var remWlGrpBtn = document.getElementById("wl-grp-remove-stock-btn");
+  if (remWlGrpBtn && wlGrpModalEl) {{
+    remWlGrpBtn.addEventListener("click", function() {{
+      if (!wlGrpEditCode) return;
+      removeWatchlistCode(wlGrpEditCode);
+      wlGrpModalEl.classList.remove("open");
+      var mgrEl = document.getElementById("wl-mgr-modal");
+      if (mgrEl && mgrEl.classList.contains("open")) renderWlMgrModalBody();
+    }});
+  }}
+
+  var wlMgrModalEl = document.getElementById("wl-mgr-modal");
+  var closeWlMgrBtn = document.getElementById("close-wl-mgr-btn");
+  if (closeWlMgrBtn && wlMgrModalEl) closeWlMgrBtn.addEventListener("click", function() {{ wlMgrModalEl.classList.remove("open"); }});
+  var mgrAddGrpBtn = document.getElementById("wl-mgr-add-grp-btn");
+  if (mgrAddGrpBtn) {{
+    mgrAddGrpBtn.addEventListener("click", function() {{
+      var inp = document.getElementById("wl-mgr-new-grp-input");
+      var name = String((inp && inp.value) || "").trim();
+      if (!name) {{ showToast("請輸入分組名稱"); return; }}
+      if (getAllWatchlistGroups().indexOf(name) < 0) {{
+        localWlCustomGroups.push(name);
+        DATA.watchlist_groups = getAllWatchlistGroups();
+        saveLocalWatchlistState();
+        renderToolbar();
+        showToast("✓ 已新增分組「" + name + "」");
+      }}
+      if (inp) inp.value = "";
+      wlMgrFilterGrp = name;
+      renderWlMgrModalBody();
+    }});
+  }}
+  var mgrCopyYamlBtn = document.getElementById("wl-mgr-copy-yaml-btn");
+  if (mgrCopyYamlBtn) mgrCopyYamlBtn.addEventListener("click", copyWatchlistYaml);
+  if (wlMgrModalEl) {{
+    wlMgrModalEl.addEventListener("click", function(ev) {{
+      if (ev.target === wlMgrModalEl) {{ wlMgrModalEl.classList.remove("open"); return; }}
+      var fBtn = ev.target && ev.target.closest ? ev.target.closest("[data-mgr-grp]") : null;
+      if (fBtn) {{
+        wlMgrFilterGrp = fBtn.getAttribute("data-mgr-grp") || "all";
+        renderWlMgrModalBody();
+        return;
+      }}
+      var eBtn = ev.target && ev.target.closest ? ev.target.closest("[data-edit-wl-grp]") : null;
+      if (eBtn) {{
+        openGroupEditModal(eBtn.getAttribute("data-edit-wl-grp"));
+        return;
+      }}
+      var dBtn = ev.target && ev.target.closest ? ev.target.closest("[data-mgr-del]") : null;
+      if (dBtn) {{
+        removeWatchlistCode(dBtn.getAttribute("data-mgr-del"));
+        renderWlMgrModalBody();
+        return;
+      }}
+    }});
+  }}
 
   loadLocalWatchlistState();
   rebuildWatchlistAndFlags();

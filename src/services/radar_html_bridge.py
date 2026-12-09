@@ -208,6 +208,38 @@ def extract_radar_series_summary(html_text: str) -> Dict[str, Dict[str, Any]]:
                 else:
                     break
 
+        raw_chips_daily = entry.get("chips_daily")
+        chips_daily_60d: List[List[Any]] = []
+        chips_latest_date = ""
+        chips_windows: Dict[str, List[int]] = {}
+        if isinstance(raw_chips_daily, list) and raw_chips_daily:
+            for row in raw_chips_daily[-60:]:
+                if isinstance(row, (list, tuple)) and len(row) >= 5:
+                    dt_s = str(row[0] or "").strip()[:10]
+                    if not dt_s:
+                        continue
+                    try:
+                        f_v = int(round(float(row[1] or 0)))
+                        t_v = int(round(float(row[2] or 0)))
+                        d_v = int(round(float(row[3] or 0)))
+                        tot_v = int(round(float(row[4] or (f_v + t_v + d_v))))
+                    except (TypeError, ValueError):
+                        continue
+                    chips_daily_60d.append([dt_s, f_v, t_v, d_v, tot_v])
+            if chips_daily_60d:
+                chips_latest_date = str(chips_daily_60d[-1][0])
+                avail_n = len(chips_daily_60d)
+                for w in (1, 5, 10, 20, 40, 60):
+                    if avail_n >= w:
+                        sl = chips_daily_60d[-w:]
+                        chips_windows[str(w)] = [
+                            sum(r[1] for r in sl),
+                            sum(r[2] for r in sl),
+                            w,
+                            sum(r[3] for r in sl),
+                            sum(r[4] for r in sl),
+                        ]
+
         factors = entry.get("factors") if isinstance(entry.get("factors"), dict) else {}
         out[full_code] = {
             "stock_code": full_code,
@@ -230,6 +262,10 @@ def extract_radar_series_summary(html_text: str) -> Dict[str, Dict[str, Any]]:
             "risk_level": str(entry.get("risk_level") or "").strip().lower(),
             "pe_ratio": _safe_float_opt(entry.get("pe")),
             "dividend_yield": _safe_float_opt(entry.get("dy")),
+            "chips_daily_60d": chips_daily_60d,
+            "chips_latest_date": chips_latest_date,
+            "chips_windows": chips_windows,
+            "chips_days": len(chips_daily_60d),
         }
     return out
 

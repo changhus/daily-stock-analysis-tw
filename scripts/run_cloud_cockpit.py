@@ -1441,6 +1441,24 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 item["dividend_yield"] = r_ser.get("dividend_yield")
             if r_ser.get("name") and (not item.get("stock_name") or item.get("stock_name") == item.get("base_code")):
                 item["stock_name"] = r_ser["name"]
+            if not item.get("chips_daily_60d") and r_ser.get("chips_daily_60d"):
+                item["chips_daily_60d"] = list(r_ser["chips_daily_60d"])
+            if not item.get("chips_windows") and r_ser.get("chips_windows"):
+                item["chips_windows"] = dict(r_ser["chips_windows"])
+            if not item.get("chips_days") and r_ser.get("chips_days"):
+                item["chips_days"] = int(r_ser["chips_days"])
+            if not item.get("chips_latest_date") and r_ser.get("chips_latest_date"):
+                item["chips_latest_date"] = str(r_ser["chips_latest_date"])
+            w5_ser = (r_ser.get("chips_windows") or {}).get("5")
+            if isinstance(w5_ser, list) and len(w5_ser) >= 5:
+                if item.get("radar_foreign_5d") is None:
+                    item["radar_foreign_5d"] = w5_ser[0]
+                if item.get("radar_trust_5d") is None:
+                    item["radar_trust_5d"] = w5_ser[1]
+                if item.get("radar_dealer_5d") is None:
+                    item["radar_dealer_5d"] = w5_ser[3]
+                if item.get("radar_total_5d") is None:
+                    item["radar_total_5d"] = w5_ser[4]
         wl_ch = radar_wl_chips_by_code.get(sc) or {}
         if wl_ch:
             if not item.get("chips_daily_60d") and wl_ch.get("chips_daily_60d"):
