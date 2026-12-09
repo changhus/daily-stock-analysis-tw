@@ -1080,13 +1080,39 @@ def render_cloud_cockpit_html(
   .room-row-name {{ font-weight: 800; font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
   .room-row-sub {{ display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 0.76rem; color: var(--muted); }}
   .room-row-price {{ font-size: 0.92rem; font-weight: 800; }}
+  /* Wall mode (🧩 一鍵多圖走勢牆, mirrors radar's renderWallGrid): the
+     wall takes the full content width; the right detail pane hides until
+     a card is clicked, which switches back to room mode with that stock. */
+  .split-wrap.wall {{
+    grid-template-columns: 1fr;
+  }}
+  .split-wrap.wall #detail-pane {{ display: none; }}
+  .wall-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); gap: 12px; }}
+  .wall-card {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    cursor: pointer;
+    transition: border-color 0.14s, transform 0.14s;
+    box-shadow: var(--shadow);
+  }}
+  .wall-card:hover {{ border-color: var(--accent); transform: translateY(-1px); }}
+  .wall-card-top {{ display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }}
+  .wall-price {{ font-size: 22px; font-weight: 700; margin: 2px 0 6px; }}
+  .wall-svg-box {{ background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px; padding: 4px; margin-bottom: 6px; }}
+  .wall-svg-box svg {{ width: 100%; height: 64px; display: block; }}
+  #view-switcher-slot {{ margin: 2px 0 10px; }}
+  @media (min-width: 1600px) {{
+    .wall-grid {{ grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; }}
+  }}
   /* Detail-pane tabs (room mode and table mode alike): one panel visible
      at a time, so the long stacked detail no longer needs one long scroll. */
   .detail-tabs {{
     display: flex;
     gap: 6px;
     flex-wrap: wrap;
-    margin: 12px 0 4px;
+    margin: 8px 0 4px;
   }}
   .detail-tab-btn {{
     border: 1px solid var(--border);
@@ -1298,16 +1324,19 @@ def render_cloud_cockpit_html(
           ⏳ 時光機回測 &amp; 風控排雷 <span class="tab-badge mono" id="tab-cnt-div">0</span>
         </button>
       </div>
-      <div class="view-mode-switch" role="group" aria-label="看盤模式">
-        <button type="button" class="view-mode-btn" data-view-mode="table">📊 量化表</button>
-        <button type="button" class="view-mode-btn active" data-view-mode="room">🖥️ 左右分欄看盤室</button>
-      </div>
       <div class="pill-meta" id="viewport-indicator">螢幕偵測中…</div>
     </div>
 
     <section id="kpi-strip" class="kpi-grid"></section>
     <section id="ma-xinfa-strip"></section>
     <section id="toolbar-area" class="toolbar"></section>
+    <!-- View switcher sits directly above the table / list it switches
+         (not in the distant tabs-bar): 量化表 / 左右分欄看盤室 / 走勢牆. -->
+    <div class="view-mode-switch" id="view-switcher-slot" role="group" aria-label="看盤模式">
+      <button type="button" class="view-mode-btn" data-view-mode="table">📊 量化表</button>
+      <button type="button" class="view-mode-btn active" data-view-mode="room">🖥️ 左右分欄看盤室</button>
+      <button type="button" class="view-mode-btn" data-view-mode="wall">🧩 一鍵多圖走勢牆</button>
+    </div>
     <div class="split-wrap">
       <section id="content-area"></section>
       <aside id="detail-pane" aria-label="個股詳細資料"></aside>
@@ -1332,7 +1361,7 @@ def render_cloud_cockpit_html(
   var LS_MAXLOSS_KEY = "dsa_cloud_dt_maxloss_v1";
   var LS_PINNED_KEY = "dsa_cloud_pinned_v1";
   var LS_TF_KEY = "dsa_cloud_tf_v1";
-  var LS_VIEW_KEY = "dsa_cloud_view_mode_v1";
+  var LS_VIEW_KEY = "dsa_cloud_view_mode_v2";
   var LIVE_QUOTE_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/";
   var LIVE_HISTORY_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/charting/history";
   var INITIAL_CLOUD_WL = Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items.slice() : [];
@@ -1383,7 +1412,7 @@ def render_cloud_cockpit_html(
     var stf = localStorage.getItem(LS_TF_KEY);
     if (stf && TF_LABEL_MAP[stf]) savedTf = stf;
     var svm = localStorage.getItem(LS_VIEW_KEY);
-    if (svm === "table" || svm === "room") savedViewMode = svm;
+    if (svm === "table" || svm === "room" || svm === "wall") savedViewMode = svm;
     var sp = JSON.parse(localStorage.getItem(LS_PINNED_KEY) || "[]");
     if (Array.isArray(sp)) pinnedCodes = sp.map(function(x) {{ return String(x || "").trim().toUpperCase(); }}).filter(Boolean);
   }} catch (e) {{}}
@@ -2655,7 +2684,7 @@ def render_cloud_cockpit_html(
             opt("chg", "排序：今日漲跌幅", state.dualSort) +
           '</select>' +
           '<input type="search" class="input" id="inp-dual-search" placeholder="搜尋代號 / 股名 / 產業…" value="' + escHtml(state.dualSearch) + '" />' +
-          (isRoomMode() ? '' :
+          (isRoomMode() || isWallMode() ? '' :
           '<div class="segmented">' +
             '<button type="button" class="seg-btn' + (state.dualView === "table" ? ' active' : '') + '" data-dview="table">橫式表</button>' +
             '<button type="button" class="seg-btn' + (state.dualView === "cards" ? ' active' : '') + '" data-dview="cards">卡片</button>' +
@@ -2699,7 +2728,7 @@ def render_cloud_cockpit_html(
       '</div>' +
       '<div class="toolbar-right">' +
         '<input type="search" class="input" id="inp-wl-search" placeholder="搜尋自選代號或股名…" value="' + escHtml(state.wlSearch) + '" />' +
-        (isRoomMode() ? '' :
+        (isRoomMode() || isWallMode() ? '' :
         '<div class="segmented">' +
           '<button type="button" class="seg-btn' + (state.wlView === "table" ? ' active' : '') + '" data-wview="table">橫式表</button>' +
           '<button type="button" class="seg-btn' + (state.wlView === "cards" ? ' active' : '') + '" data-wview="cards">卡片</button>' +
@@ -3530,8 +3559,6 @@ def render_cloud_cockpit_html(
           '</div>' +
         '</div>' +
         ohlcStripHtml(it) +
-        sanDaoLiuDetailHtml(it) +
-
         '<div class="detail-tabs" role="tablist">' +
           '<button type="button" class="detail-tab-btn' + (state.detailTab === "overview" ? " active" : "") + '" data-detail-tab="overview">📊 綜合看盤</button>' +
           '<button type="button" class="detail-tab-btn' + (state.detailTab === "timemachine" ? " active" : "") + '" data-detail-tab="timemachine">⏳ 時光機 10,000次</button>' +
@@ -3575,6 +3602,10 @@ def render_cloud_cockpit_html(
             '<table class="detail-tf-table"><thead><tr><th>週期</th><th>漲跌</th><th style="text-align:center;">K線</th><th style="text-align:center;">MACD</th><th>乖離</th><th>套牢</th><th>均量</th></tr></thead><tbody>' + tfRows + '</tbody></table>' +
           '</div>' +
         '</div>' +
+        /* 三刀流 full block lives below the tab panels now, so the K-line
+           in the default 綜合看盤 tab is on the first screen without
+           scrolling; the formation badge is still in the rows/head. */
+        sanDaoLiuDetailHtml(it) +
       '</div>';
   }}
 
@@ -3750,6 +3781,74 @@ def render_cloud_cockpit_html(
     return head + '<div class="room-list">' + rows + '</div>';
   }}
 
+  /* Multi-chart wall (🧩 一鍵多圖走勢牆, mirrors radar's renderWallGrid):
+     one card per stock in the CURRENT filtered list (same items, sorting
+     and filters as the room list; uncapped like radar — the toolbar
+     filter already narrows the list). Each card: name/code, risk badge,
+     price+change, last-20-day mini K-line, OHLC+volume,法人 chips+score.
+     No intraday toggle: the static payload has no 5-min price series
+     (dt_tm_intraday is a Time Machine simulation, not price bars), so
+     the wall always shows the 20-day K-line. Click a card → room mode
+     with that stock's detail (handled in the content click delegate). */
+  function renderWallMiniKlineSvg(it) {{
+    var bars = Array.isArray(it.dt_chart_bars) ? it.dt_chart_bars.slice(-20) : [];
+    if (bars.length < 3) return '<span class="dim">–</span>';
+    var W = 120, H = 36, pad = 2;
+    var hi = -Infinity, lo = Infinity;
+    bars.forEach(function(b) {{
+      if (b[2] > hi) hi = b[2];
+      if (b[3] < lo) lo = b[3];
+    }});
+    var span = Math.max(hi - lo, Math.abs(hi) * 0.005, 1e-6);
+    var step = (W - pad * 2) / bars.length;
+    var bw = Math.max(1.8, Math.min(18, step * 0.65));
+    function yOf(v) {{ return pad + ((hi - v) / span) * (H - pad * 2); }}
+    var out = bars.map(function(b, i) {{
+      var x = pad + (i + 0.5) * step;
+      var o = b[1], h = b[2], l = b[3], c = b[4];
+      var col = c >= o ? "#ef4444" : "#22c55e";
+      var yTop = yOf(Math.max(o, c)), yBot = yOf(Math.min(o, c));
+      return '<line x1="' + x.toFixed(1) + '" x2="' + x.toFixed(1) + '" y1="' + yOf(h).toFixed(1) + '" y2="' + yOf(l).toFixed(1) + '" stroke="' + col + '" stroke-width="1"/>' +
+        '<rect x="' + (x - bw / 2).toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1.5, yBot - yTop).toFixed(1) + '" fill="' + col + '" rx="0.6"/>';
+    }}).join("");
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" aria-label="Mini K-Line">' + out + '</svg>';
+  }}
+
+  function renderWallCard(it) {{
+    var code = it.stock_code || "";
+    var base = it.base_code || normBaseCode(code);
+    var dtScore = num(it.dt_final_score != null ? it.dt_final_score : it.consensus_score);
+    var bars = Array.isArray(it.dt_chart_bars) ? it.dt_chart_bars : [];
+    var lastB = bars.length ? bars[bars.length - 1] : null;
+    var ohlcLine = lastB
+      ? '開 ' + fmtPrice(lastB[1]) + ' · 高 ' + fmtPrice(lastB[2]) + ' · 低 ' + fmtPrice(lastB[3]) + ' · 量 ' + fmtVolLots(lastB[5])
+      : '開 – · 高 – · 低 – · 量 –';
+    /* 法人 chips mirror radar's 5-day foreign/trust logic. */
+    var f5 = num(it.radar_foreign_5d), t5 = num(it.radar_trust_5d);
+    var chipTag = "";
+    if (f5 !== null && t5 !== null) {{
+      if (f5 > 0 && t5 > 0) chipTag = '<span class="badge b-pass">土洋同買</span>';
+      else if (t5 > 0) chipTag = '<span class="badge b-accent">投信買超</span>';
+      else if (f5 > 0) chipTag = '<span class="badge b-amber">外資買超</span>';
+      else chipTag = '<span class="badge b-muted">法人觀望/賣超</span>';
+    }}
+    return '<div class="wall-card row-clickable" data-open-detail="' + escHtml(code) + '">' +
+      '<div class="wall-card-top"><div><b>' + escHtml(it.stock_name) + '</b> <span class="mono dim small">' + escHtml(base) + '</span></div>' + renderRiskBadge(it) + '</div>' +
+      '<div class="wall-price mono ' + clsSign(it.change_pct) + '">' + fmtPrice(it.price) + ' <span style="font-size:15px;">' + fmtPct(it.change_pct) + '</span></div>' +
+      '<div class="wall-svg-box">' + renderWallMiniKlineSvg(it) + '</div>' +
+      '<div class="small mono dim">' + escHtml(ohlcLine) + '</div>' +
+      '<div style="margin-top:6px;display:flex;gap:5px;flex-wrap:wrap;">' + chipTag + ' <span class="badge">主評分 ' + (dtScore !== null ? dtScore.toFixed(1) : '--') + '</span></div>' +
+    '</div>';
+  }}
+
+  function renderWallGrid(items, title) {{
+    var head = '<div class="wall-toolbar small dim" style="margin-bottom:10px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
+      '<span>點擊任一張個股卡片，立即開啟該股左右分欄詳細資料（大 K 線）</span>' +
+      '<span class="mono">' + escHtml(title) + ' · 共 ' + items.length + ' 檔</span></div>';
+    if (!items.length) return head + '<div class="empty-state">查無符合目前篩選條件的個股。</div>';
+    return head + '<div class="wall-grid">' + items.map(renderWallCard).join("") + '</div>';
+  }}
+
   function renderContent() {{
     var el = document.getElementById("content-area");
     if (state.workbench) {{
@@ -3765,9 +3864,11 @@ def render_cloud_cockpit_html(
       }}
       el.innerHTML = actionHtml + (isRoomMode()
         ? renderRoomList(items, "DayTrader 主引擎精選")
-        : (state.dualView === "table"
-          ? renderDualTable(items)
-          : '<div class="card-grid">' + items.map(renderDualCard).join("") + '</div>'));
+        : isWallMode()
+          ? renderWallGrid(items, "DayTrader 主引擎精選")
+          : (state.dualView === "table"
+            ? renderDualTable(items)
+            : '<div class="card-grid">' + items.map(renderDualCard).join("") + '</div>'));
       return;
     }}
     if (state.tab === "watchlist") {{
@@ -3790,22 +3891,36 @@ def render_cloud_cockpit_html(
       }}
       el.innerHTML = actionHtml + (isRoomMode()
         ? renderRoomList(wl, "自選群組計畫")
-        : (state.wlView === "table"
-          ? renderWatchlistTable(wl)
-          : '<div class="card-grid">' + wl.map(renderWatchlistCard).join("") + '</div>'));
+        : isWallMode()
+          ? renderWallGrid(wl, "自選群組計畫")
+          : (state.wlView === "table"
+            ? renderWatchlistTable(wl)
+            : '<div class="card-grid">' + wl.map(renderWatchlistCard).join("") + '</div>'));
       return;
     }}
     el.innerHTML = renderDivergenceBoard();
   }}
 
   /* Room mode (radar-style workbench) applies to the dual and watchlist
-     tabs; the divergence board keeps the full-width layout. */
+     tabs; the divergence board keeps the full-width layout. The wall
+     likewise applies to the dual/watchlist lists, full-width. */
   function isRoomMode() {{
     return state.viewMode === "room" && state.tab !== "divergence";
   }}
+  function isWallMode() {{
+    return state.viewMode === "wall" && state.tab !== "divergence";
+  }}
   function applyViewMode() {{
     var wrap = document.querySelector(".split-wrap");
-    if (wrap) wrap.classList.toggle("room", isRoomMode());
+    if (wrap) {{
+      wrap.classList.toggle("room", isRoomMode());
+      wrap.classList.toggle("wall", isWallMode());
+    }}
+    /* The switcher sits directly above the list it switches; it has
+       nothing to switch on the divergence board or the one-click
+       workbench, so it hides there (like the toolbar does). */
+    var slot = document.getElementById("view-switcher-slot");
+    if (slot) slot.style.display = (state.tab === "divergence" || state.workbench) ? "none" : "flex";
     document.querySelectorAll("[data-view-mode]").forEach(function(b) {{
       b.classList.toggle("active", b.getAttribute("data-view-mode") === state.viewMode);
     }});
@@ -3954,7 +4069,7 @@ def render_cloud_cockpit_html(
   document.querySelectorAll("[data-view-mode]").forEach(function(btn) {{
     btn.addEventListener("click", function() {{
       var m = btn.getAttribute("data-view-mode");
-      if (m !== "table" && m !== "room") return;
+      if (m !== "table" && m !== "room" && m !== "wall") return;
       state.viewMode = m;
       applyViewMode();
       renderToolbar();
@@ -4016,7 +4131,17 @@ def render_cloud_cockpit_html(
       var detailEl = ev.target && ev.target.closest ? ev.target.closest("[data-open-detail], article.stock-card[data-code]") : null;
       if (detailEl) {{
         var dCode = detailEl.getAttribute("data-open-detail") || detailEl.getAttribute("data-code");
-        if (dCode) selectStock(dCode);
+        if (dCode) {{
+          /* Wall card click (mirror radar): leave the wall, open the
+             split room with this stock's detail on the right. */
+          if (detailEl.closest && detailEl.closest(".wall-card")) {{
+            state.viewMode = "room";
+            applyViewMode();
+            renderToolbar();
+            renderContent();
+          }}
+          selectStock(dCode);
+        }}
       }}
     }});
   }}

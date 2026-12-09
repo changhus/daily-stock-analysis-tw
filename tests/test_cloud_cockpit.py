@@ -611,6 +611,38 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertIn("renderDualTable", html_text)
         self.assertIn("renderWatchlistTable", html_text)
 
+    def test_fix2_switcher_slot_wall_mode_and_detail_order(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        html_text = render_cloud_cockpit_html(comparison=comparison, watchlist=watchlist, run_meta=run_meta)
+        # Item 5: third switcher option (wall) exists alongside table/room.
+        self.assertIn('data-view-mode="wall"', html_text)
+        self.assertIn("🧩 一鍵多圖走勢牆", html_text)
+        self.assertIn("renderWallGrid", html_text)
+        self.assertIn("renderWallMiniKlineSvg", html_text)
+        self.assertIn("wall-grid", html_text)
+        self.assertIn("isWallMode", html_text)
+        self.assertIn(".split-wrap.wall", html_text)
+        # Item 4: the switcher lives in its own slot directly above the
+        # split-wrap, not in the distant tabs-bar.
+        self.assertIn('id="view-switcher-slot"', html_text)
+        tabs_bar = html_text[html_text.index('class="tabs-bar"'):html_text.index('id="kpi-strip"')]
+        self.assertNotIn("data-view-mode", tabs_bar)
+        self.assertLess(html_text.index('id="toolbar-area"'), html_text.index('id="view-switcher-slot"'))
+        self.assertLess(html_text.index('id="view-switcher-slot"'), html_text.index('class="split-wrap"'))
+        # Gap 3: the view-mode preference key was bumped v1 -> v2 so the
+        # stale "table" stored during the round-1 rollout is discarded
+        # and first load defaults to room again; the choice still persists.
+        self.assertIn("dsa_cloud_view_mode_v2", html_text)
+        self.assertNotIn("dsa_cloud_view_mode_v1", html_text)
+        self.assertIn('"wall"', html_text)  # v2 accepts all three modes
+        # Gap 2: in stockDetailHtml the detail tabs come immediately after
+        # the OHLC strip, and the 三刀流 block moved below the tab panels.
+        idx_ohlc = html_text.index("ohlcStripHtml(it) +")
+        idx_tabs = html_text.index("'<div class=\"detail-tabs\"")
+        idx_sdl = html_text.index("sanDaoLiuDetailHtml(it) +")
+        self.assertLess(idx_ohlc, idx_tabs)
+        self.assertLess(idx_tabs, idx_sdl)
+
     def test_name_column_badges_and_verdict_only_on_right(self) -> None:
         comparison, watchlist, run_meta = self._sample_data()
         item = comparison["top35"][0]
