@@ -631,6 +631,8 @@ def apply_daytrader_primary_layer(
                 "chips_windows",
                 "chips_days",
                 "chips_daily_60d",
+                "intraday_5m",
+                "prev_close",
                 "radar_reasons",
                 "radar_theme_tags",
                 "inst_streak_days",
@@ -1449,6 +1451,10 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 item["chips_days"] = int(r_ser["chips_days"])
             if not item.get("chips_latest_date") and r_ser.get("chips_latest_date"):
                 item["chips_latest_date"] = str(r_ser["chips_latest_date"])
+            if not item.get("intraday_5m") and r_ser.get("intraday_5m"):
+                item["intraday_5m"] = list(r_ser["intraday_5m"])
+            if item.get("prev_close") is None and r_ser.get("prev_close") is not None:
+                item["prev_close"] = r_ser["prev_close"]
             w5_ser = (r_ser.get("chips_windows") or {}).get("5")
             if isinstance(w5_ser, list) and len(w5_ser) >= 5:
                 if item.get("radar_foreign_5d") is None:
@@ -1511,6 +1517,29 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         comparison=comparison,
         dt_results=dt_results,
     )
+
+    # 4a. Backfill 60-day institutional + dealer daily chips and 5m intraday
+    # curves for any pool item missing them from Radar bridge/STOCK_SERIES.
+    try:
+        from src.services.tw_chips_60d_service import (
+            backfill_chips_60d_for_items,
+            backfill_intraday_5m_for_items,
+        )
+
+        _pool_for_backfill = list(comparison.get("all_items") or []) + list(watchlist_board.get("items") or [])
+        backfill_chips_60d_for_items(
+            _pool_for_backfill,
+            cache_path=REPO_ROOT / "data" / "chips_60d_cache.json",
+            max_workers=4,
+            timeout=10.0,
+        )
+        backfill_intraday_5m_for_items(
+            _pool_for_backfill,
+            max_workers=6,
+            timeout=10.0,
+        )
+    except Exception as chips_exc:
+        logger.warning("[CloudCockpit] 60d chips / 5m intraday backfill failed: %s", chips_exc)
 
     # 4b. 60-min 三刀流 (20/60/240 MA formation) per stock. Fail-open: a
     # symbol that cannot fetch 60m bars gets formation "insufficient".

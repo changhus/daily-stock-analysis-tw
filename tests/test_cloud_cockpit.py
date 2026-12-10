@@ -639,12 +639,13 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertNotIn("dsa_cloud_view_mode_v1", html_text)
         self.assertIn('"wall"', html_text)  # v2 accepts all three modes
         # Gap 2: in stockDetailHtml the detail tabs come immediately after
-        # the OHLC strip, and the 三刀流 block moved below the tab panels.
+        # the OHLC strip, and 三刀流 defaults to the bottom of the customizable
+        # overview stack (after kline_plan).
         idx_ohlc = html_text.index("ohlcStripHtml(it) +")
         idx_tabs = html_text.index("'<div class=\"detail-tabs\"")
-        idx_sdl = html_text.index("sanDaoLiuDetailHtml(it) +")
         self.assertLess(idx_ohlc, idx_tabs)
-        self.assertLess(idx_tabs, idx_sdl)
+        self.assertIn("sandaoliu: sanDaoLiuDetailHtml(it)", html_text)
+        self.assertIn('"kline_plan", "groq_fund", "chips_bars", "intraday_chips", "sandaoliu"', html_text)
 
     def test_name_column_badges_and_verdict_only_on_right(self) -> None:
         comparison, watchlist, run_meta = self._sample_data()
@@ -723,9 +724,9 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertIn("--tw-down-text: #4ade80", html_text)
         # The three MA dots inside the badge keep the framework colors:
         # 20MA blue, 60MA green, 240MA orange.
-        self.assertIn("color:#3b82f6", html_text)
-        self.assertIn("color:#22c55e", html_text)
-        self.assertIn("color:#f59e0b", html_text)
+        self.assertIn("background:#3b82f6", html_text)
+        self.assertIn("background:#22c55e", html_text)
+        self.assertIn("background:#f59e0b", html_text)
         # PASS / BLOCK verdict badges elsewhere keep their generic colors.
         self.assertIn('b-pass">✅ PASS', html_text)
         self.assertIn('b-block">⛔ BLOCK', html_text)

@@ -266,6 +266,8 @@ def extract_radar_series_summary(html_text: str) -> Dict[str, Dict[str, Any]]:
             "chips_latest_date": chips_latest_date,
             "chips_windows": chips_windows,
             "chips_days": len(chips_daily_60d),
+            "intraday_5m": list(entry.get("intraday") or []) if isinstance(entry.get("intraday"), list) else [],
+            "prev_close": _safe_float_opt(entry.get("prev_close")),
         }
     return out
 

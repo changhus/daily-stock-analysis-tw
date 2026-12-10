@@ -478,20 +478,26 @@ def render_cloud_cockpit_html(
     color: var(--text-2);
   }}
 
-  /* KPI Strip */
+  /* KPI Strip: compact 5x2 balanced grid (10 KPI cards, zero orphan row) */
   .kpi-grid {{
     display: grid;
-    grid-template-columns: repeat(var(--kpi-cols), minmax(0, 1fr));
-    gap: var(--card-gap);
-    margin-bottom: 14px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 8px;
   }}
+  @media (max-width: 1120px) {{ .kpi-grid {{ grid-template-columns: repeat(5, minmax(0, 1fr)); }} }}
+  @media (max-width: 780px) {{ .kpi-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }} }}
   .kpi-card {{
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 11px 13px;
+    border-radius: 10px;
+    padding: 8px 10px;
     box-shadow: var(--shadow);
+    min-width: 0;
   }}
+  .kpi-card .kpi-label {{ font-size: 0.74rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+  .kpi-card .kpi-val {{ font-size: 1.25rem; font-weight: 800; line-height: 1.2; margin: 2px 0; }}
+  .kpi-card .kpi-sub {{ font-size: 0.72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
   .kpi-card.orange {{ border-color: rgba(249, 115, 22, 0.55); background: linear-gradient(160deg, var(--orange-soft), var(--surface)); }}
   .kpi-card.kpi-clickable {{ cursor: pointer; }}
   .kpi-card.kpi-clickable:hover {{ border-color: var(--accent); }}
@@ -508,8 +514,23 @@ def render_cloud_cockpit_html(
     padding: 2px 2px 6px;
   }}
 
-  /* Ma Xinfa (馬克羊心法) market strip: MaTuiTui monitor card + BoBoCao gate */
-  #ma-xinfa-strip {{ margin-bottom: 14px; }}
+  /* Ma Xinfa (馬克羊心法) compact 1-line bar -> click opens floating modal */
+  #ma-xinfa-strip {{ margin-bottom: 8px; }}
+  .ma-xinfa-bar {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 7px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    font-size: 0.8rem;
+  }}
+  .ma-xinfa-bar:hover {{ border-color: var(--accent); background: var(--surface-2); }}
   .ma-xinfa-card {{
     background: var(--surface);
     border: 1px solid var(--border);
@@ -640,13 +661,16 @@ def render_cloud_cockpit_html(
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    font-size: 0.94rem;
+    font-size: 0.72rem;
     font-weight: 700;
-    padding: 2px 7px;
+    line-height: 1.2;
+    padding: 2px 6px;
     border-radius: 999px;
     border: 1px solid transparent;
     white-space: nowrap;
   }}
+  .sdl-dots {{ display: inline-flex; align-items: center; gap: 2px; margin-right: 2px; }}
+  .sdl-dot {{ width: 5px; height: 5px; border-radius: 50%; display: inline-block; flex-shrink: 0; }}
   .b-muted {{ background: var(--surface-2); color: var(--text-2); border-color: var(--border); }}
   /* Badge base rules are the LIGHT values; dark values live under
      html[data-theme="dark"] below and in the prefers-color-scheme media
@@ -872,13 +896,18 @@ def render_cloud_cockpit_html(
   .ext-links a {{ color: var(--muted); font-weight: 600; }}
   .ext-links a:hover {{ color: var(--accent); }}
   .mini-btn {{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text-2);
-    border-radius: 7px;
-    padding: 2px 7px;
-    font-size: 0.94rem;
-    font-weight: 700;
+    border-radius: 6px;
+    padding: 3px 7px;
+    font-size: 0.73rem;
+    font-weight: 600;
+    line-height: 1.2;
     cursor: pointer;
     transition: all 0.14s ease;
     white-space: nowrap;
@@ -985,13 +1014,31 @@ def render_cloud_cockpit_html(
     background: rgba(249, 115, 22, 0.22);
     box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.25);
   }}
+  .pin-btn {{
+    width: 14px;
+    height: 14px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1.5px solid var(--border-strong);
+    background: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    vertical-align: middle;
+  }}
   .pin-btn .pin-dot {{
-    width: 9px;
-    height: 9px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     background: transparent;
     transition: background 0.15s ease;
   }}
+  .table-wrap table {{ font-size: 0.82rem; }}
+  .table-wrap th {{ font-size: 0.74rem; font-weight: 700; padding: 7px 6px; }}
+  .table-wrap td {{ font-size: 0.82rem; padding: 7px 6px; vertical-align: middle; }}
+  .table-wrap .cell-sub {{ font-size: 0.73rem; }}
+  .table-wrap .stock-code {{ font-size: 0.76rem; }}
   .pin-btn.pinned .pin-dot {{ background: var(--orange); }}
   tr.pinned-row {{
     background: rgba(249, 115, 22, 0.11);
@@ -1107,8 +1154,8 @@ def render_cloud_cockpit_html(
   .chips-tbl th:first-child, .chips-tbl td:first-child {{ text-align: left; font-weight: 600; }}
   .chips-tbl thead th {{ position: sticky; top: 0; background: var(--surface); z-index: 1; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border-strong); }}
   .chips-tbl tbody tr:hover {{ background: var(--surface-2); }}
-  .wl-modal-backdrop {{ display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.58); z-index: 9990; align-items: center; justify-content: center; padding: 16px; }}
-  .wl-modal-backdrop.open {{ display: flex; }}
+  .wl-dialog-overlay {{ display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.58); z-index: 9990; align-items: center; justify-content: center; padding: 16px; }}
+  .wl-dialog-overlay.open {{ display: flex; }}
   .wl-modal-box {{ background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; max-width: 560px; width: 100%; max-height: 86vh; overflow-y: auto; padding: 16px 18px; box-shadow: 0 20px 45px rgba(0,0,0,0.35); }}
   .wl-modal-head {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }}
   .wl-modal-head h3 {{ margin: 0; font-size: 1.02rem; font-weight: 800; }}
@@ -1117,6 +1164,35 @@ def render_cloud_cockpit_html(
   .grp-check-item {{ display: flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: 0.84rem; cursor: pointer; }}
   .wl-mgr-row {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 9px; border-bottom: 1px solid var(--border); font-size: 0.84rem; }}
   .wl-mgr-row:last-child {{ border-bottom: none; }}
+  .wl-grp-mgr-grid {{ display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; max-height: 185px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 6px; background: var(--surface-2); }}
+  .wl-grp-order-row {{ display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 5px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 7px; font-size: 0.82rem; }}
+  .chips-full-panel {{ margin-top: 12px; }}
+  .chips-bar-grid {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }}
+  @media (max-width: 1100px) {{ .chips-bar-grid {{ grid-template-columns: 1fr; }} }}
+  .chips-bar-card {{ background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; }}
+  .chips-bar-card svg {{ width: 100%; height: 64px; display: block; margin-top: 4px; }}
+  .chips-split-2col {{ display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; align-items: stretch; }}
+  @media (max-width: 1020px) {{ .chips-split-2col {{ grid-template-columns: 1fr; }} }}
+  .intraday-stage svg {{ width: 100%; height: auto; max-height: 225px; display: block; }}
+  .wl-grp-chip-wrap {{ display: inline-flex; align-items: center; gap: 3px; }}
+  .wl-grp-pen {{ border: none; background: transparent; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 0.76rem; line-height: 1; opacity: 0.75; }}
+  .wl-grp-pen:hover {{ opacity: 1; color: var(--accent); }}
+  .wl-top-actions {{ display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }}
+  .wl-batch-drawer {{ width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin-top: 6px; background: var(--surface-2); border: 1px dashed var(--accent); border-radius: 9px; }}
+  .room-row-ops {{ display: flex; gap: 3px; margin-top: 4px; justify-content: flex-end; }}
+  .layout-studio-sec {{ border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; margin-bottom: 10px; background: var(--surface-2); }}
+  .layout-studio-sec h4 {{ margin: 0 0 8px; font-size: 0.84rem; font-weight: 800; }}
+  .layout-chk-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 6px; }}
+  .layout-chk-item {{ display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); font-size: 0.78rem; cursor: pointer; }}
+  .layout-slider-row {{ display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 0.8rem; }}
+  .layout-slider-row input[type="range"] {{ flex: 1; accent-color: var(--accent); }}
+  .detail-blocks-stack {{ display: flex; flex-direction: column; gap: 10px; }}
+  body.hide-kpi #kpi-strip, body.hide-kpi #pool-footnote {{ display: none !important; }}
+  body.hide-ma #ma-xinfa-strip {{ display: none !important; }}
+  body.hide-tfbar .tf-bar {{ display: none !important; }}
+  body.hide-budget .budget-bar {{ display: none !important; }}
+  body.density-compact {{ font-size: 13px; }}
+  body.density-relaxed {{ font-size: 15.5px; }}
   .chips-pill-row {{ display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }}
   .chips-pill {{ font-size: 0.72rem; padding: 3px 6px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); }}
   .groq-points {{ display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; color: var(--text-2); line-height: 1.5; }}
@@ -1479,6 +1555,7 @@ def render_cloud_cockpit_html(
           <span class="btn-live-dot"></span>
           <span>即時報價刷新</span>
         </button>
+        <button type="button" class="btn" id="btn-layout-studio" title="即時自訂首屏區塊、量化表欄位、詳情頁順序與圖表比例">🎛️ 版面預排</button>
         <button type="button" class="btn" id="btn-theme-toggle">☀️ 亮色</button>
       </div>
     </div>
@@ -1523,8 +1600,71 @@ def render_cloud_cockpit_html(
   </main>
   <div id="cloud-toast" class="toast-msg" role="status" aria-live="polite"></div>
 
+  <!-- Interactive UI Layout Studio Modal -->
+  <div id="layout-studio-modal" class="wl-dialog-overlay" role="dialog" aria-modal="true" aria-label="UI 版面預排與欄位自訂">
+    <div class="wl-modal-box" style="max-width:740px;">
+      <div class="wl-modal-head">
+        <h3>🎛️ UI 版面預排與欄位自訂（即時預覽）</h3>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn" id="ls-preset-compact">⚡ 極速看盤</button>
+          <button type="button" class="btn" id="ls-preset-full">📊 完整研究</button>
+          <button type="button" class="btn" id="ls-copy-json">📋 複製設定 JSON</button>
+          <button type="button" class="btn" id="ls-reset-btn">↺ 還原預設</button>
+          <button type="button" class="btn" id="close-layout-studio-btn">✕ 關閉</button>
+        </div>
+      </div>
+      <div class="layout-studio-sec">
+        <h4>1. 首屏區塊顯示與比例拉桿</h4>
+        <div class="layout-chk-grid" id="ls-top-toggles" style="margin-bottom:10px;"></div>
+        <div class="layout-slider-row">
+          <span style="min-width:110px;">KPI 每列欄數</span>
+          <select class="select" id="ls-kpi-cols">
+            <option value="5">5 欄（2 排緊湊）</option>
+            <option value="4">4 欄</option>
+            <option value="3">3 欄</option>
+          </select>
+          <span style="min-width:75px;text-align:right;">字體密度</span>
+          <select class="select" id="ls-density">
+            <option value="compact">緊湊</option>
+            <option value="normal">標準</option>
+            <option value="relaxed">寬鬆</option>
+          </select>
+        </div>
+        <div class="layout-slider-row">
+          <span style="min-width:110px;">左清單寬度</span>
+          <input type="range" id="ls-left-width" min="250" max="440" step="10" />
+          <span class="mono" id="ls-left-width-val" style="min-width:54px;">320px</span>
+        </div>
+        <div class="layout-slider-row">
+          <span style="min-width:110px;">詳情 K 線縮放</span>
+          <input type="range" id="ls-kline-scale" min="50" max="120" step="5" />
+          <span class="mono" id="ls-kline-scale-val" style="min-width:54px;">100%</span>
+        </div>
+      </div>
+      <div class="layout-studio-sec">
+        <h4>2. 量化表顯示欄位（勾選即時顯示／隱藏）</h4>
+        <div class="layout-chk-grid" id="ls-table-cols"></div>
+      </div>
+      <div class="layout-studio-sec">
+        <h4>3. 右側詳情頁區塊順序與開關（▲▼ 自由預排）</h4>
+        <div id="ls-detail-blocks" class="wl-grp-mgr-grid" style="max-height:220px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating MaTuiTui & BoBoCao Monitor Modal (click-to-expand, zero top-screen clutter) -->
+  <div id="ma-xinfa-modal" class="wl-dialog-overlay" role="dialog" aria-modal="true" aria-label="馬推推與波波操監控詳情">
+    <div class="wl-modal-box" style="max-width:660px;">
+      <div class="wl-modal-head">
+        <h3>🐑 馬推推 · 事件套利監控 ＆ 🌊 波波操市場閘門</h3>
+        <button type="button" class="btn" id="close-ma-xinfa-btn">✕ 關閉</button>
+      </div>
+      <div id="ma-xinfa-modal-body"></div>
+    </div>
+  </div>
+
   <!-- Radar-style Watchlist Group Edit Modal (single stock) -->
-  <div id="wl-grp-modal" class="wl-modal-backdrop" role="dialog" aria-modal="true" aria-label="編輯自選股分組">
+  <div id="wl-grp-modal" class="wl-dialog-overlay" role="dialog" aria-modal="true" aria-label="編輯自選股分組">
     <div class="wl-modal-box">
       <div class="wl-modal-head">
         <h3 id="wl-grp-modal-title">🏷️ 編輯自選股分組</h3>
@@ -1545,20 +1685,33 @@ def render_cloud_cockpit_html(
     </div>
   </div>
 
-  <!-- Radar-style Watchlist Manager Modal (full list + groups) -->
-  <div id="wl-mgr-modal" class="wl-modal-backdrop" role="dialog" aria-modal="true" aria-label="編輯自選股清單與分組">
-    <div class="wl-modal-box" style="max-width:660px;">
+  <!-- Radar-style Watchlist Manager Modal (full list + group order/rename/delete + Radar sync) -->
+  <div id="wl-mgr-modal" class="wl-dialog-overlay" role="dialog" aria-modal="true" aria-label="編輯自選股清單與分組">
+    <div class="wl-modal-box" style="max-width:700px;">
       <div class="wl-modal-head">
-        <h3>✏️ 編輯自選股清單與分組（比照 Radar）</h3>
-        <button type="button" class="btn" id="close-wl-mgr-btn">✕ 關閉</button>
+        <h3>✏️ 編輯自選股與分組管理（比照 Radar）</h3>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn" id="wl-mgr-sync-radar-btn" title="即時從 Radar 同步最新自選股清單與分組">🔄 從 Radar 同步</button>
+          <button type="button" class="btn" id="close-wl-mgr-btn">✕ 關閉</button>
+        </div>
       </div>
-      <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
+      <div style="font-size:0.8rem;font-weight:700;margin-bottom:5px;">📂 分組管理（新增／重新命名／刪除／調整順序）</div>
+      <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
         <input type="text" class="input" id="wl-mgr-new-grp-input" style="flex:1;min-width:180px;" placeholder="新增自選分組名稱（如：半導體核心）…" />
         <button type="button" class="btn" id="wl-mgr-add-grp-btn">＋ 新增分組</button>
         <button type="button" class="btn" id="wl-mgr-copy-yaml-btn" title="複製成 Radar config/watchlist.yaml 格式">📋 複製 watchlist.yaml</button>
       </div>
+      <details style="margin-bottom:10px;border:1px dashed var(--border-strong);border-radius:8px;padding:6px 10px;background:var(--surface-2);">
+        <summary style="cursor:pointer;font-size:0.8rem;font-weight:700;">📥 匯入 Radar 清單（貼上 Radar 匯出的 watchlist.yaml 或 JSON，跨裝置／本機預覽皆可用）</summary>
+        <textarea id="wl-mgr-import-text" rows="4" class="input mono" style="width:100%;margin-top:6px;font-size:0.76rem;" placeholder="貼上 Radar 的 watchlist.yaml（含 code / name / market / groups）或 JSON…"></textarea>
+        <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+          <button type="button" class="btn" id="wl-mgr-import-btn" style="background:var(--accent);color:#fff;border-color:var(--accent);">📥 立即匯入並套用分組</button>
+        </div>
+      </details>
+      <div id="wl-mgr-grp-order" class="wl-grp-mgr-grid"></div>
+      <div style="font-size:0.8rem;font-weight:700;margin-bottom:5px;">📋 分組內自選股清單</div>
       <div id="wl-mgr-grp-filter" class="wl-grp-pills"></div>
-      <div id="wl-mgr-list" style="max-height:360px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;"></div>
+      <div id="wl-mgr-list" style="max-height:290px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;"></div>
     </div>
   </div>
 
@@ -1571,6 +1724,8 @@ def render_cloud_cockpit_html(
   var LS_WL_REMOVED_KEY = "dsa_cloud_wl_removed_v1";
   var LS_WL_GROUPS_KEY = "dsa_cloud_wl_groups_v1";
   var LS_WL_CUSTOM_GROUPS_KEY = "dsa_cloud_wl_custom_groups_v1";
+  var LS_WL_GROUP_ORDER_KEY = "dsa_cloud_wl_group_order_v1";
+  var LS_UI_LAYOUT_KEY = "dsa_cloud_ui_layout_v1";
   var LS_BUDGET_KEY = "dsa_cloud_dt_budget_v1";
   var LS_MAXLOSS_KEY = "dsa_cloud_dt_maxloss_v1";
   var LS_PINNED_KEY = "dsa_cloud_pinned_v1";
@@ -1579,10 +1734,126 @@ def render_cloud_cockpit_html(
   var LIVE_QUOTE_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/";
   var LIVE_HISTORY_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/charting/history";
   var INITIAL_CLOUD_WL = Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items.slice() : [];
+  var DEFAULT_UI_LAYOUT = {{
+    showKpi: true,
+    showMa: true,
+    showTfBar: true,
+    showBudget: true,
+    kpiCols: 5,
+    density: "normal",
+    leftWidth: 320,
+    klineScale: 100,
+    tableCols: {{
+      price: true, ret: true, kline: true, macd: true, score: true,
+      tm: true, bias: true, trapped: true, pe: true, risk: true, rr: true, ops: true
+    }},
+    detailOrder: ["kline_plan", "groq_fund", "chips_bars", "intraday_chips", "sandaoliu"],
+    detailShow: {{
+      kline_plan: true, groq_fund: true, chips_bars: true, intraday_chips: true, sandaoliu: true
+    }}
+  }};
+  var DETAIL_BLOCK_LABELS = {{
+    kline_plan: "📈 60日K線 ＋ 交易計畫 ＋ 風控閘門",
+    groq_fund: "🤖 Groq AI 輔助 ＋ 📊 基本面與技術體質",
+    chips_bars: "📊 近60日三大法人＋自營 每日柱狀圖",
+    intraday_chips: "⏱️ 當日5分K分時走勢 ｜ 🏛️ 60日法人逐日明細",
+    sandaoliu: "⚔️ 60分K 三刀流（張飛20 / 關羽60 / 劉備240）"
+  }};
+  var TABLE_COL_LABELS = [
+    ["price", "現價 / 今漲跌"], ["ret", "週期漲跌"], ["kline", "週期 K 線"], ["macd", "週期 MACD"],
+    ["score", "主評分"], ["tm", "時光機 10K"], ["bias", "乖離率"], ["trapped", "套牢 %"],
+    ["pe", "PE / 外投"], ["risk", "風控 / 訊號"], ["rr", "風報比 / 部位"], ["ops", "操作按鈕"]
+  ];
+  var uiLayout = JSON.parse(JSON.stringify(DEFAULT_UI_LAYOUT));
+
+  function loadUiLayout() {{
+    try {{
+      var raw = JSON.parse(localStorage.getItem(LS_UI_LAYOUT_KEY) || "null");
+      if (raw && typeof raw === "object") {{
+        uiLayout = Object.assign(JSON.parse(JSON.stringify(DEFAULT_UI_LAYOUT)), raw);
+        uiLayout.tableCols = Object.assign(JSON.parse(JSON.stringify(DEFAULT_UI_LAYOUT.tableCols)), raw.tableCols || {{}});
+        uiLayout.detailShow = Object.assign(JSON.parse(JSON.stringify(DEFAULT_UI_LAYOUT.detailShow)), raw.detailShow || {{}});
+        if (!Array.isArray(uiLayout.detailOrder) || !uiLayout.detailOrder.length) {{
+          uiLayout.detailOrder = DEFAULT_UI_LAYOUT.detailOrder.slice();
+        }}
+      }}
+    }} catch (e) {{ uiLayout = JSON.parse(JSON.stringify(DEFAULT_UI_LAYOUT)); }}
+  }}
+
+  function saveAndApplyUiLayout() {{
+    try {{ localStorage.setItem(LS_UI_LAYOUT_KEY, JSON.stringify(uiLayout)); }} catch (e) {{}}
+    document.body.classList.toggle("hide-kpi", !uiLayout.showKpi);
+    document.body.classList.toggle("hide-ma", !uiLayout.showMa);
+    document.body.classList.toggle("hide-tfbar", !uiLayout.showTfBar);
+    document.body.classList.toggle("hide-budget", !uiLayout.showBudget);
+    document.body.classList.toggle("density-compact", uiLayout.density === "compact");
+    document.body.classList.toggle("density-relaxed", uiLayout.density === "relaxed");
+    var styleId = "dsa-dynamic-layout-style";
+    var st = document.getElementById(styleId);
+    if (!st) {{ st = document.createElement("style"); st.id = styleId; document.head.appendChild(st); }}
+    var colHideCss = TABLE_COL_LABELS.filter(function(pair) {{ return uiLayout.tableCols[pair[0]] === false; }}).map(function(pair) {{
+      return 'th[data-col="' + pair[0] + '"], td[data-col="' + pair[0] + '"] {{ display: none !important; }}';
+    }}).join("\\n");
+    var kH = Math.round(205 * (Number(uiLayout.klineScale || 100) / 100));
+    st.textContent =
+      ".kpi-grid {{ grid-template-columns: repeat(" + Number(uiLayout.kpiCols || 5) + ", minmax(0, 1fr)) !important; }}\\n" +
+      ".split-wrap.room {{ grid-template-columns: " + Number(uiLayout.leftWidth || 320) + "px minmax(0, 1fr) !important; }}\\n" +
+      "#detail-pane svg[aria-label='60日K線'], #detail-pane .detail-kline-svg {{ max-height: " + kH + "px; width: 100%; height: auto; }}\\n" +
+      colHideCss;
+  }}
+
+  function renderLayoutStudioBody() {{
+    var topEl = document.getElementById("ls-top-toggles");
+    if (topEl) {{
+      var topDefs = [
+        ["showKpi", "📊 KPI 總覽卡"], ["showMa", "🐑 馬推推／波波操條"],
+        ["showTfBar", "⏱️ 營業日趨勢列"], ["showBudget", "💰 部位風控試算條"]
+      ];
+      topEl.innerHTML = topDefs.map(function(d) {{
+        return '<label class="layout-chk-item"><input type="checkbox" data-ls-top="' + d[0] + '"' + (uiLayout[d[0]] ? ' checked' : '') + '><span>' + d[1] + '</span></label>';
+      }}).join("");
+    }}
+    var kc = document.getElementById("ls-kpi-cols"); if (kc) kc.value = String(uiLayout.kpiCols || 5);
+    var dn = document.getElementById("ls-density"); if (dn) dn.value = String(uiLayout.density || "normal");
+    var lw = document.getElementById("ls-left-width"); if (lw) lw.value = String(uiLayout.leftWidth || 320);
+    var lwv = document.getElementById("ls-left-width-val"); if (lwv) lwv.textContent = (uiLayout.leftWidth || 320) + "px";
+    var ks = document.getElementById("ls-kline-scale"); if (ks) ks.value = String(uiLayout.klineScale || 100);
+    var ksv = document.getElementById("ls-kline-scale-val"); if (ksv) ksv.textContent = (uiLayout.klineScale || 100) + "%";
+
+    var tcEl = document.getElementById("ls-table-cols");
+    if (tcEl) {{
+      tcEl.innerHTML = TABLE_COL_LABELS.map(function(pair) {{
+        var k = pair[0], lbl = pair[1];
+        return '<label class="layout-chk-item"><input type="checkbox" data-ls-col="' + k + '"' + (uiLayout.tableCols[k] !== false ? ' checked' : '') + '><span>' + escHtml(lbl) + '</span></label>';
+      }}).join("");
+    }}
+    var dbEl = document.getElementById("ls-detail-blocks");
+    if (dbEl) {{
+      dbEl.innerHTML = uiLayout.detailOrder.map(function(bk, idx) {{
+        var checked = uiLayout.detailShow[bk] !== false;
+        return '<div class="wl-grp-order-row">' +
+          '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" data-ls-dshow="' + bk + '"' + (checked ? ' checked' : '') + '><strong>' + escHtml(DETAIL_BLOCK_LABELS[bk] || bk) + '</strong></label>' +
+          '<div style="display:flex;gap:4px;">' +
+            '<button type="button" class="mini-btn" data-ls-dup="' + bk + '"' + (idx === 0 ? ' disabled' : '') + '>▲</button>' +
+            '<button type="button" class="mini-btn" data-ls-ddn="' + bk + '"' + (idx === uiLayout.detailOrder.length - 1 ? ' disabled' : '') + '>▼</button>' +
+          '</div>' +
+        '</div>';
+      }}).join("");
+    }}
+  }}
+
+  function openLayoutStudioModal() {{
+    var m = document.getElementById("layout-studio-modal");
+    if (!m) return;
+    renderLayoutStudioBody();
+    m.classList.add("open");
+  }}
+
   var localWlAdded = [];
   var localWlRemoved = [];
   var localWlGroups = {{}};
   var localWlCustomGroups = [];
+  var localWlGroupOrder = [];
   var INITIAL_CLOUD_GROUPS = Array.isArray(DATA.watchlist_groups) ? DATA.watchlist_groups.slice() : [];
   var wlGrpEditCode = null;
   var wlMgrFilterGrp = "all";
@@ -1641,10 +1912,12 @@ def render_cloud_cockpit_html(
     dualFilter: "all",
     dualIndustry: "all",
     dualIndustryTag: "all",
+    indExpanded: false,
     dualSort: "daytrader",
     dualSearch: "",
     dualView: "table",
     wlGroup: "all",
+    wlBatchOpen: false,
     wlFilter: "all",
     wlSearch: "",
     wlView: "table",
@@ -1837,6 +2110,7 @@ def render_cloud_cockpit_html(
     try {{ localStorage.setItem(LS_WL_REMOVED_KEY, JSON.stringify(localWlRemoved)); }} catch (e) {{}}
     try {{ localStorage.setItem(LS_WL_GROUPS_KEY, JSON.stringify(localWlGroups)); }} catch (e) {{}}
     try {{ localStorage.setItem(LS_WL_CUSTOM_GROUPS_KEY, JSON.stringify(localWlCustomGroups)); }} catch (e) {{}}
+    try {{ localStorage.setItem(LS_WL_GROUP_ORDER_KEY, JSON.stringify(localWlGroupOrder)); }} catch (e) {{}}
   }}
 
   function loadLocalWatchlistState() {{
@@ -1856,9 +2130,20 @@ def render_cloud_cockpit_html(
       var cg = JSON.parse(localStorage.getItem(LS_WL_CUSTOM_GROUPS_KEY) || "[]");
       localWlCustomGroups = Array.isArray(cg) ? dedupeStrings(cg) : [];
     }} catch (e) {{ localWlCustomGroups = []; }}
+    try {{
+      var go = JSON.parse(localStorage.getItem(LS_WL_GROUP_ORDER_KEY) || "[]");
+      localWlGroupOrder = Array.isArray(go) ? dedupeStrings(go) : [];
+    }} catch (e) {{ localWlGroupOrder = []; }}
   }}
 
   function getAllWatchlistGroups() {{
+    if (localWlGroupOrder.length) {{
+      var extras = localWlCustomGroups.slice();
+      Object.keys(localWlGroups).forEach(function(k) {{
+        if (Array.isArray(localWlGroups[k])) extras = extras.concat(localWlGroups[k]);
+      }});
+      return dedupeStrings(localWlGroupOrder.concat(extras));
+    }}
     var base = INITIAL_CLOUD_GROUPS.slice();
     if (!base.length) base = ["自選股1", "自選股2", "自選股3", "自選股4", "自選股5"];
     var extra = localWlCustomGroups.slice();
@@ -1866,6 +2151,236 @@ def render_cloud_cockpit_html(
       if (Array.isArray(localWlGroups[k])) extra = extra.concat(localWlGroups[k]);
     }});
     return dedupeStrings(base.concat(extra));
+  }}
+
+  function ensureExplicitGroupOrder() {{
+    if (!localWlGroupOrder.length) localWlGroupOrder = getAllWatchlistGroups();
+  }}
+
+  function moveWatchlistGroup(name, delta) {{
+    ensureExplicitGroupOrder();
+    var idx = localWlGroupOrder.indexOf(name);
+    if (idx < 0) return;
+    var next = idx + delta;
+    if (next < 0 || next >= localWlGroupOrder.length) return;
+    var tmp = localWlGroupOrder[idx];
+    localWlGroupOrder[idx] = localWlGroupOrder[next];
+    localWlGroupOrder[next] = tmp;
+    DATA.watchlist_groups = getAllWatchlistGroups();
+    saveLocalWatchlistState();
+    renderToolbar();
+    renderWlMgrModalBody();
+  }}
+
+  function renameWatchlistGroup(oldName) {{
+    var newName = window.prompt("將分組「" + oldName + "」重新命名為：", oldName);
+    if (!newName) return;
+    newName = String(newName).trim();
+    if (!newName || newName === oldName) return;
+    ensureExplicitGroupOrder();
+    var oi = localWlGroupOrder.indexOf(oldName);
+    if (oi >= 0) localWlGroupOrder[oi] = newName;
+    localWlGroupOrder = dedupeStrings(localWlGroupOrder);
+    localWlCustomGroups = dedupeStrings(localWlCustomGroups.map(function(g) {{ return g === oldName ? newName : g; }}));
+    (Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : []).forEach(function(it) {{
+      var b = normBaseCode(it.base_code || it.stock_code);
+      var grps = dedupeStrings(Array.isArray(localWlGroups[b]) ? localWlGroups[b] : (it.radar_groups || []));
+      if (grps.indexOf(oldName) >= 0) {{
+        localWlGroups[b] = dedupeStrings(grps.map(function(g) {{ return g === oldName ? newName : g; }}));
+      }}
+    }});
+    localWlAdded.forEach(function(rec) {{
+      if (Array.isArray(rec.radar_groups)) {{
+        rec.radar_groups = dedupeStrings(rec.radar_groups.map(function(g) {{ return g === oldName ? newName : g; }}));
+      }}
+    }});
+    if (state.wlGroup === oldName) state.wlGroup = newName;
+    if (wlMgrFilterGrp === oldName) wlMgrFilterGrp = newName;
+    DATA.watchlist_groups = getAllWatchlistGroups();
+    saveLocalWatchlistState();
+    rebuildWatchlistAndFlags();
+    renderAll();
+    renderWlMgrModalBody();
+    showToast("✓ 已將分組「" + oldName + "」更名為「" + newName + "」");
+  }}
+
+  function deleteWatchlistGroup(name) {{
+    if (!window.confirm("確定要刪除分組「" + name + "」嗎？（不會刪除自選股本身，只會移除該分組標籤）")) return;
+    ensureExplicitGroupOrder();
+    localWlGroupOrder = localWlGroupOrder.filter(function(g) {{ return g !== name; }});
+    localWlCustomGroups = localWlCustomGroups.filter(function(g) {{ return g !== name; }});
+    (Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : []).forEach(function(it) {{
+      var b = normBaseCode(it.base_code || it.stock_code);
+      var grps = dedupeStrings(Array.isArray(localWlGroups[b]) ? localWlGroups[b] : (it.radar_groups || []));
+      if (grps.indexOf(name) >= 0) {{
+        localWlGroups[b] = grps.filter(function(g) {{ return g !== name; }});
+      }}
+    }});
+    localWlAdded.forEach(function(rec) {{
+      if (Array.isArray(rec.radar_groups)) {{
+        rec.radar_groups = rec.radar_groups.filter(function(g) {{ return g !== name; }});
+      }}
+    }});
+    if (state.wlGroup === name) state.wlGroup = "all";
+    if (wlMgrFilterGrp === name) wlMgrFilterGrp = "all";
+    DATA.watchlist_groups = getAllWatchlistGroups();
+    saveLocalWatchlistState();
+    rebuildWatchlistAndFlags();
+    renderAll();
+    renderWlMgrModalBody();
+    showToast("✓ 已刪除分組「" + name + "」");
+  }}
+
+  function readRadarSameOriginLocalStorage() {{
+    var out = {{ hasData: false, owners: [], groupsMap: {{}}, added: [], removed: [] }};
+    try {{
+      var rawOwners = localStorage.getItem("tw_stock_radar_owners_v1");
+      var rawGrps = localStorage.getItem("tw_stock_radar_wl_groups_v1");
+      var rawAdded = localStorage.getItem("tw_stock_radar_wl_added_v1");
+      var rawRem = localStorage.getItem("tw_stock_radar_wl_removed_v1");
+      if (rawOwners) {{
+        var po = JSON.parse(rawOwners);
+        if (Array.isArray(po) && po.length) {{ out.owners = dedupeStrings(po); out.hasData = true; }}
+      }}
+      if (rawGrps) {{
+        var pg = JSON.parse(rawGrps);
+        if (pg && typeof pg === "object" && !Array.isArray(pg)) {{ out.groupsMap = pg; out.hasData = true; }}
+      }}
+      if (rawAdded) {{
+        var pa = JSON.parse(rawAdded);
+        if (Array.isArray(pa) && pa.length) {{ out.added = pa; out.hasData = true; }}
+      }}
+      if (rawRem) {{
+        var pr = JSON.parse(rawRem);
+        if (Array.isArray(pr) && pr.length) {{ out.removed = pr.map(normBaseCode).filter(Boolean); out.hasData = true; }}
+      }}
+    }} catch (e) {{}}
+    return out;
+  }}
+
+  function applyRadarSyncedWatchlist(baseEntries, radarLs, sourceLabel) {{
+    var remSet = {{}};
+    (radarLs && Array.isArray(radarLs.removed) ? radarLs.removed : []).forEach(function(b) {{ remSet[normBaseCode(b)] = true; }});
+    var byBase = {{}};
+    var orderBases = [];
+    var groupsOrder = [];
+    function pushGroup(g) {{
+      var t = String(g || "").trim();
+      if (t && groupsOrder.indexOf(t) < 0) groupsOrder.push(t);
+    }}
+    if (radarLs && Array.isArray(radarLs.owners)) radarLs.owners.forEach(pushGroup);
+
+    (Array.isArray(baseEntries) ? baseEntries : []).forEach(function(entry) {{
+      var base = normBaseCode(entry.code || entry.stock_code);
+      if (!base || remSet[base]) return;
+      var mkt = String(entry.market || (String(entry.stock_code || "").toUpperCase().endsWith(".TWO") ? "TWO" : "TW")).toUpperCase() === "TWO" ? "TWO" : "TW";
+      var grps = dedupeStrings(Array.isArray(entry.groups) ? entry.groups : (entry.group ? [entry.group] : ["自選股1"]));
+      byBase[base] = {{ stock_code: base + "." + mkt, base_code: base, stock_name: String(entry.name || entry.stock_name || base), radar_groups: grps }};
+      if (orderBases.indexOf(base) < 0) orderBases.push(base);
+    }});
+
+    if (radarLs && Array.isArray(radarLs.added)) {{
+      radarLs.added.forEach(function(entry) {{
+        var base = normBaseCode(entry.code || entry.stock_code);
+        if (!base || remSet[base]) return;
+        var mkt = String(entry.market || "TW").toUpperCase() === "TWO" ? "TWO" : "TW";
+        var grps = dedupeStrings(Array.isArray(entry.groups) ? entry.groups : (entry.group ? [entry.group] : ["自選股1"]));
+        byBase[base] = {{ stock_code: base + "." + mkt, base_code: base, stock_name: String(entry.name || entry.stock_name || base), radar_groups: grps }};
+        if (orderBases.indexOf(base) < 0) orderBases.push(base);
+      }});
+    }}
+
+    if (radarLs && radarLs.groupsMap) {{
+      Object.keys(radarLs.groupsMap).forEach(function(rawK) {{
+        var base = normBaseCode(rawK);
+        var ov = radarLs.groupsMap[rawK];
+        if (byBase[base] && Array.isArray(ov)) {{
+          byBase[base].radar_groups = dedupeStrings(ov);
+        }}
+      }});
+    }}
+
+    var existingInit = {{}};
+    INITIAL_CLOUD_WL.forEach(function(x) {{ existingInit[normBaseCode(x.base_code || x.stock_code)] = true; }});
+    var newGroupsMap = {{}};
+    var newAdded = [];
+    orderBases.forEach(function(base) {{
+      var rec = byBase[base];
+      if (!rec) return;
+      rec.radar_groups.forEach(pushGroup);
+      newGroupsMap[base] = rec.radar_groups.slice();
+      if (!existingInit[base]) newAdded.push(rec);
+    }});
+    var newRemoved = Object.keys(existingInit).filter(function(b) {{ return !byBase[b]; }});
+
+    localWlRemoved = newRemoved;
+    localWlAdded = newAdded;
+    localWlGroups = newGroupsMap;
+    localWlGroupOrder = groupsOrder.slice();
+    localWlCustomGroups = groupsOrder.slice();
+    DATA.watchlist_groups = getAllWatchlistGroups();
+    saveLocalWatchlistState();
+    rebuildWatchlistAndFlags();
+    renderAll();
+    var mgrEl = document.getElementById("wl-mgr-modal");
+    if (mgrEl && mgrEl.classList.contains("open")) renderWlMgrModalBody();
+    showToast("✓ 已從 " + sourceLabel + " 同步 " + orderBases.length + " 檔自選股（" + groupsOrder.length + " 個分組）");
+  }}
+
+  function importRadarWatchlistText(rawText) {{
+    var txt = String(rawText || "").trim();
+    if (!txt) {{ showToast("請先貼上 Radar 的 watchlist.yaml 或 JSON 內容"); return; }}
+    var entries = [];
+    if (txt.charAt(0) === "{{" || txt.charAt(0) === "[") {{
+      try {{
+        var parsed = JSON.parse(txt);
+        entries = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.watchlist) ? parsed.watchlist : []);
+      }} catch (e) {{ showToast("JSON 格式解析失敗"); return; }}
+    }} else {{
+      var cur = null;
+      txt.split(/\\r?\\n/).forEach(function(line) {{
+        var mCode = line.match(/^\\s*-\\s*code:\\s*["']?([^"'\\s]+)["']?/i);
+        if (mCode) {{
+          if (cur) entries.push(cur);
+          cur = {{ code: mCode[1].trim(), name: mCode[1].trim(), market: "TW", groups: ["自選股1"] }};
+          return;
+        }}
+        if (!cur) return;
+        var mName = line.match(/^\\s*name:\\s*["']?(.+?)["']?\\s*$/i);
+        if (mName) cur.name = mName[1].trim();
+        var mMkt = line.match(/^\\s*market:\\s*["']?(TW|TWO)["']?\\s*$/i);
+        if (mMkt) cur.market = mMkt[1].toUpperCase();
+        var mGrp = line.match(/^\\s*groups:\\s*\\[(.*)\\]\\s*$/i);
+        if (mGrp) {{
+          cur.groups = mGrp[1].split(",").map(function(s) {{ return s.replace(/^\\s*["']?|["']?\\s*$/g, "").trim(); }}).filter(Boolean);
+        }}
+      }});
+      if (cur) entries.push(cur);
+    }}
+    if (!entries.length) {{ showToast("未解析到任何標的，請確認格式含 code / groups"); return; }}
+    applyRadarSyncedWatchlist(entries, null, "匯入清單");
+  }}
+
+  function syncWatchlistFromRadar() {{
+    var radarLs = readRadarSameOriginLocalStorage();
+    var baseUrl = String(DATA.radar_source_url || "https://changhus.github.io/tw-stock-radar/").replace(/\\/+$/, "");
+    var bridgeUrl = baseUrl + "/radar_screener_latest.json?t=" + Date.now();
+    showToast("🔄 正在從 Radar 同步自選股與分組…");
+    fetch(bridgeUrl, {{ cache: "no-store" }})
+      .then(function(r) {{ if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }})
+      .then(function(payload) {{
+        var wl = Array.isArray(payload && payload.watchlist) ? payload.watchlist : [];
+        if (!wl.length && !radarLs.hasData) throw new Error("Radar watchlist 為空");
+        var lbl = radarLs.hasData ? "Radar（雲端＋本機自訂分組）" : "Radar 雲端";
+        applyRadarSyncedWatchlist(wl, radarLs, lbl);
+      }})
+      .catch(function() {{
+        if (radarLs.hasData) {{
+          applyRadarSyncedWatchlist(INITIAL_CLOUD_WL, radarLs, "Radar 本機自訂分組");
+        }} else {{
+          applyRadarSyncedWatchlist(INITIAL_CLOUD_WL, null, "雲端預設快照");
+        }}
+      }});
   }}
 
   function applyGroupsForCode(rawCode, groupsArr, toastMsg) {{
@@ -1921,8 +2436,23 @@ def render_cloud_cockpit_html(
 
   function renderWlMgrModalBody() {{
     var owners = getAllWatchlistGroups();
-    var fEl = document.getElementById("wl-mgr-grp-filter");
     var allWl = Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items : [];
+    var ordEl = document.getElementById("wl-mgr-grp-order");
+    if (ordEl) {{
+      ordEl.innerHTML = owners.map(function(o, idx) {{
+        var cnt = allWl.filter(function(x) {{ return Array.isArray(x.radar_groups) && x.radar_groups.indexOf(o) >= 0; }}).length;
+        return '<div class="wl-grp-order-row">' +
+          '<div><strong>📁 ' + escHtml(o) + '</strong> <span class="muted mono">(' + cnt + ' 檔)</span></div>' +
+          '<div style="display:flex;gap:4px;">' +
+            '<button type="button" class="mini-btn" data-grp-up="' + escHtml(o) + '"' + (idx === 0 ? ' disabled' : '') + ' title="上移">▲</button>' +
+            '<button type="button" class="mini-btn" data-grp-dn="' + escHtml(o) + '"' + (idx === owners.length - 1 ? ' disabled' : '') + ' title="下移">▼</button>' +
+            '<button type="button" class="mini-btn" data-grp-ren="' + escHtml(o) + '" title="重新命名">✏️ 改名</button>' +
+            '<button type="button" class="mini-btn danger" data-grp-del="' + escHtml(o) + '" title="刪除分組">🗑️</button>' +
+          '</div>' +
+        '</div>';
+      }}).join("");
+    }}
+    var fEl = document.getElementById("wl-mgr-grp-filter");
     if (fEl) {{
       fEl.innerHTML = '<button type="button" class="chip' + (wlMgrFilterGrp === "all" ? ' active' : '') + '" data-mgr-grp="all">📂 全部 (' + allWl.length + ')</button>' +
         owners.map(function(o) {{
@@ -2861,11 +3391,30 @@ def render_cloud_cockpit_html(
       "「穩賺不賠」只是暱稱，不保證獲利。"];
     var riskHtml = '<div class="ma-xinfa-risk">⚠️ ' + risks.map(function(r) {{ return escHtml(r); }}).join("<br>") +
       "<br>" + escHtml(mx.warning || "季節性與籌碼訊號是歷史傾向，不是保證。") + "</div>";
-    el.innerHTML = '<div class="ma-xinfa-card">' + head + body + riskHtml + "</div>";
+    var fullCardHtml = '<div class="ma-xinfa-card">' + head + body + riskHtml + "</div>";
+    var modalBody = document.getElementById("ma-xinfa-modal-body");
+    if (modalBody) modalBody.innerHTML = fullCardHtml;
+    var shortGate = (ratio !== null && chg !== null)
+      ? ("🌊 波波操閘門：維持率 " + ratio.toFixed(1) + "% · 5日 " + (chg >= 0 ? "+" : "") + chg.toFixed(1) + "% · 符合 " + (mx.bo_bo_cao_count || 0) + " 檔")
+      : ("🌊 波波操閘門：資料不足 · 符合 " + (mx.bo_bo_cao_count || 0) + " 檔");
+    el.innerHTML = '<div class="ma-xinfa-bar" data-open-ma-modal title="點擊浮動展開馬推推招式 A/B 說明、波波操條件與風險提醒">' +
+      '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '<strong>🐑 馬推推</strong>' +
+        '<span class="badge b-muted">' + escHtml(mtt.status || "待即時報價") + '</span>' +
+        '<span class="muted">｜</span>' +
+        '<span class="mono" style="font-size:0.78rem;">' + shortGate + '</span>' +
+      '</div>' +
+      '<button type="button" class="mini-btn" data-open-ma-modal>📋 展開詳情 ▾</button>' +
+    '</div>';
+  }}
+
+  function openMaXinfaModal() {{
+    var m = document.getElementById("ma-xinfa-modal");
+    if (m) m.classList.add("open");
   }}
 
   function sanDaoLiuDots() {{
-    return '<span style="color:#3b82f6">●</span><span style="color:#22c55e">●</span><span style="color:#f59e0b">●</span> ';
+    return '<span class="sdl-dots"><span class="sdl-dot" style="background:#3b82f6"></span><span class="sdl-dot" style="background:#22c55e"></span><span class="sdl-dot" style="background:#f59e0b"></span></span>';
   }}
 
   function boBoCaoBadge(it) {{
@@ -3083,7 +3632,10 @@ def render_cloud_cockpit_html(
   }}
 
   function kpiCard(label, val, sub, valCls, isOrange, kpiKey) {{
-    return '<div class="kpi-card' + (isOrange ? ' orange' : '') + (kpiKey ? ' kpi-clickable' : '') + '"' + (kpiKey ? ' data-kpi="' + kpiKey + '"' : '') + '>' +
+    var isMa = (label.indexOf("馬推推") >= 0);
+    var extraAttr = kpiKey ? (' data-kpi="' + kpiKey + '"') : (isMa ? ' data-open-ma-modal' : '');
+    var clickCls = (kpiKey || isMa) ? ' kpi-clickable' : '';
+    return '<div class="kpi-card' + (isOrange ? ' orange' : '') + clickCls + '"' + extraAttr + ' title="' + escHtml(label + '：' + sub) + '">' +
       '<div class="kpi-label">' + escHtml(label) + '</div>' +
       '<div class="kpi-val mono ' + (valCls || '') + '">' + escHtml(val) + '</div>' +
       '<div class="kpi-sub">' + escHtml(sub) + '</div>' +
@@ -3091,20 +3643,31 @@ def render_cloud_cockpit_html(
   }}
 
   /* Industry tag row (mirrors Radar): official industry Top 35初篩名單.
-     Each tag shows (DSA-analyzed / Top 35); the 155 Radar picks with no
-     DSA analysis are excluded from the subset, never listed. */
+     Compact by default (top 7 active industries + toggle button) so the
+     first screen shows stocks immediately without scrolling. */
   function renderIndustryTagRow() {{
     var itp = (DATA && DATA.industry_top_picks) || {{}};
-    var tags = Object.keys(itp).sort();
+    var tags = Object.keys(itp).sort(function(a, b) {{
+      var diff = industryTagSubset(b).length - industryTagSubset(a).length;
+      return diff !== 0 ? diff : a.localeCompare(b);
+    }});
     if (!tags.length) return "";
     var radar100n = (Array.isArray(DATA.all_items) ? DATA.all_items : []).filter(function(it) {{ return !!it.in_radar; }}).length;
+    var limit = 7;
+    var visibleTags = state.indExpanded ? tags : tags.slice(0, limit);
+    if (!state.indExpanded && state.dualIndustryTag !== "all" && visibleTags.indexOf(state.dualIndustryTag) < 0 && itp[state.dualIndustryTag]) {{
+      visibleTags = visibleTags.concat([state.dualIndustryTag]);
+    }}
     var btns = '<button type="button" class="chip' + (state.dualIndustryTag === "all" ? ' active' : '') + '" data-ind-tag="all">🌐 全部精選 (' + radar100n + ')</button>' +
-      tags.map(function(tag) {{
+      visibleTags.map(function(tag) {{
         var rows = itp[tag] || [];
         var sub = industryTagSubset(tag);
         return '<button type="button" class="chip' + (state.dualIndustryTag === tag ? ' active' : '') + '" data-ind-tag="' + escHtml(tag) + '">🏷️ ' + escHtml(tag) + ' (' + sub.length + '/' + rows.length + ')</button>';
-      }}).join("");
-    return '<div class="industry-tag-row"><div class="industry-tag-copy">全市場精選最高 100 檔，點擊下方官方產業標籤可展開各產業 Top 35 初篩名單</div><div class="chip-group">' + btns + '</div></div>';
+      }}).join("") +
+      (tags.length > limit
+        ? '<button type="button" class="chip" id="btn-toggle-ind-tags" style="border-style:dashed;">' + (state.indExpanded ? '▴ 收合產業' : ('📂 展開全部產業 (' + tags.length + ') ▾')) + '</button>'
+        : '');
+    return '<div class="industry-tag-row"><div class="chip-group">' + btns + '</div></div>';
   }}
 
   /* === Render Filter Toolbar === */
@@ -3178,15 +3741,30 @@ def render_cloud_cockpit_html(
     var addBtnLabel = (state.wlGroup && state.wlGroup !== "all")
       ? ("＋ 加入 " + state.wlGroup)
       : "＋ 加入自選";
-    var groupRowHtml = "";
-    if (wlGroups.length) {{
-      var gChips = '<button type="button" class="chip' + (state.wlGroup === "all" ? ' active' : '') + '" data-wl-group="all">📂 全部群組 (' + allWl.length + ')</button>' +
-        wlGroups.map(function(g) {{
-          var cnt = allWl.filter(function(x) {{ return Array.isArray(x.radar_groups) && x.radar_groups.indexOf(g) >= 0; }}).length;
-          return '<button type="button" class="chip' + (state.wlGroup === g ? ' active' : '') + '" data-wl-group="' + escHtml(g) + '">📁 ' + escHtml(g) + ' (' + cnt + ')</button>';
-        }}).join("");
-      groupRowHtml = '<div class="chip-group" style="width:100%;padding-bottom:6px;border-bottom:1px dashed var(--border);">' + gChips + '</div>';
-    }}
+    var gChips = '<button type="button" class="chip' + (state.wlGroup === "all" ? ' active' : '') + '" data-wl-group="all">📋 全部 (' + allWl.length + ')</button>' +
+      wlGroups.map(function(g) {{
+        var cnt = allWl.filter(function(x) {{ return Array.isArray(x.radar_groups) && x.radar_groups.indexOf(g) >= 0; }}).length;
+        return '<span class="wl-grp-chip-wrap">' +
+          '<button type="button" class="chip' + (state.wlGroup === g ? ' active' : '') + '" data-wl-group="' + escHtml(g) + '">🏷️ ' + escHtml(g) + ' (' + cnt + ') ' +
+            '<span class="wl-grp-pen" data-inline-ren-grp="' + escHtml(g) + '" title="點擊重新命名「' + escHtml(g) + '」">✏️</span>' +
+          '</button>' +
+        '</span>';
+      }}).join("") +
+      '<span class="wl-top-actions">' +
+        '<button type="button" class="chip" id="btn-wl-quick-new-grp" style="border-style:dashed;">＋ 新增分組</button>' +
+        '<button type="button" class="btn" id="btn-wl-toggle-batch" style="' + (state.wlBatchOpen ? 'background:var(--accent);color:#fff;border-color:var(--accent);' : 'background:var(--accent-soft);color:var(--accent);border-color:var(--accent);') + '">⚡ 批次加入／分組</button>' +
+        '<button type="button" class="btn" id="btn-wl-edit-mgr" title="管理自選分組順序、改名、刪除、匯入匯出">⚙️ 管理自選股</button>' +
+        '<button type="button" class="btn" id="btn-wl-sync-radar" title="同步 Radar 雲端與瀏覽器自訂分組（同源自動讀取資安概念、Chus等自訂分組）">🔄 從 Radar 同步</button>' +
+        (hasLocalDiff ? '<button type="button" class="btn" id="btn-wl-reset">↺ 還原預設</button>' : '') +
+      '</span>';
+    var batchDrawerHtml = state.wlBatchOpen
+      ? '<div class="wl-batch-drawer">' +
+          '<input type="text" class="input" id="inp-wl-add" style="min-width:260px;flex:1;max-width:440px;" placeholder="' + escHtml(addPlaceholder) + '" />' +
+          '<button type="button" class="btn" id="btn-wl-add" style="background:var(--accent);color:#fff;border-color:var(--accent);">' + escHtml(addBtnLabel) + '</button>' +
+          '<button type="button" class="btn" id="btn-wl-copy" title="複製目前自選清單，貼到 GitHub Variables STOCK_LIST">📋 複製 STOCK_LIST</button>' +
+        '</div>'
+      : '';
+    var groupRowHtml = '<div class="chip-group" style="width:100%;padding-bottom:6px;border-bottom:1px dashed var(--border);">' + gChips + batchDrawerHtml + '</div>';
     el.innerHTML =
       groupRowHtml +
       '<div class="chip-group">' +
@@ -3207,14 +3785,7 @@ def render_cloud_cockpit_html(
         '</div>') +
       '</div>' +
       renderTimeframeBarHtml() +
-      renderBudgetBarHtml() +
-      '<div class="wl-add-bar">' +
-        '<input type="text" class="input" id="inp-wl-add" style="min-width:260px;flex:1;max-width:400px;" placeholder="' + escHtml(addPlaceholder) + '" />' +
-        '<button type="button" class="btn" id="btn-wl-add">' + escHtml(addBtnLabel) + '</button>' +
-        '<button type="button" class="btn" id="btn-wl-edit-mgr" title="比照 Radar：管理自選分組、移動或移除自選股、匯出 watchlist.yaml">✏️ 編輯自選股</button>' +
-        '<button type="button" class="btn" id="btn-wl-copy" title="複製目前自選清單，貼到 GitHub Variables STOCK_LIST 即可讓雲端排程永久分析">📋 複製 STOCK_LIST</button>' +
-        (hasLocalDiff ? '<button type="button" class="btn" id="btn-wl-reset">↺ 還原雲端預設</button>' : '') +
-      '</div>';
+      renderBudgetBarHtml();
     bindWatchlistToolbar();
     bindTimeframeBar();
     bindBudgetBar();
@@ -3458,6 +4029,13 @@ def render_cloud_cockpit_html(
         renderAll();
       }});
     }});
+    var toggleIndBtn = document.getElementById("btn-toggle-ind-tags");
+    if (toggleIndBtn) {{
+      toggleIndBtn.addEventListener("click", function() {{
+        state.indExpanded = !state.indExpanded;
+        renderToolbar();
+      }});
+    }}
     document.querySelectorAll('[data-ckey="dualFilter"]').forEach(function(b) {{
       b.addEventListener("click", function() {{ state.dualFilter = b.getAttribute("data-cval"); renderAll(); }});
     }});
@@ -3508,6 +4086,38 @@ def render_cloud_cockpit_html(
     if (copyBtn) copyBtn.addEventListener("click", copyWatchlistStockList);
     var editMgrBtn = document.getElementById("btn-wl-edit-mgr");
     if (editMgrBtn) editMgrBtn.addEventListener("click", openWatchlistManagerModal);
+    var syncRadarBtn = document.getElementById("btn-wl-sync-radar");
+    if (syncRadarBtn) syncRadarBtn.addEventListener("click", syncWatchlistFromRadar);
+    var toggleBatchBtn = document.getElementById("btn-wl-toggle-batch");
+    if (toggleBatchBtn) toggleBatchBtn.addEventListener("click", function() {{
+      state.wlBatchOpen = !state.wlBatchOpen;
+      renderToolbar();
+      if (state.wlBatchOpen) {{
+        var aInp = document.getElementById("inp-wl-add");
+        if (aInp) aInp.focus();
+      }}
+    }});
+    var quickNewGrpBtn = document.getElementById("btn-wl-quick-new-grp");
+    if (quickNewGrpBtn) quickNewGrpBtn.addEventListener("click", function() {{
+      var nm = window.prompt("輸入新自選分組名稱（例如：資安概念、Chus）：", "");
+      if (!nm) return;
+      nm = String(nm).trim();
+      if (!nm) return;
+      ensureExplicitGroupOrder();
+      if (localWlGroupOrder.indexOf(nm) < 0) localWlGroupOrder.push(nm);
+      if (localWlCustomGroups.indexOf(nm) < 0) localWlCustomGroups.push(nm);
+      DATA.watchlist_groups = getAllWatchlistGroups();
+      state.wlGroup = nm;
+      saveLocalWatchlistState();
+      renderAll();
+      showToast("✓ 已新增分組「" + nm + "」");
+    }});
+    document.querySelectorAll("[data-inline-ren-grp]").forEach(function(pen) {{
+      pen.addEventListener("click", function(ev) {{
+        ev.stopPropagation();
+        renameWatchlistGroup(pen.getAttribute("data-inline-ren-grp"));
+      }});
+    }});
     var resetBtn = document.getElementById("btn-wl-reset");
     if (resetBtn) resetBtn.addEventListener("click", function() {{
       localWlAdded = [];
@@ -3614,6 +4224,7 @@ def render_cloud_cockpit_html(
           '<button type="button" class="mini-btn' + (it.in_personal_watchlist ? ' starred' : '') + '" data-toggle-wl="' + escHtml(it.stock_code) + '">' +
             (it.in_personal_watchlist ? '⭐ 已自選' : '☆ 加自選') +
           '</button>' +
+          (it.in_personal_watchlist ? '<button type="button" class="mini-btn" data-edit-wl-grp="' + escHtml(it.stock_code) + '" title="編輯自選分組">✏️編輯</button>' : '') +
           '<a href="' + escHtml(it.yahoo_url || "#") + '" target="_blank" rel="noopener">Yahoo</a>' +
           '<a href="' + escHtml(it.twse_url || "#") + '" target="_blank" rel="noopener">證交所</a>' +
           '<a href="' + escHtml(it.mops_url || "#") + '" target="_blank" rel="noopener">重訊</a>' +
@@ -3709,10 +4320,10 @@ def render_cloud_cockpit_html(
 
       var indTag = it.radar_industry || (/^00/.test(base) ? "ETF" : (it.market_badge || "上市"));
       var showGrpBadge = (mode !== "watchlist" || state.wlGroup === "all") && Array.isArray(it.radar_groups) && it.radar_groups.length > 0;
-      var grpBadgeHtml = showGrpBadge ? (' <span class="badge b-muted" style="font-size:0.82rem;padding:1px 5px;">' + escHtml(it.radar_groups[0]) + '</span>') : '';
+      var grpBadgeHtml = showGrpBadge ? (' <span class="badge b-muted" style="font-size:0.68rem;padding:1px 5px;">' + escHtml(it.radar_groups[0]) + '</span>') : '';
       var rowCls = "row-clickable" + (pinned ? " pinned-row" : (it.orange_highlight ? " orange-row" : ""));
       var wlActionBtn = mode === "watchlist"
-        ? '<button type="button" class="mini-btn danger" data-remove-wl="' + escHtml(code) + '" title="' + (state.wlGroup !== "all" ? ('移出 ' + state.wlGroup) : '移除自選') + '">移除</button>'
+        ? '<button type="button" class="mini-btn" data-edit-wl-grp="' + escHtml(code) + '" title="編輯或移動所屬自選分組">✏️編輯</button><button type="button" class="mini-btn danger" data-remove-wl="' + escHtml(code) + '" title="' + (state.wlGroup !== "all" ? ('移出 ' + state.wlGroup) : '移除自選') + '">移除</button>'
         : '<button type="button" class="mini-btn' + (it.in_personal_watchlist ? ' starred' : '') + '" data-toggle-wl="' + escHtml(code) + '" title="加入或移除自選">' + (it.in_personal_watchlist ? '⭐' : '☆') + '</button>';
 
       return '<tr class="' + rowCls + '" data-open-detail="' + escHtml(code) + '">' +
@@ -3723,28 +4334,28 @@ def render_cloud_cockpit_html(
         '<td>' +
           '<div class="cell-stack">' +
             '<div><strong style="color:var(--accent);">' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(base) + '</span>' + grpBadgeHtml + '</div>' +
-            '<div class="vol-mini"><span class="badge b-muted" style="font-size:0.82rem;padding:1px 5px;">' + escHtml(indTag) + '</span>' +
+            '<div class="vol-mini"><span class="badge b-muted" style="font-size:0.68rem;padding:1px 5px;">' + escHtml(indTag) + '</span>' +
               (volLots ? ('<span class="vol-bar-track"><span class="vol-bar-fill" style="width:' + volPct + '%"></span></span><span class="mono">' + fmtVolLots(volLots) + '</span>') : '') +
             '</div>' +
             nameBadgesHtml(it) +
           '</div>' +
         '</td>' +
-        '<td class="num mono">' +
+        '<td data-col="price" class="num mono">' +
           '<div class="cell-stack">' +
             '<strong data-live-price="' + escHtml(code) + '">' + fmtPrice(it.price) + '</strong>' +
             '<span class="cell-sub ' + clsSign(it.change_pct) + '" data-live-chg="' + escHtml(code) + '">今 ' + fmtPct(it.change_pct) + '</span>' +
           '</div>' +
         '</td>' +
-        '<td class="num mono ' + clsSign(tf.ret) + '"><strong>' + fmtPct(tf.ret) + '</strong></td>' +
-        '<td style="text-align:center;">' + renderMiniCandleSvg(tf) + '</td>' +
-        '<td style="text-align:center;">' + renderMiniMacdSvg(tf) + '</td>' +
-        '<td class="num mono">' +
+        '<td data-col="ret" class="num mono ' + clsSign(tf.ret) + '"><strong>' + fmtPct(tf.ret) + '</strong></td>' +
+        '<td data-col="kline" style="text-align:center;">' + renderMiniCandleSvg(tf) + '</td>' +
+        '<td data-col="macd" style="text-align:center;">' + renderMiniMacdSvg(tf) + '</td>' +
+        '<td data-col="score" class="num mono">' +
           '<div class="cell-stack">' +
             '<strong class="' + (it.dt_risk_verdict === "PASS" ? 'tw-up' : (it.dt_risk_verdict === "BLOCK" ? 'tw-down' : '')) + '" style="font-size:0.9rem;">' + (dtScore !== null ? dtScore.toFixed(1) : "--") + '</strong>' +
             '<span class="cell-sub">D:' + (dsaAux !== null ? dsaAux.toFixed(0) : '-') + ' R:' + (rScore !== null ? rScore.toFixed(0) : '-') + '</span>' +
           '</div>' +
         '</td>' +
-        '<td class="num mono">' +
+        '<td data-col="tm" class="num mono">' +
           (tm.p_target != null ? (
             '<div class="cell-stack">' +
               '<span class="' + clsSign(avgR) + '"><strong>' + (avgR !== null ? ((avgR > 0 ? '+' : '') + avgR.toFixed(2) + 'R') : '--') + '</strong></span>' +
@@ -3757,22 +4368,22 @@ def render_cloud_cockpit_html(
             '</div>'
           ) : '<span class="muted">--</span>') +
         '</td>' +
-        '<td class="num mono ' + clsSign(tf.bias) + '">' + fmtPct(tf.bias) + '</td>' +
-        '<td class="num mono ' + (trap !== null && trap >= 65 ? 'tw-down' : (trap !== null && trap <= 20 ? 'tw-up' : '')) + '">' + (trap !== null ? trap.toFixed(0) + '%' : '--') + '</td>' +
-        '<td class="num mono">' +
+        '<td data-col="bias" class="num mono ' + clsSign(tf.bias) + '">' + fmtPct(tf.bias) + '</td>' +
+        '<td data-col="trapped" class="num mono ' + (trap !== null && trap >= 65 ? 'tw-down' : (trap !== null && trap <= 20 ? 'tw-up' : '')) + '">' + (trap !== null ? trap.toFixed(0) + '%' : '--') + '</td>' +
+        '<td data-col="pe" class="num mono">' +
           '<div class="cell-stack">' +
             '<span>' + (pe !== null ? pe.toFixed(1) : '--') + '</span>' +
             '<span class="cell-sub"><span class="' + clsSign(f5) + '">' + fmtLots(f5) + '</span>/<span class="' + clsSign(t5) + '">' + fmtLots(t5) + '</span></span>' +
           '</div>' +
         '</td>' +
-        '<td><div class="sig-wrap">' + sigs.join("") + '</div></td>' +
-        '<td class="num mono">' +
+        '<td data-col="risk"><div class="sig-wrap">' + sigs.join("") + '</div></td>' +
+        '<td data-col="rr" class="num mono">' +
           '<div class="cell-stack">' +
             '<strong class="' + (rr !== null && rr >= 1.5 ? 'tw-up' : '') + '">' + (rr !== null ? rr.toFixed(2) + 'x' : '--') + '</strong>' +
             '<span class="cell-sub" style="color:var(--accent);">' + (sz ? escHtml(sz.label) : '--') + '</span>' +
           '</div>' +
         '</td>' +
-        '<td>' +
+        '<td data-col="ops">' +
           '<div style="display:flex;gap:4px;align-items:center;">' +
             '<button type="button" class="mini-btn" data-open-detail="' + escHtml(code) + '">詳情</button>' +
             wlActionBtn +
@@ -3784,18 +4395,18 @@ def render_cloud_cockpit_html(
     return '<div class="table-wrap"><table><thead><tr>' +
       '<th style="text-align:center;" title="點前端圓點鎖定置頂排列比較">📌 #</th>' +
       thSort("code", "標的 / 類股量能") +
-      thSort("price", "現價", "num") +
-      thSort("tf_ret", tfLbl + "漲跌", "num") +
-      '<th style="text-align:center;">' + escHtml(tfLbl) + 'K線</th>' +
-      thSort("tf_macd", tfLbl + "MACD", "num") +
-      thSort("score", "主評分", "num") +
-      thSort("tm_ev", "時光機 10K", "num") +
-      thSort("tf_bias", tfLbl + "乖離", "num") +
-      thSort("trapped", "套牢%", "num") +
-      thSort("pe", "PE / 外投", "num") +
-      '<th>風控 / 建議 / 訊號</th>' +
-      thSort("rr", "風報比 / 部位", "num") +
-      '<th>操作</th>' +
+      thSort("price", "現價", "num").replace("<th", '<th data-col="price"') +
+      thSort("tf_ret", tfLbl + "漲跌", "num").replace("<th", '<th data-col="ret"') +
+      '<th data-col="kline" style="text-align:center;">' + escHtml(tfLbl) + 'K線</th>' +
+      thSort("tf_macd", tfLbl + "MACD", "num").replace("<th", '<th data-col="macd"') +
+      thSort("score", "主評分", "num").replace("<th", '<th data-col="score"') +
+      thSort("tm_ev", "時光機 10K", "num").replace("<th", '<th data-col="tm"') +
+      thSort("tf_bias", tfLbl + "乖離", "num").replace("<th", '<th data-col="bias"') +
+      thSort("trapped", "套牢%", "num").replace("<th", '<th data-col="trapped"') +
+      thSort("pe", "PE / 外投", "num").replace("<th", '<th data-col="pe"') +
+      '<th data-col="risk">風控 / 建議 / 訊號</th>' +
+      thSort("rr", "風報比 / 部位", "num").replace("<th", '<th data-col="rr"') +
+      '<th data-col="ops">操作</th>' +
     '</tr></thead><tbody>' + rows + '</tbody></table></div>';
   }}
 
@@ -4012,7 +4623,78 @@ def render_cloud_cockpit_html(
     return body + reasonHtml;
   }}
 
-  function renderChips60dPanel(it) {{
+  function renderIntraday5mSvg(it) {{
+    var bars = Array.isArray(it.intraday_5m) ? it.intraday_5m : [];
+    if (bars.length < 2) {{
+      return '<div class="muted" style="padding:36px 12px;text-align:center;font-size:0.82rem;">尚無當日 5 分 K 分時走勢資料</div>';
+    }}
+    var prevC = num(it.prev_close);
+    var prices = bars.map(function(b) {{ return Number(b[1]); }}).filter(Number.isFinite);
+    if (!prices.length) return '<div class="muted" style="padding:24px;text-align:center;">分時資料不足</div>';
+    var hi = Math.max.apply(null, prices);
+    var lo = Math.min.apply(null, prices);
+    if (prevC !== null) {{ hi = Math.max(hi, prevC); lo = Math.min(lo, prevC); }}
+    var pad = Math.max((hi - lo) * 0.08, hi * 0.002);
+    hi += pad; lo -= pad;
+    var span = Math.max(hi - lo, 0.01);
+    var W = 440, H = 195, padL = 8, padR = 54, padT = 14, padB = 22;
+    var plotW = W - padL - padR, plotH = H - padT - padB;
+    var xOf = function(i) {{ return padL + (i / Math.max(bars.length - 1, 1)) * plotW; }};
+    var yOf = function(v) {{ return padT + (1 - (v - lo) / span) * plotH; }};
+    var lastP = prices[prices.length - 1];
+    var isUp = prevC !== null ? (lastP >= prevC) : (lastP >= prices[0]);
+    var strokeCol = isUp ? "#ef4444" : "#22c55e";
+    var fillCol = isUp ? "rgba(239,68,68,0.14)" : "rgba(34,197,94,0.14)";
+    var pts = bars.map(function(b, i) {{ return xOf(i).toFixed(1) + "," + yOf(Number(b[1])).toFixed(1); }});
+    var baseY = prevC !== null ? yOf(prevC) : (H - padB);
+    var polyPts = xOf(0).toFixed(1) + "," + baseY.toFixed(1) + " " + pts.join(" ") + " " + xOf(bars.length - 1).toFixed(1) + "," + baseY.toFixed(1);
+    var svgC = svgThemeColors();
+    var refLine = prevC !== null
+      ? '<line x1="' + padL + '" x2="' + (padL + plotW) + '" y1="' + baseY.toFixed(1) + '" y2="' + baseY.toFixed(1) + '" stroke="' + svgC.muted + '" stroke-dasharray="4,3" stroke-width="1.1"/>' +
+        '<text x="' + (padL + plotW + 4) + '" y="' + (baseY + 4).toFixed(1) + '" fill="' + strokeCol + '" font-size="11" font-family="monospace">' + prevC.toFixed(2) + '</text>'
+      : '';
+    var loTxt = '<text x="' + (padL + plotW + 4) + '" y="' + (H - padB) + '" fill="' + svgC.downText + '" font-size="11" font-family="monospace">' + Math.min.apply(null, prices).toFixed(2) + '</text>';
+    var t0 = String(bars[0][0] || "09:00");
+    var tMid = String(bars[Math.floor(bars.length / 2)][0] || "11:15");
+    var tEnd = String(bars[bars.length - 1][0] || "13:30");
+    return '<div class="intraday-stage"><svg viewBox="0 0 ' + W + ' ' + H + '" aria-label="當日5分K分時走勢">' +
+      '<polygon points="' + polyPts + '" fill="' + fillCol + '"/>' +
+      refLine +
+      '<polyline fill="none" stroke="' + strokeCol + '" stroke-width="1.8" points="' + pts.join(" ") + '"/>' +
+      loTxt +
+      '<text x="' + padL + '" y="' + (H - 5) + '" fill="' + svgC.muted + '" font-size="10.5" font-family="monospace">' + escHtml(t0) + '</text>' +
+      '<text x="' + (padL + plotW / 2 - 14).toFixed(1) + '" y="' + (H - 5) + '" fill="' + svgC.muted + '" font-size="10.5" font-family="monospace">' + escHtml(tMid) + '</text>' +
+      '<text x="' + (padL + plotW - 30).toFixed(1) + '" y="' + (H - 5) + '" fill="' + svgC.muted + '" font-size="10.5" font-family="monospace">' + escHtml(tEnd) + '</text>' +
+    '</svg></div>';
+  }}
+
+  function renderChipBarSvg(daily, colIdx, title) {{
+    var vals = daily.map(function(r) {{ return Number(r[colIdx] || 0); }});
+    var sumV = vals.reduce(function(a, b) {{ return a + b; }}, 0);
+    var maxA = Math.max.apply(null, vals.map(Math.abs)) || 1;
+    var W = 320, H = 64, padX = 4, padY = 6;
+    var midY = H / 2, halfH = (H / 2) - padY;
+    var step = (W - padX * 2) / Math.max(vals.length, 1);
+    var bw = Math.max(2, Math.min(12, step * 0.68));
+    var shapes = ['<line x1="' + padX + '" x2="' + (W - padX) + '" y1="' + midY.toFixed(1) + '" y2="' + midY.toFixed(1) + '" stroke="rgba(148,163,184,0.35)" stroke-width="1"/>'];
+    for (var i = 0; i < vals.length; i++) {{
+      var v = vals[i];
+      if (!v) continue;
+      var cx = padX + (i + 0.5) * step;
+      var bh = Math.max(1.5, (Math.abs(v) / maxA) * halfH);
+      var yT = v >= 0 ? (midY - bh) : midY;
+      shapes.push('<rect x="' + (cx - bw / 2).toFixed(1) + '" y="' + yT.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="' + (v >= 0 ? "#ef4444" : "#22c55e") + '" fill-opacity="0.85" rx="0.8"/>');
+    }}
+    return '<div class="chips-bar-card">' +
+      '<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:0.78rem;">' +
+        '<strong>' + escHtml(title) + '</strong>' +
+        '<span class="mono">累計 ' + fmtSignedLotsHtml(sumV) + ' 張</span>' +
+      '</div>' +
+      '<svg viewBox="0 0 ' + W + ' ' + H + '">' + shapes.join("") + '</svg>' +
+    '</div>';
+  }}
+
+  function renderChips60dFullBlocks(it) {{
     var daily = Array.isArray(it.chips_daily_60d) ? it.chips_daily_60d : [];
     var wins = (it.chips_windows && typeof it.chips_windows === "object") ? it.chips_windows : {{}};
     var latestDt = String(it.chips_latest_date || (daily.length ? daily[daily.length - 1][0] : "") || "");
@@ -4023,7 +4705,7 @@ def render_cloud_cockpit_html(
     if (latestDt && latestDt === tpeYmd) {{
       statusTxt = '✅ 當日盤後官方公告（' + escHtml(latestDt) + ' · TWSE／TPEx 三大法人＋自營）';
     }} else if (isIntradayTpe) {{
-      statusTxt = '⏱️ 盤中無官方即時法人流（約 15:30 公告）；下方為最新公告日 <b>' + escHtml(latestDt || "--") + '</b> 官方籌碼，盤中請搭配上方即時價量。';
+      statusTxt = '⏱️ 盤中無官方即時法人流（約 15:30 公告）；下方為最新公告日 <b>' + escHtml(latestDt || "--") + '</b> 官方籌碼，盤中請搭配左下即時 5 分 K 走勢。';
     }} else {{
       statusTxt = '🏛️ 最新官方公告日：<b>' + escHtml(latestDt || "--") + '</b>（共 ' + (daily.length || it.chips_days || 0) + ' 交易日）';
     }}
@@ -4039,36 +4721,48 @@ def render_cloud_cockpit_html(
       }}
     }});
     if (!pills.length) {{
-      var f5 = num(it.radar_foreign_5d);
-      var t5 = num(it.radar_trust_5d);
-      var d5 = num(it.radar_dealer_5d);
+      var f5 = num(it.radar_foreign_5d), t5 = num(it.radar_trust_5d), d5 = num(it.radar_dealer_5d);
       if (f5 !== null || t5 !== null || d5 !== null) {{
         var tot5 = (f5 || 0) + (t5 || 0) + (d5 || 0);
         pills.push('<div class="chips-pill mono"><b>近5日</b> 外' + fmtSignedLotsHtml(f5) + ' 投' + fmtSignedLotsHtml(t5) + (d5 !== null ? (' 自' + fmtSignedLotsHtml(d5)) : '') + ' 合<b>' + fmtSignedLotsHtml(tot5) + '</b></div>');
       }}
     }}
 
-    var tableHtml = "";
-    if (daily.length) {{
-      var rev = daily.slice(-60).reverse();
-      tableHtml = '<div class="chips-scroll"><table class="chips-tbl"><thead><tr><th>日期</th><th>外資</th><th>投信</th><th>自營</th><th>合計</th></tr></thead><tbody>' +
-        rev.map(function(r) {{
-          return '<tr><td class="mono">' + escHtml(r[0]) + '</td>' +
-            '<td class="mono">' + fmtSignedLotsHtml(r[1]) + '</td>' +
-            '<td class="mono">' + fmtSignedLotsHtml(r[2]) + '</td>' +
-            '<td class="mono">' + fmtSignedLotsHtml(r[3]) + '</td>' +
-            '<td class="mono"><b>' + fmtSignedLotsHtml(r[4]) + '</b></td></tr>';
-        }}).join("") +
-      '</tbody></table></div>';
-    }} else {{
-      tableHtml = '<div class="muted" style="font-size:0.74rem;margin-top:6px;">尚無近 60 日逐日三大法人明細（待下次 Radar 同步更新）。</div>';
-    }}
+    var barChartsHtml = daily.length
+      ? '<div class="chips-bar-grid">' +
+          renderChipBarSvg(daily, 1, "外資每日買賣超") +
+          renderChipBarSvg(daily, 2, "投信每日買賣超") +
+          renderChipBarSvg(daily, 3, "自營商每日買賣超") +
+        '</div>'
+      : '<div class="muted" style="font-size:0.78rem;margin-top:8px;">尚無近 60 日逐日柱狀圖資料。</div>';
 
-    return '<div class="detail-panel">' +
-      '<div class="detail-panel-title"><span>🏛️ 近 60 日三大法人＋自營買賣超（張）</span><span class="muted" style="font-size:0.7rem;">' + (daily.length ? daily.length + '日明細' : '5日摘要') + '</span></div>' +
-      '<div class="muted" style="font-size:0.72rem;line-height:1.4;">' + statusTxt + '</div>' +
+    var tableHtml = daily.length
+      ? '<div class="chips-scroll"><table class="chips-tbl"><thead><tr><th>日期</th><th>外資</th><th>投信</th><th>自營</th><th>合計</th></tr></thead><tbody>' +
+          daily.slice(-60).reverse().map(function(r) {{
+            return '<tr><td class="mono">' + escHtml(r[0]) + '</td>' +
+              '<td class="mono">' + fmtSignedLotsHtml(r[1]) + '</td>' +
+              '<td class="mono">' + fmtSignedLotsHtml(r[2]) + '</td>' +
+              '<td class="mono">' + fmtSignedLotsHtml(r[3]) + '</td>' +
+              '<td class="mono"><b>' + fmtSignedLotsHtml(r[4]) + '</b></td></tr>';
+          }}).join("") +
+        '</tbody></table></div>'
+      : '<div class="muted" style="padding:24px;text-align:center;font-size:0.8rem;">尚無近 60 日逐日三大法人明細</div>';
+
+    return '<div class="detail-panel chips-full-panel">' +
+      '<div class="detail-panel-title"><span>📊 近 60 日三大法人＋自營商買賣超（張 · 紅買綠賣）</span><span class="muted" style="font-size:0.76rem;">' + (daily.length ? '近 ' + daily.length + ' 交易日' : '5日摘要') + '</span></div>' +
+      '<div class="muted" style="font-size:0.76rem;line-height:1.45;">' + statusTxt + '</div>' +
       (pills.length ? '<div class="chips-pill-row">' + pills.join("") + '</div>' : '') +
-      tableHtml +
+      barChartsHtml +
+    '</div>' +
+    '<div class="chips-split-2col">' +
+      '<div class="detail-panel">' +
+        '<div class="detail-panel-title"><span>⏱️ 當日 09:00–13:30 分時走勢（5分K ＋ 昨收基準）</span></div>' +
+        renderIntraday5mSvg(it) +
+      '</div>' +
+      '<div class="detail-panel">' +
+        '<div class="detail-panel-title"><span>🏛️ 近 ' + (daily.length || 60) + ' 日三大法人逐日買賣超明細（張）</span></div>' +
+        tableHtml +
+      '</div>' +
     '</div>';
   }}
 
@@ -4135,6 +4829,48 @@ def render_cloud_cockpit_html(
       riskListHtml = '<div class="badge b-pass" style="padding:6px 10px;">✅ 全數通過 DayTrader 紀律風控檢核</div>';
     }}
 
+    var klinePanelHtml = '<div class="detail-panel">' +
+      '<div class="detail-panel-title"><span>📈 60 日 K 線走勢（黃 MA5 · 藍 MA20 · 紅目標 · 綠停損）</span><span class="muted" style="font-size:0.72rem;">' + escHtml(it.dt_entry_reason || "") + '</span></div>' +
+      renderDetailKlineSvg(it).replace("<svg ", '<svg class="detail-kline-svg" ') +
+      renderPlanAndSizeRow(it, ePx, sPx, tPx) +
+      riskListHtml +
+    '</div>';
+    var groqFundHtml = '<div class="detail-col-stack">' +
+      '<div class="detail-panel">' +
+        '<div class="detail-panel-title"><span>🤖 DSA Groq AI &amp; Radar 輔助分析</span><span>DSA:' + (num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score) !== null ? num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score).toFixed(0) : '--') + ' · Radar:' + (num(it.radar_score) !== null ? num(it.radar_score).toFixed(0) : '--') + '</span></div>' +
+        renderGroqPointsHtml(dsaComment, it) +
+      '</div>' +
+      renderFundamentalsAndTechPanel(it) +
+    '</div>';
+    var chipsSplitParts = renderChips60dFullBlocks(it).split('<div class="chips-split-2col">');
+    var chipsBarsHtml = chipsSplitParts[0] || "";
+    var intradayChipsHtml = chipsSplitParts.length > 1 ? ('<div class="chips-split-2col">' + chipsSplitParts[1]) : "";
+    var detailBlocksMap = {{
+      kline_plan: klinePanelHtml,
+      groq_fund: groqFundHtml,
+      chips_bars: chipsBarsHtml,
+      intraday_chips: intradayChipsHtml,
+      sandaoliu: sanDaoLiuDetailHtml(it)
+    }};
+    var orderedOverviewHtml = (function() {{
+      var order = uiLayout.detailOrder || DEFAULT_UI_LAYOUT.detailOrder;
+      var show = uiLayout.detailShow || DEFAULT_UI_LAYOUT.detailShow;
+      var out = [];
+      for (var i = 0; i < order.length; i++) {{
+        var k = order[i];
+        if (show[k] === false) continue;
+        // Keep side-by-side 2-col layout when kline_plan & groq_fund are adjacent
+        if ((k === "kline_plan" && order[i + 1] === "groq_fund" && show.groq_fund !== false) ||
+            (k === "groq_fund" && order[i + 1] === "kline_plan" && show.kline_plan !== false)) {{
+          out.push('<div class="detail-grid">' + detailBlocksMap[k] + detailBlocksMap[order[i + 1]] + '</div>');
+          i++;
+        }} else {{
+          out.push(detailBlocksMap[k] || "");
+        }}
+      }}
+      return '<div class="detail-blocks-stack">' + out.join("") + '</div>';
+    }})();
+
     return '<div class="detail-modal">' +
         '<div class="detail-head">' +
           '<div>' +
@@ -4168,22 +4904,7 @@ def render_cloud_cockpit_html(
         '</div>' +
 
         '<div class="detail-tab-panel' + (state.detailTab === "overview" ? " active" : "") + '" data-detail-panel="overview">' +
-          '<div class="detail-grid">' +
-            '<div class="detail-panel">' +
-              '<div class="detail-panel-title"><span>📈 60 日 K 線走勢（黃 MA5 · 藍 MA20 · 紅目標 · 綠停損）</span><span class="muted" style="font-size:0.72rem;">' + escHtml(it.dt_entry_reason || "") + '</span></div>' +
-              renderDetailKlineSvg(it) +
-              renderPlanAndSizeRow(it, ePx, sPx, tPx) +
-              riskListHtml +
-            '</div>' +
-            '<div class="detail-col-stack">' +
-              '<div class="detail-panel">' +
-                '<div class="detail-panel-title"><span>🤖 DSA Groq AI &amp; Radar 輔助分析</span><span>DSA:' + (num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score) !== null ? num(it.dsa_aux_score != null ? it.dsa_aux_score : it.dsa_score).toFixed(0) : '--') + ' · Radar:' + (num(it.radar_score) !== null ? num(it.radar_score).toFixed(0) : '--') + '</span></div>' +
-                renderGroqPointsHtml(dsaComment, it) +
-              '</div>' +
-              renderChips60dPanel(it) +
-              renderFundamentalsAndTechPanel(it) +
-            '</div>' +
-          '</div>' +
+          orderedOverviewHtml +
         '</div>' +
 
         '<div class="detail-tab-panel' + (state.detailTab === "timemachine" ? " active" : "") + '" data-detail-panel="timemachine">' +
@@ -4208,10 +4929,7 @@ def render_cloud_cockpit_html(
             '<table class="detail-tf-table"><thead><tr><th>週期</th><th>漲跌</th><th style="text-align:center;">K線</th><th style="text-align:center;">MACD</th><th>乖離</th><th>套牢</th><th>均量</th></tr></thead><tbody>' + tfRows + '</tbody></table>' +
           '</div>' +
         '</div>' +
-        /* 三刀流 full block lives below the tab panels now, so the K-line
-           in the default 綜合看盤 tab is on the first screen without
-           scrolling; the formation badge is still in the rows/head. */
-        sanDaoLiuDetailHtml(it) +
+        /* 三刀流 is now rendered inside orderedOverviewHtml (customizable order). */
       '</div>';
   }}
 
@@ -4387,6 +5105,7 @@ def render_cloud_cockpit_html(
         '<div class="room-row-r">' +
           '<div class="room-row-price mono ' + clsSign(it.change_pct) + '">' + fmtPrice(it.price) + '</div>' +
           '<div class="mono ' + clsSign(it.change_pct) + '" style="font-size:0.78rem;">' + fmtPct(it.change_pct) + '</div>' +
+          (state.tab === "watchlist" ? '<div class="room-row-ops"><button type="button" class="mini-btn" style="padding:1px 5px;font-size:0.7rem;" data-edit-wl-grp="' + escHtml(code) + '" title="編輯自選分組">✏️編輯</button><button type="button" class="mini-btn danger" style="padding:1px 5px;font-size:0.7rem;" data-remove-wl="' + escHtml(code) + '" title="從自選股移除">移除</button></div>' : '') +
         '</div>' +
       '</div>';
     }}).join("");
@@ -4814,6 +5533,22 @@ def render_cloud_cockpit_html(
   var liveBtn = document.getElementById("btn-live-refresh");
   if (liveBtn) liveBtn.addEventListener("click", function() {{ refreshLiveQuotes(true); }});
 
+  /* === MaTuiTui Floating Modal Event Handlers === */
+  var maModalEl = document.getElementById("ma-xinfa-modal");
+  var closeMaBtn = document.getElementById("close-ma-xinfa-btn");
+  if (closeMaBtn && maModalEl) closeMaBtn.addEventListener("click", function() {{ maModalEl.classList.remove("open"); }});
+  if (maModalEl) {{
+    maModalEl.addEventListener("click", function(ev) {{
+      if (ev.target === maModalEl) maModalEl.classList.remove("open");
+    }});
+  }}
+  document.addEventListener("click", function(ev) {{
+    var maTrig = ev.target && ev.target.closest ? ev.target.closest("[data-open-ma-modal]") : null;
+    if (maTrig) {{
+      openMaXinfaModal();
+    }}
+  }});
+
   /* === Radar-style Watchlist Group Edit & Manager Modal Event Handlers === */
   var wlGrpModalEl = document.getElementById("wl-grp-modal");
   var closeWlGrpBtn = document.getElementById("close-wl-grp-btn");
@@ -4892,9 +5627,25 @@ def render_cloud_cockpit_html(
   }}
   var mgrCopyYamlBtn = document.getElementById("wl-mgr-copy-yaml-btn");
   if (mgrCopyYamlBtn) mgrCopyYamlBtn.addEventListener("click", copyWatchlistYaml);
+  var mgrSyncRadarBtn = document.getElementById("wl-mgr-sync-radar-btn");
+  if (mgrSyncRadarBtn) mgrSyncRadarBtn.addEventListener("click", syncWatchlistFromRadar);
+  var mgrImportBtn = document.getElementById("wl-mgr-import-btn");
+  if (mgrImportBtn) mgrImportBtn.addEventListener("click", function() {{
+    var ta = document.getElementById("wl-mgr-import-text");
+    importRadarWatchlistText(ta ? ta.value : "");
+    if (ta) ta.value = "";
+  }});
   if (wlMgrModalEl) {{
     wlMgrModalEl.addEventListener("click", function(ev) {{
       if (ev.target === wlMgrModalEl) {{ wlMgrModalEl.classList.remove("open"); return; }}
+      var upBtn = ev.target && ev.target.closest ? ev.target.closest("[data-grp-up]") : null;
+      if (upBtn) {{ moveWatchlistGroup(upBtn.getAttribute("data-grp-up"), -1); return; }}
+      var dnBtn = ev.target && ev.target.closest ? ev.target.closest("[data-grp-dn]") : null;
+      if (dnBtn) {{ moveWatchlistGroup(dnBtn.getAttribute("data-grp-dn"), 1); return; }}
+      var renBtn = ev.target && ev.target.closest ? ev.target.closest("[data-grp-ren]") : null;
+      if (renBtn) {{ renameWatchlistGroup(renBtn.getAttribute("data-grp-ren")); return; }}
+      var delGrpBtn = ev.target && ev.target.closest ? ev.target.closest("[data-grp-del]") : null;
+      if (delGrpBtn) {{ deleteWatchlistGroup(delGrpBtn.getAttribute("data-grp-del")); return; }}
       var fBtn = ev.target && ev.target.closest ? ev.target.closest("[data-mgr-grp]") : null;
       if (fBtn) {{
         wlMgrFilterGrp = fBtn.getAttribute("data-mgr-grp") || "all";
@@ -4915,6 +5666,95 @@ def render_cloud_cockpit_html(
     }});
   }}
 
+  /* === Interactive UI Layout Studio Event Handlers === */
+  var lsBtn = document.getElementById("btn-layout-studio");
+  var lsModal = document.getElementById("layout-studio-modal");
+  var lsClose = document.getElementById("close-layout-studio-btn");
+  if (lsBtn) lsBtn.addEventListener("click", openLayoutStudioModal);
+  if (lsClose && lsModal) lsClose.addEventListener("click", function() {{ lsModal.classList.remove("open"); }});
+  if (lsModal) {{
+    lsModal.addEventListener("click", function(ev) {{
+      if (ev.target === lsModal) {{ lsModal.classList.remove("open"); return; }}
+      var dup = ev.target && ev.target.closest ? ev.target.closest("[data-ls-dup]") : null;
+      if (dup) {{
+        var k = dup.getAttribute("data-ls-dup");
+        var i = uiLayout.detailOrder.indexOf(k);
+        if (i > 0) {{ var t = uiLayout.detailOrder[i - 1]; uiLayout.detailOrder[i - 1] = k; uiLayout.detailOrder[i] = t; saveAndApplyUiLayout(); renderLayoutStudioBody(); renderDetailPane(true); }}
+        return;
+      }}
+      var ddn = ev.target && ev.target.closest ? ev.target.closest("[data-ls-ddn]") : null;
+      if (ddn) {{
+        var k2 = ddn.getAttribute("data-ls-ddn");
+        var i2 = uiLayout.detailOrder.indexOf(k2);
+        if (i2 >= 0 && i2 < uiLayout.detailOrder.length - 1) {{ var t2 = uiLayout.detailOrder[i2 + 1]; uiLayout.detailOrder[i2 + 1] = k2; uiLayout.detailOrder[i2] = t2; saveAndApplyUiLayout(); renderLayoutStudioBody(); renderDetailPane(true); }}
+        return;
+      }}
+    }});
+    lsModal.addEventListener("change", function(ev) {{
+      var el = ev.target;
+      if (!el) return;
+      if (el.hasAttribute("data-ls-top")) {{
+        uiLayout[el.getAttribute("data-ls-top")] = !!el.checked;
+        saveAndApplyUiLayout();
+      }} else if (el.hasAttribute("data-ls-col")) {{
+        uiLayout.tableCols[el.getAttribute("data-ls-col")] = !!el.checked;
+        saveAndApplyUiLayout();
+      }} else if (el.hasAttribute("data-ls-dshow")) {{
+        uiLayout.detailShow[el.getAttribute("data-ls-dshow")] = !!el.checked;
+        saveAndApplyUiLayout();
+        renderDetailPane(true);
+      }} else if (el.id === "ls-kpi-cols") {{
+        uiLayout.kpiCols = Number(el.value) || 5;
+        saveAndApplyUiLayout();
+      }} else if (el.id === "ls-density") {{
+        uiLayout.density = el.value || "normal";
+        saveAndApplyUiLayout();
+      }}
+    }});
+    lsModal.addEventListener("input", function(ev) {{
+      var el = ev.target;
+      if (!el) return;
+      if (el.id === "ls-left-width") {{
+        uiLayout.leftWidth = Number(el.value) || 320;
+        var v = document.getElementById("ls-left-width-val"); if (v) v.textContent = uiLayout.leftWidth + "px";
+        saveAndApplyUiLayout();
+      }} else if (el.id === "ls-kline-scale") {{
+        uiLayout.klineScale = Number(el.value) || 100;
+        var v2 = document.getElementById("ls-kline-scale-val"); if (v2) v2.textContent = uiLayout.klineScale + "%";
+        saveAndApplyUiLayout();
+      }}
+    }});
+  }}
+  var lsPreC = document.getElementById("ls-preset-compact");
+  if (lsPreC) lsPreC.addEventListener("click", function() {{
+    uiLayout.showKpi = true; uiLayout.showMa = false; uiLayout.showTfBar = false; uiLayout.showBudget = false;
+    uiLayout.kpiCols = 5; uiLayout.density = "compact"; uiLayout.klineScale = 80;
+    saveAndApplyUiLayout(); renderLayoutStudioBody(); renderDetailPane(true);
+    showToast("✓ 已套用「極速看盤」配置");
+  }});
+  var lsPreF = document.getElementById("ls-preset-full");
+  if (lsPreF) lsPreF.addEventListener("click", function() {{
+    uiLayout = JSON.parse(JSON.stringify(DEFAULT_UI_LAYOUT));
+    saveAndApplyUiLayout(); renderLayoutStudioBody(); renderDetailPane(true);
+    showToast("✓ 已套用「完整研究」配置");
+  }});
+  var lsReset = document.getElementById("ls-reset-btn");
+  if (lsReset) lsReset.addEventListener("click", function() {{
+    uiLayout = JSON.parse(JSON.stringify(DEFAULT_UI_LAYOUT));
+    try {{ localStorage.removeItem(LS_UI_LAYOUT_KEY); }} catch (e) {{}}
+    saveAndApplyUiLayout(); renderLayoutStudioBody(); renderDetailPane(true);
+    showToast("↺ 已還原預設版面");
+  }});
+  var lsCopy = document.getElementById("ls-copy-json");
+  if (lsCopy) lsCopy.addEventListener("click", function() {{
+    var txt = JSON.stringify(uiLayout, null, 2);
+    if (navigator.clipboard && navigator.clipboard.writeText) {{
+      navigator.clipboard.writeText(txt).then(function() {{ showToast("✓ 已複製版面設定 JSON，貼給 AI 即可設為永久預設！"); }}).catch(function() {{ showToast("複製失敗"); }});
+    }}
+  }});
+
+  loadUiLayout();
+  saveAndApplyUiLayout();
   loadLocalWatchlistState();
   rebuildWatchlistAndFlags();
   initDisplayAndTheme();
