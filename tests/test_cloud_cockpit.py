@@ -1172,7 +1172,7 @@ class TestKpiPoolReconciliation(unittest.TestCase):
         self.assertIn('chipBtn("dualFilter", "sdl_bull"', html_text)
         self.assertIn('chipBtn("dualFilter", "sdl_insufficient"', html_text)
         self.assertIn('chipBtn("dualFilter", "bobo"', html_text)
-        self.assertIn("全市場精選最高 100 檔", html_text)
+        self.assertIn('class="industry-tag-row"', html_text)
         self.assertIn('data-ind-tag="', html_text)
         self.assertIn("sanDaoLiuBadge(it)", html_text)
         # Theme: light is the :root default; dark follows the system.
