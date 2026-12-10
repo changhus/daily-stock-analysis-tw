@@ -365,19 +365,26 @@ def _normalize_pick(raw: Dict[str, Any], rank: int, disposal_set: set[str], noti
         "is_disposal": bool(raw.get("is_disposal")) or (stock_code in disposal_set) or (base in disposal_set),
         "is_notice": bool(raw.get("is_notice")) or (stock_code in notice_set) or (base in notice_set),
         "risk_tags": list(raw.get("risk_tags") or []) if isinstance(raw.get("risk_tags"), list) else [],
-        "risk_data_date": str(raw.get("risk_data_date") or "").strip(),
+        "risk_data_date": str(raw.get("risk_data_date") or "").strip() or None,
+        "data_freshness": dict(raw.get("data_freshness") or {}) if isinstance(raw.get("data_freshness"), dict) else {},
         "notice_count_5d": int(raw.get("notice_count_5d") or 0),
+        "notice_count_10d": int(raw.get("notice_count_10d") or 0),
         "notice_reasons": list(raw.get("notice_reasons") or []) if isinstance(raw.get("notice_reasons"), list) else [],
-        "margin_utilization_rate_pct": _safe_float(raw.get("margin_utilization_rate_pct")),
-        "margin_5d_change_pct": _safe_float(raw.get("margin_5d_change_pct")),
+        "margin_utilization_rate": _safe_float(raw.get("margin_utilization_rate")),
+        "margin_5d_change": _safe_float(raw.get("margin_5d_change")),
         "margin_balance_lots": _safe_int(raw.get("margin_balance_lots")) if raw.get("margin_balance_lots") is not None else None,
         "short_balance_lots": _safe_int(raw.get("short_balance_lots")) if raw.get("short_balance_lots") is not None else None,
         "margin_short_ratio": _safe_float(raw.get("margin_short_ratio")),
         "director_pledge_ratio": _safe_float(raw.get("director_pledge_ratio")),
         "related_pledge_ratio": _safe_float(raw.get("related_pledge_ratio")),
-        "pledge_data_date": str(raw.get("pledge_data_date") or "").strip() or None,
+        "chairman_related_pledge_ratio": _safe_float(raw.get("chairman_related_pledge_ratio")),
+        "foreign_5d_buy_share": _safe_float(raw.get("foreign_5d_buy_share")),
+        "daytrade_ratio": _safe_float(raw.get("daytrade_ratio")),
+        "upper_shadow_ratio": _safe_float(raw.get("upper_shadow_ratio")),
+        "amplitude": _safe_float(raw.get("amplitude")),
         "fake_foreign_suspected": bool(raw.get("fake_foreign_suspected", False)),
-        "blacklist_branch_signal": bool(raw.get("blacklist_branch_signal", False)),
+        "blacklist_broker_dump": bool(raw.get("blacklist_broker_dump", False)),
+        "daytrade_pump_trace": bool(raw.get("daytrade_pump_trace", False)),
         "anti_trap": dict(raw.get("anti_trap")) if isinstance(raw.get("anti_trap"), dict) else None,
         "anti_pump_dump": dict(raw.get("anti_pump_dump")) if isinstance(raw.get("anti_pump_dump"), dict) else None,
     }
@@ -523,6 +530,9 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
             # callers can rely on the same contract as Format 1.
             "watchlist_groups": [],
             "radar_watchlist": [],
+            "anti_trap_by_code": dict(data.get("anti_trap_by_code") or {}) if isinstance(data.get("anti_trap_by_code"), dict) else {
+                p["stock_code"]: p["anti_trap"] for p in picks if isinstance(p.get("anti_trap"), dict)
+            },
             "radar_series_by_code": {},
             "frozen_dsa_baselines": {},
         }
@@ -1229,6 +1239,11 @@ def build_dual_engine_comparison(
             int(r_pick.get("notice_count_5d") or 0) if r_pick else 0,
             int(at_raw.get("notice_count_5d") or 0) if isinstance(at_raw, dict) else 0,
         )
+        notice_count_10d = max(
+            notice_count_5d,
+            int(r_pick.get("notice_count_10d") or 0) if r_pick else 0,
+            int(at_raw.get("notice_count_10d") or 0) if isinstance(at_raw, dict) else 0,
+        )
 
         radar_score = _safe_float(r_pick.get("score")) if r_pick else None
         # If Radar's full watchlist telemetry (STOCK_SERIES) reports a lower composite score or weak momentum,
@@ -1348,8 +1363,14 @@ def build_dual_engine_comparison(
             "is_disposal": is_disposal,
             "is_notice": is_notice,
             "notice_count_5d": notice_count_5d,
+            "notice_count_10d": notice_count_10d,
             "anti_trap": at_raw,
-            "anti_trap_flags": list(at_raw.get("flags") or []) if isinstance(at_raw, dict) else [],
+            "anti_trap_flags": list(
+                (at_raw.get("risk_tags") if isinstance(at_raw, dict) else None)
+                or (at_raw.get("flags") if isinstance(at_raw, dict) else None)
+                or (r_pick.get("risk_tags") if isinstance(r_pick, dict) else None)
+                or []
+            ),
             "anti_trap_severity": str(at_raw.get("severity") or "none") if isinstance(at_raw, dict) else "none",
             "anti_trap_summary": str(at_raw.get("summary") or "") if isinstance(at_raw, dict) else "",
             "anti_trap_reasons": list(at_raw.get("reasons") or []) if isinstance(at_raw, dict) else [],

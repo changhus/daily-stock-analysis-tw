@@ -642,6 +642,7 @@ def apply_daytrader_primary_layer(
                 "is_disposal",
                 "is_notice",
                 "notice_count_5d",
+                "notice_count_10d",
                 "anti_trap",
                 "anti_trap_flags",
                 "anti_trap_severity",
@@ -1322,6 +1323,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 "is_disposal": bool(item.get("is_disposal")),
                 "is_notice": bool(item.get("is_notice")),
                 "notice_count_5d": int(item.get("notice_count_5d") or 0),
+                "notice_count_10d": int(item.get("notice_count_10d") or 0),
                 "anti_trap": item.get("anti_trap") if isinstance(item.get("anti_trap"), dict) else None,
             }
             radar_picks_list.append(pick_summary)
@@ -1367,6 +1369,12 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
             "is_disposal": bool(rp.get("is_disposal")) or bool((at_ctx or {}).get("is_disposal")),
             "is_notice": bool(rp.get("is_notice")),
             "notice_count_5d": max(int(rp.get("notice_count_5d") or 0), int((at_ctx or {}).get("notice_count_5d") or 0)),
+            "notice_count_10d": max(
+                int(rp.get("notice_count_10d") or 0),
+                int((at_ctx or {}).get("notice_count_10d") or 0),
+                int(rp.get("notice_count_5d") or 0),
+                int((at_ctx or {}).get("notice_count_5d") or 0),
+            ),
             "anti_trap": at_ctx,
             "radar_score": rp.get("score"),
         }
@@ -1513,7 +1521,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         at_wl = radar_anti_trap_by_code.get(sc)
         if isinstance(at_wl, dict) and item.get("anti_trap") is None:
             item["anti_trap"] = at_wl
-            item["anti_trap_flags"] = list(at_wl.get("flags") or [])
+            item["anti_trap_flags"] = list(at_wl.get("risk_tags") or at_wl.get("flags") or [])
             item["anti_trap_severity"] = str(at_wl.get("severity") or "none")
             item["anti_trap_summary"] = str(at_wl.get("summary") or "")
             item["anti_trap_reasons"] = list(at_wl.get("reasons") or [])
@@ -1522,6 +1530,8 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 item["anti_pump_dump"] = dict(at_wl["anti_pump_dump"])
             if item.get("notice_count_5d") is None:
                 item["notice_count_5d"] = int(at_wl.get("notice_count_5d") or 0)
+            if item.get("notice_count_10d") is None:
+                item["notice_count_10d"] = int(at_wl.get("notice_count_10d") or at_wl.get("notice_count_5d") or 0)
             if at_wl.get("is_disposal"):
                 item["is_disposal"] = True
 
@@ -1543,6 +1553,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 "is_disposal": bool(it.get("is_disposal")),
                 "is_notice": bool(it.get("is_notice")),
                 "notice_count_5d": int(it.get("notice_count_5d") or 0),
+                "notice_count_10d": int(it.get("notice_count_10d") or it.get("notice_count_5d") or 0),
                 "anti_trap": at_e,
                 "radar_score": it.get("radar_score"),
             }

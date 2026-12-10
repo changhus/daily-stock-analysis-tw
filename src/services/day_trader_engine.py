@@ -1107,11 +1107,12 @@ def evaluate_risk_gate(
     is_disposal: bool = False,
     is_notice: bool = False,
     notice_count_5d: int = 0,
+    notice_count_10d: int = 0,
     anti_trap: Optional[Dict[str, Any]] = None,
     inst_streak_days: Optional[int] = None,
     min_rr: float = 1.0,
 ) -> Dict[str, Any]:
-    """Disciplined Day-Trader-Skill Risk Gate (PASS / WARN / BLOCK with explicit reasons)."""
+    """Disciplined Day-Trader-Skill Risk Gate (v2.0: PASS / WARN / BLOCK with explicit reasons)."""
     blocks: List[str] = []
     warns: List[str] = []
 
@@ -1122,22 +1123,40 @@ def evaluate_risk_gate(
         if str(f).strip()
     ]
     at_sev = str(at_dict.get("severity") or "none").strip().lower()
-    risk_dt = str(at_dict.get("risk_data_date") or "").strip()
-    pledge_dt = str(at_dict.get("pledge_data_date") or at_dict.get("pledge_data_month") or "").strip()
+    df_dict = at_dict.get("data_freshness") if isinstance(at_dict.get("data_freshness"), dict) else {}
+    risk_dt = str(at_dict.get("risk_data_date") or df_dict.get("margin_date") or df_dict.get("notice_date") or "").strip()
+    pledge_dt = str(
+        df_dict.get("pledge_month")
+        or at_dict.get("pledge_month")
+        or at_dict.get("pledge_data_date")
+        or at_dict.get("pledge_data_month")
+        or ""
+    ).strip()
     dt_suffix = f"（資料：{risk_dt}）" if risk_dt else ""
     pm_suffix = f"（質押：{pledge_dt}）" if pledge_dt else "（月資料）"
     eff_notice_5d = max(int(notice_count_5d or 0), int(at_dict.get("notice_count_5d") or 0))
+    eff_notice_10d = max(eff_notice_5d, int(notice_count_10d or 0), int(at_dict.get("notice_count_10d") or 0))
     eff_disposal = bool(is_disposal) or bool(at_dict.get("is_disposal"))
 
-    # Spec Section 5: ONLY REGULATORY_ALERT has veto power -> BLOCK.
-    # All other tags (HIGH_PLEDGE_RISK, HIGH_MARGIN_RISK, SUSPECTED_FAKE_FOREIGN,
-    # RELATED_PLEDGE_RISK, BLACKLIST_BRANCH_SIGNAL) downgrade to WARN and display simultaneously.
+    # Spec v2.0 §5 + §0.3: ONLY REGULATORY_ALERT has veto power -> BLOCK.
+    # All other 6 tags downgrade to WARN and display simultaneously with explicit data dates.
     if eff_disposal:
         blocks.append(f"官方處置股（一票否決，分盤交易流動性風險高）{dt_suffix}")
-    elif eff_notice_5d >= 2 or "REGULATORY_ALERT" in at_flags or "REGULATORY_DISPOSAL" in at_flags or "REGULATORY_NOTICE_WARN" in at_flags:
+    elif (
+        eff_notice_5d >= 2
+        or eff_notice_10d >= 2
+        or "REGULATORY_ALERT" in at_flags
+        or "REGULATORY_DISPOSAL" in at_flags
+        or "REGULATORY_NOTICE_WARN" in at_flags
+    ):
         clauses = [str(c) for c in (at_dict.get("notice_reasons") or []) if str(c).strip()]
         cl_s = f"（{'、'.join(clauses[:3])}）" if clauses else ""
-        blocks.append(f"注意股警戒：近 5 日列入 {max(eff_notice_5d, 1)} 次{cl_s}（一票否決 BLOCK）{dt_suffix}")
+        if eff_notice_5d >= 2:
+            blocks.append(f"注意股警戒：近 5 日列入 {eff_notice_5d} 次{cl_s}（一票否決 BLOCK）{dt_suffix}")
+        elif eff_notice_10d >= 2:
+            blocks.append(f"注意股警戒：近 10 日列入 {eff_notice_10d} 次{cl_s}（一票否決 BLOCK）{dt_suffix}")
+        else:
+            blocks.append(f"注意股警戒{cl_s}（一票否決 BLOCK）{dt_suffix}")
     elif is_notice:
         warns.append(f"官方注意股（波動放大）{dt_suffix}")
 
@@ -1151,16 +1170,21 @@ def evaluate_risk_gate(
         )
     if "RELATED_PLEDGE_RISK" in at_flags:
         r_ratio = _safe_float(at_dict.get("related_pledge_ratio"))
+        c_ratio = _safe_float(at_dict.get("chairman_related_pledge_ratio"))
+        eff_r = max([v for v in (r_ratio, c_ratio) if v is not None], default=None)
         warns.append(
-            f"董監關係人高質押：關係人設質比 {r_ratio * 100.0:.1f}% > 40%{pm_suffix}"
-            if r_ratio is not None
+            f"董監關係人高質押：設質比 {eff_r * 100.0:.1f}% > 40%{pm_suffix}"
+            if eff_r is not None
             else f"董監關係人高質押（> 40%）{pm_suffix}"
         )
     if "HIGH_MARGIN_RISK" in at_flags:
-        m_u = _safe_float(at_dict.get("margin_utilization_rate_pct"))
+        # v2.0 decimal 0.0–1.0 primary (multiply by 100 for display); legacy _pct fallback
+        m_u_dec = _safe_float(at_dict.get("margin_utilization_rate"))
+        m_u = (m_u_dec * 100.0) if m_u_dec is not None else _safe_float(at_dict.get("margin_utilization_rate_pct"))
         if m_u is None:
             m_u = _safe_float(at_dict.get("margin_util_pct"))
-        m_5 = _safe_float(at_dict.get("margin_5d_change_pct"))
+        m_5_dec = _safe_float(at_dict.get("margin_5d_change"))
+        m_5 = (m_5_dec * 100.0) if m_5_dec is not None else _safe_float(at_dict.get("margin_5d_change_pct"))
         if m_5 is None:
             m_5 = _safe_float(at_dict.get("margin_5d_chg_pct"))
         m_detail = (
@@ -1168,14 +1192,29 @@ def evaluate_risk_gate(
         ) + (f" / 5日 {m_5:+.1f}%" if m_5 is not None else "")
         warns.append(f"高融資散戶擁擠（{m_detail}）{dt_suffix}")
     if "SUSPECTED_FAKE_FOREIGN" in at_flags:
-        warns.append(f"疑似假外資拉抬（外資單一支撐＋高量佔比或融資同追，屬疑似非定論）{dt_suffix}")
-    if "BLACKLIST_BRANCH_SIGNAL" in at_flags or "BLACKLIST_BROKER_DUMP" in at_flags:
+        f5_sh = _safe_float(at_dict.get("foreign_5d_buy_share"))
+        f5_s = f"外資5日佔量 {f5_sh * 100.0:.1f}%、" if f5_sh is not None else ""
+        warns.append(f"疑似假外資拉抬（{f5_s}投信無認同＋高融資/高質押中小型股，屬疑似非定論）{dt_suffix}")
+    if "BLACKLIST_BROKER_DUMP" in at_flags or "BLACKLIST_BRANCH_SIGNAL" in at_flags:
         bk_hits = [str(x) for x in (at_dict.get("blacklist_brokers_hit") or []) if str(x).strip()]
         warns.append(
-            f"分點隔日沖行為訊號（{'、'.join(bk_hits[:3])} T+1 反轉出貨）{dt_suffix}"
+            f"分點隔日沖倒貨行為（{'、'.join(bk_hits[:3])}）{dt_suffix}"
             if bk_hits
-            else f"分點隔日沖行為訊號{dt_suffix}"
+            else f"分點隔日沖倒貨行為{dt_suffix}"
         )
+    if "DAYTRADE_PUMP_TRACE" in at_flags:
+        dt_r = _safe_float(at_dict.get("daytrade_ratio"))
+        sh_r = _safe_float(at_dict.get("upper_shadow_ratio"))
+        amp_r = _safe_float(at_dict.get("amplitude"))
+        parts_d3 = []
+        if dt_r is not None:
+            parts_d3.append(f"當沖 {dt_r * 100.0:.1f}%")
+        if sh_r is not None:
+            parts_d3.append(f"上影 {sh_r * 100.0:.1f}%")
+        if amp_r is not None:
+            parts_d3.append(f"振幅 {amp_r * 100.0:.1f}%")
+        d3_s = f"（{'、'.join(parts_d3)}）" if parts_d3 else ""
+        warns.append(f"當沖拉抬痕跡{d3_s}{dt_suffix}")
 
     if not exit_plan.get("valid"):
         blocks.append("缺少有效的進出場與停損價位")
@@ -1379,6 +1418,7 @@ def analyze_stock_from_bars(
     is_disposal: bool = False,
     is_notice: bool = False,
     notice_count_5d: int = 0,
+    notice_count_10d: int = 0,
     anti_trap: Optional[Dict[str, Any]] = None,
     inst_streak_days: Optional[int] = None,
     dsa_score: Optional[float] = None,
@@ -1447,6 +1487,7 @@ def analyze_stock_from_bars(
         is_disposal=is_disposal,
         is_notice=is_notice,
         notice_count_5d=notice_count_5d,
+        notice_count_10d=notice_count_10d,
         anti_trap=anti_trap,
         inst_streak_days=inst_streak_days,
     )
@@ -1494,6 +1535,7 @@ def analyze_stock_live(
     is_disposal: bool = False,
     is_notice: bool = False,
     notice_count_5d: int = 0,
+    notice_count_10d: int = 0,
     anti_trap: Optional[Dict[str, Any]] = None,
     inst_streak_days: Optional[int] = None,
     dsa_score: Optional[float] = None,
@@ -1518,6 +1560,7 @@ def analyze_stock_live(
         is_disposal=is_disposal,
         is_notice=is_notice,
         notice_count_5d=notice_count_5d,
+        notice_count_10d=notice_count_10d,
         anti_trap=anti_trap,
         inst_streak_days=inst_streak_days,
         dsa_score=dsa_score,
@@ -1566,6 +1609,7 @@ def run_day_trader_batch(
             is_disposal=bool(ctx.get("is_disposal", False)),
             is_notice=bool(ctx.get("is_notice", False)),
             notice_count_5d=int(ctx.get("notice_count_5d") or 0),
+            notice_count_10d=int(ctx.get("notice_count_10d") or 0),
             anti_trap=ctx.get("anti_trap") if isinstance(ctx.get("anti_trap"), dict) else None,
             inst_streak_days=ctx.get("inst_streak_days"),
             dsa_score=_safe_float(ctx.get("dsa_score")),

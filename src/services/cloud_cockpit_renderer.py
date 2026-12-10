@@ -4000,15 +4000,63 @@ def render_cloud_cockpit_html(
     '</div>';
   }}
 
+  /* === Spec §5.1 State Separation: Immutable Post-Close Static Risk Dictionary === */
+  var STATIC_RISK_BY_CODE = {{}};
+  function initStaticRiskStore() {{
+    var pools = [
+      (DATA && Array.isArray(DATA.all_items)) ? DATA.all_items : [],
+      (DATA && Array.isArray(DATA.top35)) ? DATA.top35 : [],
+      (DATA && Array.isArray(DATA.watchlist_items)) ? DATA.watchlist_items : []
+    ];
+    pools.forEach(function(list) {{
+      list.forEach(function(it) {{
+        if (!it) return;
+        var at = (it.anti_trap && typeof it.anti_trap === "object") ? it.anti_trap : null;
+        var badges = Array.isArray(it.anti_trap_badges) && it.anti_trap_badges.length
+          ? it.anti_trap_badges
+          : (at && Array.isArray(at.badges) ? at.badges : []);
+        var flags = Array.isArray(it.anti_trap_flags) && it.anti_trap_flags.length
+          ? it.anti_trap_flags
+          : (at && Array.isArray(at.risk_tags || at.flags) ? (at.risk_tags || at.flags) : []);
+        if (!at && !badges.length && !flags.length) return;
+        var snap = {{
+          anti_trap: at ? JSON.parse(JSON.stringify(at)) : null,
+          anti_trap_badges: JSON.parse(JSON.stringify(badges)),
+          anti_trap_flags: JSON.parse(JSON.stringify(flags)),
+          anti_trap_severity: String(it.anti_trap_severity || (at && at.severity) || "none").toLowerCase(),
+          anti_trap_reasons: JSON.parse(JSON.stringify(Array.isArray(it.anti_trap_reasons) ? it.anti_trap_reasons : (at && Array.isArray(at.reasons) ? at.reasons : [])))
+        }};
+        var sc = String(it.stock_code || "").toUpperCase();
+        var bc = String(it.base_code || sc.replace(/\\.TWO$|\\.TW$/i, "")).toUpperCase();
+        if (sc) STATIC_RISK_BY_CODE[sc] = snap;
+        if (bc) STATIC_RISK_BY_CODE[bc] = snap;
+      }});
+    }});
+  }}
+  function getStaticRiskSnap(it) {{
+    if (!it) return null;
+    var sc = String(it.stock_code || "").toUpperCase();
+    var bc = String(it.base_code || sc.replace(/\\.TWO$|\\.TW$/i, "")).toUpperCase();
+    return STATIC_RISK_BY_CODE[sc] || STATIC_RISK_BY_CODE[bc] || null;
+  }}
+
   function renderAntiTrapBadges(it, maxCount) {{
     var lim = maxCount || 6;
-    var at = (it && typeof it.anti_trap === "object" && it.anti_trap) ? it.anti_trap : null;
-    var badges = Array.isArray(it && it.anti_trap_badges) ? it.anti_trap_badges : (at && Array.isArray(at.badges) ? at.badges : []);
+    var st = getStaticRiskSnap(it);
+    var at = (st && st.anti_trap) || ((it && typeof it.anti_trap === "object" && it.anti_trap) ? it.anti_trap : null);
+    var badges = (st && Array.isArray(st.anti_trap_badges) && st.anti_trap_badges.length)
+      ? st.anti_trap_badges
+      : (Array.isArray(it && it.anti_trap_badges) && it.anti_trap_badges.length ? it.anti_trap_badges : (at && Array.isArray(at.badges) ? at.badges : []));
     if (!badges.length) return "";
+    var df = (at && typeof at.data_freshness === "object" && at.data_freshness) ? at.data_freshness : {{}};
+    var pledgeM = String(df.pledge_month || (at && (at.pledge_month || at.pledge_data_date || at.pledge_data_month)) || "").trim();
     var code = escHtml((it && (it.base_code || it.stock_code)) || "");
     var inner = badges.slice(0, lim).map(function(b) {{
       var cls = (b && b.tone === "block") ? "b-trap-block" : "b-trap-warn";
-      var lbl = (b && (b.label || b.short)) || "⚠️籌碼警";
+      var lbl = String((b && (b.label || b.short)) || "⚠️籌碼警");
+      if (pledgeM && (lbl.indexOf("質押") >= 0) && lbl.indexOf(pledgeM) < 0) {{
+        lbl = lbl + "(" + pledgeM + ")";
+      }}
       var tip = (b && (b.tip || b.reason)) || lbl;
       return '<span class="badge ' + cls + '" title="' + escHtml(tip) + '">' + escHtml(lbl) + '</span>';
     }}).join("");
@@ -4016,28 +4064,44 @@ def render_cloud_cockpit_html(
   }}
 
   function renderAntiTrapDetailBox(it) {{
-    var at = (it && typeof it.anti_trap === "object" && it.anti_trap) ? it.anti_trap : null;
-    var sev = String((it && it.anti_trap_severity) || (at && at.severity) || "none").toLowerCase();
-    var flags = Array.isArray(it && it.anti_trap_flags) ? it.anti_trap_flags : (at && Array.isArray(at.risk_tags || at.flags) ? (at.risk_tags || at.flags) : []);
-    var reasons = Array.isArray(it && it.anti_trap_reasons) ? it.anti_trap_reasons : (at && Array.isArray(at.reasons) ? at.reasons : []);
+    var st = getStaticRiskSnap(it);
+    var at = (st && st.anti_trap) || ((it && typeof it.anti_trap === "object" && it.anti_trap) ? it.anti_trap : null);
+    var sev = String((st && st.anti_trap_severity) || (it && it.anti_trap_severity) || (at && at.severity) || "none").toLowerCase();
+    var flags = (st && Array.isArray(st.anti_trap_flags) && st.anti_trap_flags.length)
+      ? st.anti_trap_flags
+      : (Array.isArray(it && it.anti_trap_flags) ? it.anti_trap_flags : (at && Array.isArray(at.risk_tags || at.flags) ? (at.risk_tags || at.flags) : []));
+    var reasons = (st && Array.isArray(st.anti_trap_reasons) && st.anti_trap_reasons.length)
+      ? st.anti_trap_reasons
+      : (Array.isArray(it && it.anti_trap_reasons) ? it.anti_trap_reasons : (at && Array.isArray(at.reasons) ? at.reasons : []));
     if (!at && !flags.length && sev === "none") return "";
     var apd = (it && it.anti_pump_dump) || (at && at.anti_pump_dump) || {{}};
+    var df = (at && typeof at.data_freshness === "object" && at.data_freshness) ? at.data_freshness : ((apd && typeof apd.data_freshness === "object" && apd.data_freshness) ? apd.data_freshness : {{}});
     var traces = Array.isArray(apd.broker_traces) ? apd.broker_traces : (at && Array.isArray(at.blacklist_broker_traces) ? at.blacklist_broker_traces : []);
     var cls = sev === "block" ? "anti-trap-detail block" : (sev === "warn" ? "anti-trap-detail warn" : "anti-trap-detail");
     var pill = sev === "block"
       ? '<span class="badge b-trap-block">⛔ 注意／處置一票否決 (BLOCK)</span>'
       : (sev === "warn" ? '<span class="badge b-trap-warn">⚠️ 籌碼風控警示 (WARN)</span>' : '<span class="badge b-pass">✅ 反養套殺通過</span>');
-    var mUtilVal = (at && at.margin_utilization_rate_pct != null) ? at.margin_utilization_rate_pct : (at ? at.margin_util_pct : null);
-    var mUtil = (mUtilVal != null) ? Number(mUtilVal).toFixed(2) + "%" : "無資料";
-    var m5dVal = (at && at.margin_5d_change_pct != null) ? at.margin_5d_change_pct : (at ? at.margin_5d_chg_pct : null);
-    var m5d = (m5dVal != null) ? (" (5日 " + (m5dVal >= 0 ? "+" : "") + Number(m5dVal).toFixed(1) + "%)") : "";
+    // v2.0 decimal 0.0-1.0 primary (*100 for display); legacy _pct fallback
+    var mUtilVal = (at && at.margin_utilization_rate != null)
+      ? (Number(at.margin_utilization_rate) * 100)
+      : ((at && at.margin_utilization_rate_pct != null) ? Number(at.margin_utilization_rate_pct) : (at && at.margin_util_pct != null ? Number(at.margin_util_pct) : null));
+    var mUtil = (mUtilVal != null) ? mUtilVal.toFixed(2) + "%" : "無資料";
+    var m5dVal = (at && at.margin_5d_change != null)
+      ? (Number(at.margin_5d_change) * 100)
+      : ((at && at.margin_5d_change_pct != null) ? Number(at.margin_5d_change_pct) : (at && at.margin_5d_chg_pct != null ? Number(at.margin_5d_chg_pct) : null));
+    var m5d = (m5dVal != null) ? (" (5日 " + (m5dVal >= 0 ? "+" : "") + m5dVal.toFixed(1) + "%)") : "";
     var dirPct = (at && at.director_pledge_ratio != null) ? (Number(at.director_pledge_ratio) * 100).toFixed(1) + "%" : ((at && at.director_pledge_pct != null) ? Number(at.director_pledge_pct).toFixed(1) + "%" : "無資料");
-    var relPct = (at && at.related_pledge_ratio != null) ? (" / 關係人 " + (Number(at.related_pledge_ratio) * 100).toFixed(1) + "%") : "";
-    var riskDt = (at && at.risk_data_date) ? String(at.risk_data_date) : "";
-    var pledgeDt = (at && (at.pledge_data_date || at.pledge_data_month)) ? String(at.pledge_data_date || at.pledge_data_month) : "";
+    var relNum = null;
+    if (at && at.related_pledge_ratio != null) relNum = Number(at.related_pledge_ratio);
+    if (at && at.chairman_related_pledge_ratio != null) relNum = (relNum == null) ? Number(at.chairman_related_pledge_ratio) : Math.max(relNum, Number(at.chairman_related_pledge_ratio));
+    var relPct = (relNum != null) ? (" / 關係人 " + (relNum * 100).toFixed(1) + "%") : "";
+    var dtRatioTxt = (at && at.daytrade_ratio != null) ? (" ｜ 當沖 " + (Number(at.daytrade_ratio) * 100).toFixed(1) + "%") : "";
+    var riskDt = String((at && at.risk_data_date) || df.margin_date || df.notice_date || "").trim();
+    var pledgeDt = String(df.pledge_month || (at && (at.pledge_month || at.pledge_data_date || at.pledge_data_month)) || "").trim();
     var dateMeta = "資料日期：" + (riskDt || "--") + (pledgeDt ? ("（質押：" + pledgeDt + "）") : "");
     var n5 = (at && at.notice_count_5d != null) ? Number(at.notice_count_5d) : Number((it && it.notice_count_5d) || 0);
-    var dispTxt = (it && it.is_disposal) || (at && at.is_disposal) ? "處置中" : (n5 + "次");
+    var n10 = (at && at.notice_count_10d != null) ? Number(at.notice_count_10d) : Math.max(n5, Number((it && it.notice_count_10d) || 0));
+    var dispTxt = (it && it.is_disposal) || (at && at.is_disposal) ? "處置中" : (n5 + "/" + n10 + "次");
     var traceHtml = "";
     if (traces.length) {{
       traceHtml = '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">' + traces.slice(0, 3).map(function(tr) {{
@@ -4055,7 +4119,7 @@ def render_cloud_cockpit_html(
     }}
     return '<div class="' + cls + '">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;"><strong>🛡️ 反養套殺籌碼風控（Radar → DSA 聯防）</strong>' + pill + '</div>' +
-      '<div class="mono muted" style="font-size:0.72rem;margin-top:3px;">處置/5日注意 ' + escHtml(dispTxt) + ' ｜ 融資 ' + escHtml(mUtil + m5d) + ' ｜ 董監質押 ' + escHtml(dirPct + relPct) + ' ｜ ' + escHtml(dateMeta) + '</div>' +
+      '<div class="mono muted" style="font-size:0.72rem;margin-top:3px;">處置/注意(5/10日) ' + escHtml(dispTxt) + ' ｜ 融資 ' + escHtml(mUtil + m5d) + ' ｜ 董監質押 ' + escHtml(dirPct + relPct + (pledgeDt ? (" (" + pledgeDt + ")") : "")) + escHtml(dtRatioTxt) + ' ｜ ' + escHtml(dateMeta) + '</div>' +
       traceHtml +
       (reasons.length ? ('<div style="margin-top:4px;line-height:1.45;">' + reasons.map(escHtml).join("<br>") + '</div>') : '') +
       advice +
@@ -5826,6 +5890,7 @@ def render_cloud_cockpit_html(
     }}
   }});
 
+  initStaticRiskStore();
   loadUiLayout();
   saveAndApplyUiLayout();
   loadLocalWatchlistState();

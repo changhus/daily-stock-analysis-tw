@@ -101,7 +101,15 @@ def build_buy_list(
         code = str(item.get("stock_code") or "").upper()
         if not code:
             continue
-        if str(item.get("dt_risk_verdict") or "") == "BLOCK" or item.get("is_disposal") or ("REGULATORY_ALERT" in (item.get("anti_trap_flags") or [])):
+        at_raw_buy = item.get("anti_trap") if isinstance(item.get("anti_trap"), dict) else {}
+        eff_at_tags = list(
+            item.get("anti_trap_flags")
+            or at_raw_buy.get("risk_tags")
+            or at_raw_buy.get("flags")
+            or item.get("risk_tags")
+            or []
+        )
+        if str(item.get("dt_risk_verdict") or "") == "BLOCK" or item.get("is_disposal") or ("REGULATORY_ALERT" in eff_at_tags):
             continue
         reasons: List[str] = []
         if not market_ok:
@@ -144,6 +152,13 @@ def build_buy_list(
             f"風險層：停損 {stop:.2f}、目標 {target:.2f}"
             f"、風報比 {risk_reward:.2f} ≥ {BUY_MIN_RISK_REWARD}"
         )
+        df_buy = at_raw_buy.get("data_freshness") if isinstance(at_raw_buy.get("data_freshness"), dict) else {}
+        pledge_month_buy = (
+            df_buy.get("pledge_month")
+            or at_raw_buy.get("pledge_month")
+            or at_raw_buy.get("pledge_data_date")
+            or None
+        )
         buy_list.append(
             {
                 "stock_code": code,
@@ -157,6 +172,10 @@ def build_buy_list(
                 "target": target,
                 "risk_reward": risk_reward,
                 "reasons": reasons,
+                "risk_tags": eff_at_tags,
+                "anti_trap_severity": str(item.get("anti_trap_severity") or at_raw_buy.get("severity") or "none"),
+                "anti_trap_badges": list(item.get("anti_trap_badges") or at_raw_buy.get("badges") or []),
+                "pledge_month": pledge_month_buy,
             }
         )
     buy_list.sort(key=lambda entry: (-entry["score"], -entry["risk_reward"]))
