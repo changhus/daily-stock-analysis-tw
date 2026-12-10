@@ -67,8 +67,10 @@ RADAR_HOLDINGS_PATH_ENV = "DSA_HOLDINGS_PATH"
 # GitHub Actions workflow never sets it and therefore never reads
 # holdings.yaml. Local runs must set DSA_ENABLE_LOCAL_HOLDINGS=1.
 LOCAL_HOLDINGS_ENABLED_ENV = "DSA_ENABLE_LOCAL_HOLDINGS"
-_DEFAULT_RADAR_OUTPUTS_DIR = r"E:\Gdriver\0 Ai agent\0 gu\tw_stock_radar\outputs"
+_SIBLING_RADAR_OUTPUTS_DIR = str(Path(__file__).resolve().parents[3] / "tw_stock_radar" / "outputs")
+_DEFAULT_RADAR_OUTPUTS_DIR = _SIBLING_RADAR_OUTPUTS_DIR
 _FALLBACK_RADAR_OUTPUTS_DIRS: Tuple[str, ...] = (
+    _SIBLING_RADAR_OUTPUTS_DIR,
     r"E:\Gdriver\0 Ai agent\0 gu\tw_stock_radar\outputs",
     r"D:\Gdriver\0 Ai agent\0 gu\tw_stock_radar\outputs",
 )
@@ -362,6 +364,22 @@ def _normalize_pick(raw: Dict[str, Any], rank: int, disposal_set: set[str], noti
         "reasons": list(raw.get("reasons") or []) if isinstance(raw.get("reasons"), list) else [],
         "is_disposal": bool(raw.get("is_disposal")) or (stock_code in disposal_set) or (base in disposal_set),
         "is_notice": bool(raw.get("is_notice")) or (stock_code in notice_set) or (base in notice_set),
+        "risk_tags": list(raw.get("risk_tags") or []) if isinstance(raw.get("risk_tags"), list) else [],
+        "risk_data_date": str(raw.get("risk_data_date") or "").strip(),
+        "notice_count_5d": int(raw.get("notice_count_5d") or 0),
+        "notice_reasons": list(raw.get("notice_reasons") or []) if isinstance(raw.get("notice_reasons"), list) else [],
+        "margin_utilization_rate_pct": _safe_float(raw.get("margin_utilization_rate_pct")),
+        "margin_5d_change_pct": _safe_float(raw.get("margin_5d_change_pct")),
+        "margin_balance_lots": _safe_int(raw.get("margin_balance_lots")) if raw.get("margin_balance_lots") is not None else None,
+        "short_balance_lots": _safe_int(raw.get("short_balance_lots")) if raw.get("short_balance_lots") is not None else None,
+        "margin_short_ratio": _safe_float(raw.get("margin_short_ratio")),
+        "director_pledge_ratio": _safe_float(raw.get("director_pledge_ratio")),
+        "related_pledge_ratio": _safe_float(raw.get("related_pledge_ratio")),
+        "pledge_data_date": str(raw.get("pledge_data_date") or "").strip() or None,
+        "fake_foreign_suspected": bool(raw.get("fake_foreign_suspected", False)),
+        "blacklist_branch_signal": bool(raw.get("blacklist_branch_signal", False)),
+        "anti_trap": dict(raw.get("anti_trap")) if isinstance(raw.get("anti_trap"), dict) else None,
+        "anti_pump_dump": dict(raw.get("anti_pump_dump")) if isinstance(raw.get("anti_pump_dump"), dict) else None,
     }
 
 
@@ -427,6 +445,7 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
             "radar_series_by_code": dict(data.get("radar_series_by_code") or {}),
             "watchlist_chips_60d": dict(data.get("watchlist_chips_60d") or {}) if isinstance(data.get("watchlist_chips_60d"), dict) else {},
             "watchlist_ai_notes": dict(data.get("watchlist_ai_notes") or {}) if isinstance(data.get("watchlist_ai_notes"), dict) else {},
+            "anti_trap_by_code": dict(data.get("anti_trap_by_code") or {}) if isinstance(data.get("anti_trap_by_code"), dict) else {},
             "frozen_dsa_baselines": {},
         }
 
@@ -1117,6 +1136,7 @@ def build_dual_engine_comparison(
     # Also backfill snapshot's frozen DSA baselines for newly covered stocks on same/latest snapshot
     frozen_baselines: Dict[str, Dict[str, Any]] = dict(payload.get("frozen_dsa_baselines") or {})
     radar_series_by_code: Dict[str, Dict[str, Any]] = dict(payload.get("radar_series_by_code") or {})
+    anti_trap_by_code: Dict[str, Dict[str, Any]] = dict(payload.get("anti_trap_by_code") or {}) if isinstance(payload.get("anti_trap_by_code"), dict) else {}
     baselines_dirty = False
 
     active_task_map: Dict[str, Dict[str, Any]] = {}
@@ -1199,6 +1219,15 @@ def build_dual_engine_comparison(
             (r_pick and r_pick.get("is_notice"))
             or code in notice_codes
             or base_code in notice_bases
+        )
+        at_raw = (
+            (r_pick.get("anti_trap") if (r_pick and isinstance(r_pick.get("anti_trap"), dict)) else None)
+            or (anti_trap_by_code.get(code) if isinstance(anti_trap_by_code.get(code), dict) else None)
+            or (anti_trap_by_code.get(base_code) if isinstance(anti_trap_by_code.get(base_code), dict) else None)
+        )
+        notice_count_5d = max(
+            int(r_pick.get("notice_count_5d") or 0) if r_pick else 0,
+            int(at_raw.get("notice_count_5d") or 0) if isinstance(at_raw, dict) else 0,
         )
 
         radar_score = _safe_float(r_pick.get("score")) if r_pick else None
@@ -1318,6 +1347,14 @@ def build_dual_engine_comparison(
             "consensus_label": tier_label,
             "is_disposal": is_disposal,
             "is_notice": is_notice,
+            "notice_count_5d": notice_count_5d,
+            "anti_trap": at_raw,
+            "anti_trap_flags": list(at_raw.get("flags") or []) if isinstance(at_raw, dict) else [],
+            "anti_trap_severity": str(at_raw.get("severity") or "none") if isinstance(at_raw, dict) else "none",
+            "anti_trap_summary": str(at_raw.get("summary") or "") if isinstance(at_raw, dict) else "",
+            "anti_trap_reasons": list(at_raw.get("reasons") or []) if isinstance(at_raw, dict) else [],
+            "anti_trap_badges": list(at_raw.get("badges") or []) if isinstance(at_raw, dict) else [],
+            "anti_pump_dump": dict(at_raw.get("anti_pump_dump") or {}) if isinstance(at_raw, dict) and isinstance(at_raw.get("anti_pump_dump"), dict) else None,
             # Radar fields
             "in_radar": r_pick is not None,
             "radar_rank": int(r_pick.get("rank") or 0) if r_pick else None,

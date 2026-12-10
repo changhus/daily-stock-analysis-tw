@@ -641,6 +641,14 @@ def apply_daytrader_primary_layer(
                 "orange_score",
                 "is_disposal",
                 "is_notice",
+                "notice_count_5d",
+                "anti_trap",
+                "anti_trap_flags",
+                "anti_trap_severity",
+                "anti_trap_summary",
+                "anti_trap_reasons",
+                "anti_trap_badges",
+                "anti_pump_dump",
             ):
                 if it.get(k) is None and c_ref.get(k) is not None:
                     it[k] = c_ref[k]
@@ -1260,6 +1268,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     radar_series_by_code: Dict[str, Dict[str, Any]] = {}
     radar_wl_chips_by_code: Dict[str, Dict[str, Any]] = {}
     radar_wl_ai_notes: Dict[str, Dict[str, Any]] = {}
+    radar_anti_trap_by_code: Dict[str, Dict[str, Any]] = {}
     try:
         from src.services.radar_compare_service import extract_shared_watchlist
         from src.storage import RadarCompareSnapshot, get_db
@@ -1287,6 +1296,10 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                     norm_k = _normalize_tw_code_simple(raw_k)
                     if norm_k and isinstance(raw_v, dict):
                         radar_wl_ai_notes[norm_k] = raw_v
+                for raw_k, raw_v in (snap_payload.get("anti_trap_by_code") or {}).items():
+                    norm_k = _normalize_tw_code_simple(raw_k)
+                    if norm_k and isinstance(raw_v, dict):
+                        radar_anti_trap_by_code[norm_k] = raw_v
                 for entry in radar_watchlist_entries:
                     radar_groups_by_code[entry["stock_code"]] = list(entry.get("groups") or [])
     except Exception as snap_exc:
@@ -1307,6 +1320,9 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 "trust_5d_lots": item.get("radar_trust_5d"),
                 "reasons": item.get("radar_reasons") or [],
                 "is_disposal": bool(item.get("is_disposal")),
+                "is_notice": bool(item.get("is_notice")),
+                "notice_count_5d": int(item.get("notice_count_5d") or 0),
+                "anti_trap": item.get("anti_trap") if isinstance(item.get("anti_trap"), dict) else None,
             }
             radar_picks_list.append(pick_summary)
             radar_picks_by_code[item["stock_code"]] = pick_summary
@@ -1346,8 +1362,12 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     dt_pre_context: Dict[str, Dict[str, Any]] = {}
     for sc in target_codes:
         rp = radar_picks_by_code.get(sc) or {}
+        at_ctx = rp.get("anti_trap") if isinstance(rp.get("anti_trap"), dict) else radar_anti_trap_by_code.get(sc)
         dt_pre_context[sc] = {
-            "is_disposal": bool(rp.get("is_disposal")),
+            "is_disposal": bool(rp.get("is_disposal")) or bool((at_ctx or {}).get("is_disposal")),
+            "is_notice": bool(rp.get("is_notice")),
+            "notice_count_5d": max(int(rp.get("notice_count_5d") or 0), int((at_ctx or {}).get("notice_count_5d") or 0)),
+            "anti_trap": at_ctx,
             "radar_score": rp.get("score"),
         }
     dt_results = run_day_trader_batch(
@@ -1490,6 +1510,20 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 item["radar_dealer_5d"] = wl_ch.get("dealer_5d_lots")
             if item.get("radar_total_5d") is None and wl_ch.get("total_5d_lots") is not None:
                 item["radar_total_5d"] = wl_ch.get("total_5d_lots")
+        at_wl = radar_anti_trap_by_code.get(sc)
+        if isinstance(at_wl, dict) and item.get("anti_trap") is None:
+            item["anti_trap"] = at_wl
+            item["anti_trap_flags"] = list(at_wl.get("flags") or [])
+            item["anti_trap_severity"] = str(at_wl.get("severity") or "none")
+            item["anti_trap_summary"] = str(at_wl.get("summary") or "")
+            item["anti_trap_reasons"] = list(at_wl.get("reasons") or [])
+            item["anti_trap_badges"] = list(at_wl.get("badges") or [])
+            if isinstance(at_wl.get("anti_pump_dump"), dict):
+                item["anti_pump_dump"] = dict(at_wl["anti_pump_dump"])
+            if item.get("notice_count_5d") is None:
+                item["notice_count_5d"] = int(at_wl.get("notice_count_5d") or 0)
+            if at_wl.get("is_disposal"):
+                item["is_disposal"] = True
 
     comparison = build_dual_engine_comparison(
         watchlist_codes=watchlist_codes,
@@ -1498,14 +1532,24 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     )
 
     # Cover any additional comparison items not yet in dt_results
-    extra_codes = [
-        str(it.get("stock_code") or "").upper()
-        for it in (comparison.get("all_items") or [])
-        if it.get("stock_code") and str(it.get("stock_code") or "").upper() not in dt_results
-    ]
+    extra_ctx: Dict[str, Dict[str, Any]] = {}
+    extra_codes: List[str] = []
+    for it in (comparison.get("all_items") or []):
+        sc_e = str(it.get("stock_code") or "").upper()
+        if sc_e and sc_e not in dt_results:
+            extra_codes.append(sc_e)
+            at_e = it.get("anti_trap") if isinstance(it.get("anti_trap"), dict) else radar_anti_trap_by_code.get(sc_e)
+            extra_ctx[sc_e] = {
+                "is_disposal": bool(it.get("is_disposal")),
+                "is_notice": bool(it.get("is_notice")),
+                "notice_count_5d": int(it.get("notice_count_5d") or 0),
+                "anti_trap": at_e,
+                "radar_score": it.get("radar_score"),
+            }
     if extra_codes:
         extra_dt = run_day_trader_batch(
             extra_codes[:40],
+            context_by_code=extra_ctx,
             max_workers=args.max_workers,
             replays=5000,
             fetch_intraday=False,

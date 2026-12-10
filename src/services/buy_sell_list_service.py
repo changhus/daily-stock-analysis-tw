@@ -101,6 +101,8 @@ def build_buy_list(
         code = str(item.get("stock_code") or "").upper()
         if not code:
             continue
+        if str(item.get("dt_risk_verdict") or "") == "BLOCK" or item.get("is_disposal") or ("REGULATORY_ALERT" in (item.get("anti_trap_flags") or [])):
+            continue
         reasons: List[str] = []
         if not market_ok:
             continue  # market layer gate: no buy candidates without a low zone
@@ -202,6 +204,9 @@ def build_sell_list(
             triggers.append("風控 BLOCK（紅旗）")
         if item.get("is_disposal"):
             triggers.append("處置股警示")
+        if str(item.get("anti_trap_severity") or "") == "block":
+            at_sum = str(item.get("anti_trap_summary") or "").strip()
+            triggers.append(f"反養套殺高危警戒（{at_sum[:48]}）" if at_sum else "反養套殺高危警戒（BLOCK）")
         stop = _item_stop(item)
         target = _item_target(item)
         if price is not None and stop is not None and price <= stop:

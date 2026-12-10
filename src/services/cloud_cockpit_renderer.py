@@ -681,6 +681,12 @@ def render_cloud_cockpit_html(
   .b-purple {{ background: rgba(124, 58, 237, 0.11); color: #6d28d9; border-color: rgba(124, 58, 237, 0.34); }}
   .b-pass {{ background: rgba(16, 185, 129, 0.14); color: #047857; border-color: rgba(16, 185, 129, 0.45); }}
   .b-block {{ background: rgba(225, 29, 72, 0.11); color: #be123c; border-color: rgba(225, 29, 72, 0.38); }}
+  .b-trap-block {{ background: #991b1b; color: #ffffff; border-color: #ef4444; font-weight: 800; }}
+  .b-trap-warn {{ background: rgba(217, 119, 6, 0.18); color: #b45309; border-color: rgba(217, 119, 6, 0.55); font-weight: 700; }}
+  .anti-trap-detail {{ margin-top: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); font-size: 0.78rem; }}
+  .anti-trap-detail.block {{ border-color: rgba(239, 68, 68, 0.55); border-left: 3.5px solid #dc2626; background: rgba(220, 38, 38, 0.08); }}
+  .anti-trap-detail.warn {{ border-color: rgba(245, 158, 11, 0.55); border-left: 3.5px solid #d97706; background: rgba(245, 158, 11, 0.08); }}
+  html[data-theme="dark"] .b-trap-warn {{ background: rgba(245, 158, 11, 0.22); color: #fde68a; border-color: rgba(245, 158, 11, 0.6); }}
   .b-up {{ background: rgba(220, 38, 38, 0.10); color: #b91c1c; border-color: rgba(220, 38, 38, 0.32); }}
   .b-down {{ background: rgba(22, 163, 74, 0.11); color: #15803d; border-color: rgba(22, 163, 74, 0.34); }}
   html[data-theme="dark"] .b-pass {{ background: rgba(16, 185, 129, 0.18); color: #34d399; border-color: rgba(16, 185, 129, 0.45); }}
@@ -3994,6 +4000,68 @@ def render_cloud_cockpit_html(
     '</div>';
   }}
 
+  function renderAntiTrapBadges(it, maxCount) {{
+    var lim = maxCount || 6;
+    var at = (it && typeof it.anti_trap === "object" && it.anti_trap) ? it.anti_trap : null;
+    var badges = Array.isArray(it && it.anti_trap_badges) ? it.anti_trap_badges : (at && Array.isArray(at.badges) ? at.badges : []);
+    if (!badges.length) return "";
+    var code = escHtml((it && (it.base_code || it.stock_code)) || "");
+    var inner = badges.slice(0, lim).map(function(b) {{
+      var cls = (b && b.tone === "block") ? "b-trap-block" : "b-trap-warn";
+      var lbl = (b && (b.label || b.short)) || "⚠️籌碼警";
+      var tip = (b && (b.tip || b.reason)) || lbl;
+      return '<span class="badge ' + cls + '" title="' + escHtml(tip) + '">' + escHtml(lbl) + '</span>';
+    }}).join("");
+    return '<span class="risk-badge-container" data-code="' + code + '">' + inner + '</span>';
+  }}
+
+  function renderAntiTrapDetailBox(it) {{
+    var at = (it && typeof it.anti_trap === "object" && it.anti_trap) ? it.anti_trap : null;
+    var sev = String((it && it.anti_trap_severity) || (at && at.severity) || "none").toLowerCase();
+    var flags = Array.isArray(it && it.anti_trap_flags) ? it.anti_trap_flags : (at && Array.isArray(at.risk_tags || at.flags) ? (at.risk_tags || at.flags) : []);
+    var reasons = Array.isArray(it && it.anti_trap_reasons) ? it.anti_trap_reasons : (at && Array.isArray(at.reasons) ? at.reasons : []);
+    if (!at && !flags.length && sev === "none") return "";
+    var apd = (it && it.anti_pump_dump) || (at && at.anti_pump_dump) || {{}};
+    var traces = Array.isArray(apd.broker_traces) ? apd.broker_traces : (at && Array.isArray(at.blacklist_broker_traces) ? at.blacklist_broker_traces : []);
+    var cls = sev === "block" ? "anti-trap-detail block" : (sev === "warn" ? "anti-trap-detail warn" : "anti-trap-detail");
+    var pill = sev === "block"
+      ? '<span class="badge b-trap-block">⛔ 注意／處置一票否決 (BLOCK)</span>'
+      : (sev === "warn" ? '<span class="badge b-trap-warn">⚠️ 籌碼風控警示 (WARN)</span>' : '<span class="badge b-pass">✅ 反養套殺通過</span>');
+    var mUtilVal = (at && at.margin_utilization_rate_pct != null) ? at.margin_utilization_rate_pct : (at ? at.margin_util_pct : null);
+    var mUtil = (mUtilVal != null) ? Number(mUtilVal).toFixed(2) + "%" : "無資料";
+    var m5dVal = (at && at.margin_5d_change_pct != null) ? at.margin_5d_change_pct : (at ? at.margin_5d_chg_pct : null);
+    var m5d = (m5dVal != null) ? (" (5日 " + (m5dVal >= 0 ? "+" : "") + Number(m5dVal).toFixed(1) + "%)") : "";
+    var dirPct = (at && at.director_pledge_ratio != null) ? (Number(at.director_pledge_ratio) * 100).toFixed(1) + "%" : ((at && at.director_pledge_pct != null) ? Number(at.director_pledge_pct).toFixed(1) + "%" : "無資料");
+    var relPct = (at && at.related_pledge_ratio != null) ? (" / 關係人 " + (Number(at.related_pledge_ratio) * 100).toFixed(1) + "%") : "";
+    var riskDt = (at && at.risk_data_date) ? String(at.risk_data_date) : "";
+    var pledgeDt = (at && (at.pledge_data_date || at.pledge_data_month)) ? String(at.pledge_data_date || at.pledge_data_month) : "";
+    var dateMeta = "資料日期：" + (riskDt || "--") + (pledgeDt ? ("（質押：" + pledgeDt + "）") : "");
+    var n5 = (at && at.notice_count_5d != null) ? Number(at.notice_count_5d) : Number((it && it.notice_count_5d) || 0);
+    var dispTxt = (it && it.is_disposal) || (at && at.is_disposal) ? "處置中" : (n5 + "次");
+    var traceHtml = "";
+    if (traces.length) {{
+      traceHtml = '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">' + traces.slice(0, 3).map(function(tr) {{
+        var ds = String(tr.date || "").slice(5, 10);
+        var lots = Number(tr.net_buy_lots || 0);
+        var vr = (tr.vol_ratio_pct != null) ? (" (" + Number(tr.vol_ratio_pct).toFixed(1) + "%)") : "";
+        return '<span class="badge b-trap-warn">🕵️ ' + escHtml(ds) + ' ' + escHtml(tr.broker || "") + ' 第' + (tr.rank || "?") + '名 +' + lots.toLocaleString() + '張' + vr + '</span>';
+      }}).join("") + '</div>';
+    }}
+    var advice = "";
+    if (sev === "block") {{
+      advice = '<div style="margin-top:4px;color:var(--tw-up-text);font-weight:600;">💡 專業建議：已觸發監管一票否決（處置／注意股警戒），自動剔除買進清單；若已持股請嚴守停損與減碼紀律。</div>';
+    }} else if (sev === "warn") {{
+      advice = '<div style="margin-top:4px;opacity:0.9;">💡 專業建議：籌碼結構出現警戒訊號，進場前務必縮小部位、核對質押／融資資料日期並避開追高。</div>';
+    }}
+    return '<div class="' + cls + '">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;"><strong>🛡️ 反養套殺籌碼風控（Radar → DSA 聯防）</strong>' + pill + '</div>' +
+      '<div class="mono muted" style="font-size:0.72rem;margin-top:3px;">處置/5日注意 ' + escHtml(dispTxt) + ' ｜ 融資 ' + escHtml(mUtil + m5d) + ' ｜ 董監質押 ' + escHtml(dirPct + relPct) + ' ｜ ' + escHtml(dateMeta) + '</div>' +
+      traceHtml +
+      (reasons.length ? ('<div style="margin-top:4px;line-height:1.45;">' + reasons.map(escHtml).join("<br>") + '</div>') : '') +
+      advice +
+    '</div>';
+  }}
+
   function renderRiskNotice(it) {{
     var blocks = Array.isArray(it.dt_block_reasons) ? it.dt_block_reasons : [];
     var warns = Array.isArray(it.dt_warn_reasons) ? it.dt_warn_reasons : [];
@@ -4165,6 +4233,8 @@ def render_cloud_cockpit_html(
     if (isOrange) badges.push('<span class="badge b-orange">🔥 橘框5/5</span>');
     if (isDisp) badges.push('<span class="badge b-block">⛔ 官方處置</span>');
     else if (it.is_notice) badges.push('<span class="badge b-amber">⚠️ 注意股</span>');
+    var atBadges = renderAntiTrapBadges(it, 3);
+    if (atBadges) badges.push(atBadges);
 
     var instHtml = '<span class="' + clsSign(f5) + '">' + fmtLots(f5) + '</span>/<span class="' + clsSign(t5) + '">' + fmtLots(t5) + '</span>';
     var dsaComment = it.dsa_aux_summary || it.dsa_one_sentence || (Array.isArray(it.radar_reasons) && it.radar_reasons.length ? it.radar_reasons.slice(0, 2).join("；") : "");
@@ -4435,6 +4505,7 @@ def render_cloud_cockpit_html(
             (Array.isArray(it.radar_groups) ? it.radar_groups.slice(0, 3).map(function(g) {{ return '<span class="badge b-accent">📁 ' + escHtml(g) + '</span>'; }}).join("") : '') +
             (it.is_local_added ? '<span class="badge b-purple">📌 網頁新增</span>' : '') +
             (it.mops_count > 0 ? '<span class="badge b-amber">📢 重訊 ' + it.mops_count + '</span>' : '') +
+            renderAntiTrapBadges(it, 2) +
           '</div>' +
         '</div>' +
         '<div style="display:flex;align-items:center;gap:8px;">' +
@@ -4834,6 +4905,7 @@ def render_cloud_cockpit_html(
       renderDetailKlineSvg(it).replace("<svg ", '<svg class="detail-kline-svg" ') +
       renderPlanAndSizeRow(it, ePx, sPx, tPx) +
       riskListHtml +
+      renderAntiTrapDetailBox(it) +
     '</div>';
     var groqFundHtml = '<div class="detail-col-stack">' +
       '<div class="detail-panel">' +
@@ -5097,6 +5169,7 @@ def render_cloud_cockpit_html(
       var alerts = "";
       if (it.is_disposal) alerts += '<span class="badge b-block">處置</span>';
       else if (it.is_notice) alerts += '<span class="badge b-amber">注意</span>';
+      alerts += renderAntiTrapBadges(it, 2);
       return '<div class="room-row row-clickable" data-open-detail="' + escHtml(code) + '">' +
         '<div class="room-row-l">' +
           '<div class="room-row-name">' + (pinned ? '📌 ' : '') + escHtml(it.stock_name) + ' <span class="stock-code mono">' + escHtml(base) + '</span>' + alerts + '</div>' +
