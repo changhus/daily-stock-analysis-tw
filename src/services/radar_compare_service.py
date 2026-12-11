@@ -990,20 +990,22 @@ def compute_dual_engine_metrics(
     dsa_action: Optional[str],
     bias_ma5: Optional[float],
     is_disposal: bool,
+    is_regulatory_block: bool = False,
     radar_weight: float = 0.5,
 ) -> Tuple[Optional[float], str, str]:
     """Deterministic dual-engine consensus score & 4-bucket classification."""
     rw = max(0.0, min(1.0, float(radar_weight)))
     dw = 1.0 - rw
 
-    if is_disposal:
+    if is_disposal or is_regulatory_block:
         raw_base = (
             (rw * radar_score + dw * float(dsa_score))
             if (radar_score is not None and dsa_score is not None)
             else (radar_score if radar_score is not None else float(dsa_score or 0))
         )
         capped = round(max(0.0, min(35.0, raw_base - 30.0)), 1)
-        return capped, "veto_disposal", "官方處置排雷警示"
+        label = "官方處置排雷警示" if is_disposal else "官方注意警戒排雷（BLOCK）"
+        return capped, "veto_disposal", label
 
     if radar_score is not None and dsa_score is not None:
         base = rw * float(radar_score) + dw * float(dsa_score)
@@ -1098,13 +1100,14 @@ def evaluate_orange_breakthrough(
     price_up_streak: Optional[int],
     radar_score: Optional[float],
     is_disposal: bool,
+    is_blocked: bool = False,
     risk_reward_ratio: Optional[float],
     rev_yoy: Optional[float],
     rev_cum_yoy: Optional[float],
 ) -> Dict[str, Any]:
     """Evaluate the 5-criteria Orange Breakthrough card highlight (all 5 met -> orange border)."""
     c1 = price_up_streak is not None and price_up_streak >= 3
-    c2 = radar_score is not None and radar_score >= 70.0 and not is_disposal
+    c2 = radar_score is not None and radar_score >= 70.0 and not is_disposal and not is_blocked
     c3 = risk_reward_ratio is not None and risk_reward_ratio > 1.0
     c4 = rev_yoy is not None and rev_yoy >= 30.0
     c5 = rev_cum_yoy is not None and rev_cum_yoy >= 20.0
@@ -1395,12 +1398,31 @@ def build_dual_engine_comparison(
             }
             baselines_dirty = True
 
+        # STK-03 X-09 / X-10: extract anti_trap flags with key-presence check & detect non-disposal REGULATORY_ALERT BLOCK
+        if isinstance(at_raw, dict) and "risk_tags" in at_raw and isinstance(at_raw.get("risk_tags"), list):
+            resolved_at_flags = list(at_raw["risk_tags"])
+        elif isinstance(r_pick, dict) and "risk_tags" in r_pick and isinstance(r_pick.get("risk_tags"), list):
+            resolved_at_flags = list(r_pick["risk_tags"])
+        elif isinstance(at_raw, dict) and isinstance(at_raw.get("flags"), list):
+            resolved_at_flags = list(at_raw["flags"])
+        else:
+            resolved_at_flags = []
+        resolved_at_sev = str(at_raw.get("severity") or "none").strip().lower() if isinstance(at_raw, dict) else "none"
+        is_reg_block = bool(
+            is_disposal
+            or notice_count_5d >= 2
+            or notice_count_10d >= 2
+            or ("REGULATORY_ALERT" in resolved_at_flags)
+            or resolved_at_sev == "block"
+        )
+
         consensus_score, tier, tier_label = compute_dual_engine_metrics(
             radar_score=radar_score,
             dsa_score=dsa_score,
             dsa_action=dsa_action,
             bias_ma5=bias_ma5,
             is_disposal=is_disposal,
+            is_regulatory_block=is_reg_block,
             radar_weight=radar_weight,
         )
 
@@ -1437,6 +1459,7 @@ def build_dual_engine_comparison(
             price_up_streak=price_up_streak,
             radar_score=radar_score,
             is_disposal=is_disposal,
+            is_blocked=is_reg_block,
             risk_reward_ratio=risk_reward_ratio,
             rev_yoy=rev_yoy_val,
             rev_cum_yoy=rev_cum_yoy_val,
@@ -1490,13 +1513,8 @@ def build_dual_engine_comparison(
             "notice_count_5d": notice_count_5d,
             "notice_count_10d": notice_count_10d,
             "anti_trap": at_raw,
-            "anti_trap_flags": list(
-                (at_raw.get("risk_tags") if isinstance(at_raw, dict) else None)
-                or (at_raw.get("flags") if isinstance(at_raw, dict) else None)
-                or (r_pick.get("risk_tags") if isinstance(r_pick, dict) else None)
-                or []
-            ),
-            "anti_trap_severity": str(at_raw.get("severity") or "none") if isinstance(at_raw, dict) else "none",
+            "anti_trap_flags": resolved_at_flags,
+            "anti_trap_severity": resolved_at_sev,
             "anti_trap_summary": str(at_raw.get("summary") or "") if isinstance(at_raw, dict) else "",
             "anti_trap_reasons": list(at_raw.get("reasons") or []) if isinstance(at_raw, dict) else [],
             "anti_trap_badges": list(at_raw.get("badges") or []) if isinstance(at_raw, dict) else [],
@@ -1585,10 +1603,15 @@ def build_dual_engine_comparison(
         reverse=True,
     )
 
-    # Super-selected Top 100 (plus backward-compatible Top 35 slice): non-disposal items covered by BOTH engines.
+    # Super-selected Top 100 / Top 35 (STK-03 DSA-03 / X-09): exclude disposal AND any REGULATORY_ALERT / BLOCK stocks.
     dual_covered = [
         x for x in all_items
-        if x["in_radar"] and x["dsa_covered"] and not x["is_disposal"]
+        if x["in_radar"]
+        and x["dsa_covered"]
+        and not x["is_disposal"]
+        and x.get("anti_trap_severity") != "block"
+        and "REGULATORY_ALERT" not in (x.get("anti_trap_flags") or [])
+        and x.get("consensus_tier") != "veto_disposal"
     ]
     top35 = dual_covered[:35]
     top100 = dual_covered[:100]

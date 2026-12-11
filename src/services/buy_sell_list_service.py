@@ -102,14 +102,24 @@ def build_buy_list(
         if not code:
             continue
         at_raw_buy = item.get("anti_trap") if isinstance(item.get("anti_trap"), dict) else {}
-        eff_at_tags = list(
-            item.get("anti_trap_flags")
-            or at_raw_buy.get("risk_tags")
-            or at_raw_buy.get("flags")
-            or item.get("risk_tags")
-            or []
-        )
-        if str(item.get("dt_risk_verdict") or "") == "BLOCK" or item.get("is_disposal") or ("REGULATORY_ALERT" in eff_at_tags):
+        # STK-03 X-10: check key presence rather than truthiness so explicit risk_tags=[] never resurrects legacy flags
+        if "anti_trap_flags" in item and isinstance(item.get("anti_trap_flags"), list):
+            eff_at_tags = list(item["anti_trap_flags"])
+        elif "risk_tags" in at_raw_buy and isinstance(at_raw_buy.get("risk_tags"), list):
+            eff_at_tags = list(at_raw_buy["risk_tags"])
+        elif "risk_tags" in item and isinstance(item.get("risk_tags"), list):
+            eff_at_tags = list(item["risk_tags"])
+        else:
+            eff_at_tags = list(at_raw_buy.get("flags") or [])
+        at_sev_buy = str(item.get("anti_trap_severity") or at_raw_buy.get("severity") or "none").strip().lower()
+        at_status_buy = str(item.get("anti_trap_status") or at_raw_buy.get("anti_trap_status") or "ok").strip().lower()
+        if (
+            str(item.get("dt_risk_verdict") or "") == "BLOCK"
+            or item.get("is_disposal")
+            or ("REGULATORY_ALERT" in eff_at_tags)
+            or at_sev_buy == "block"
+            or at_status_buy == "unavailable"
+        ):
             continue
         reasons: List[str] = []
         if not market_ok:
@@ -145,12 +155,19 @@ def build_buy_list(
         )
         stop = _item_stop(item)
         target = _item_target(item)
-        risk_reward = _item_risk_reward(item)
-        if stop is None or target is None or risk_reward is None or risk_reward < BUY_MIN_RISK_REWARD:
+        # STK-03 DSA-02: strictly validate stop < price < target and recompute live RR from current price
+        if stop is None or target is None or not (stop < price < target):
+            continue
+        live_risk = price - stop
+        live_reward = target - price
+        if live_risk <= 0:
+            continue
+        risk_reward = round(live_reward / live_risk, 2)
+        if risk_reward < BUY_MIN_RISK_REWARD:
             continue
         reasons.append(
-            f"風險層：停損 {stop:.2f}、目標 {target:.2f}"
-            f"、風報比 {risk_reward:.2f} ≥ {BUY_MIN_RISK_REWARD}"
+            f"風險層：現價 {price:.2f} 介於停損 {stop:.2f}～目標 {target:.2f}"
+            f"、即時風報比 {risk_reward:.2f} ≥ {BUY_MIN_RISK_REWARD}"
         )
         df_buy = at_raw_buy.get("data_freshness") if isinstance(at_raw_buy.get("data_freshness"), dict) else {}
         pledge_month_buy = (

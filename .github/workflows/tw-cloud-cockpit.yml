@@ -104,7 +104,7 @@ jobs:
         run: |
           python -m compileall -q scripts/run_cloud_cockpit.py src/services/cloud_cockpit_renderer.py src/services/day_trader_engine.py src/services/sixty_min_trend_service.py data_provider/twse_margin_fetcher.py
           python scripts/check_english_logs.py src/services/day_trader_engine.py src/services/radar_html_bridge.py src/services/radar_compare_service.py src/services/cloud_cockpit_renderer.py scripts/run_cloud_cockpit.py
-          python -m unittest tests/test_cloud_cockpit.py tests/test_day_trader_engine.py tests/test_san_dao_liu.py tests/test_twse_margin_fetcher.py -v
+          python -m unittest tests/test_cloud_cockpit.py tests/test_day_trader_engine.py tests/test_san_dao_liu.py tests/test_twse_margin_fetcher.py tests/test_stk02_bridge_freshness.py tests/test_stk03_risk_gate_lists.py -v
 
       - name: 執行台股 DSA 戰情室 × 雙引擎超精選 Top 35
         env:

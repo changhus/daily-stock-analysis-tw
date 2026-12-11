@@ -688,9 +688,16 @@ def apply_daytrader_primary_layer(
 
     all_items.sort(key=_primary_sort_key, reverse=True)
     comparison["all_items"] = all_items
-    non_disposal = [x for x in all_items if not x.get("is_disposal")]
-    comparison["top35"] = non_disposal[:35]
-    comparison["top100"] = non_disposal[:100]
+    # STK-03 DSA-03 / X-09: exclude disposal, BLOCK verdict, anti-trap block, and no-verdict items from Top35/Top100
+    eligible_top = [
+        x for x in all_items
+        if not x.get("is_disposal")
+        and str(x.get("dt_risk_verdict") or "").upper() in {"PASS", "WARN"}
+        and str(x.get("anti_trap_severity") or "none").lower() != "block"
+        and "REGULATORY_ALERT" not in (x.get("anti_trap_flags") or [])
+    ]
+    comparison["top35"] = eligible_top[:35]
+    comparison["top100"] = eligible_top[:100]
 
     pool_counts = _combined_pool_counts({"all_items": all_items, "watchlist_items": wl_items})
     pool_map: Dict[str, Dict[str, Any]] = {}
@@ -1541,7 +1548,10 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         at_wl = radar_anti_trap_by_code.get(sc)
         if isinstance(at_wl, dict) and item.get("anti_trap") is None:
             item["anti_trap"] = at_wl
-            item["anti_trap_flags"] = list(at_wl.get("risk_tags") or at_wl.get("flags") or [])
+            if "risk_tags" in at_wl and isinstance(at_wl.get("risk_tags"), list):
+                item["anti_trap_flags"] = list(at_wl["risk_tags"])
+            else:
+                item["anti_trap_flags"] = list(at_wl.get("flags") or [])
             item["anti_trap_severity"] = str(at_wl.get("severity") or "none")
             item["anti_trap_summary"] = str(at_wl.get("summary") or "")
             item["anti_trap_reasons"] = list(at_wl.get("reasons") or [])

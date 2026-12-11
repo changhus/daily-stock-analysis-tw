@@ -1118,9 +1118,14 @@ def evaluate_risk_gate(
     warns: List[str] = []
 
     at_dict = anti_trap if isinstance(anti_trap, dict) else {}
+    # STK-03 X-10: distinguish explicit empty risk_tags=[] from missing key so legacy flags never resurrect
+    if "risk_tags" in at_dict and isinstance(at_dict.get("risk_tags"), list):
+        raw_tags_src = at_dict["risk_tags"]
+    else:
+        raw_tags_src = at_dict.get("flags") or []
     at_flags = [
         str(f).strip().upper()
-        for f in (at_dict.get("risk_tags") or at_dict.get("flags") or [])
+        for f in raw_tags_src
         if str(f).strip()
     ]
     at_sev = str(at_dict.get("severity") or "none").strip().lower()
@@ -1142,8 +1147,8 @@ def evaluate_risk_gate(
     if eff_at_status == "unavailable":
         warns.append(f"風控資料缺失（Radar 反養套殺關鍵來源不可用，禁止靜默 PASS）{dt_suffix}")
 
-    # Spec v2.0 §5 + §0.3: ONLY REGULATORY_ALERT has veto power -> BLOCK.
-    # All other 6 tags downgrade to WARN and display simultaneously with explicit data dates.
+    # Spec v2.0 §5 + §0.3 (STK-03 DSA-01): ONLY REGULATORY_ALERT / disposal / notice>=2 has veto power -> BLOCK.
+    # REGULATORY_NOTICE_WARN (single notice) MUST NEVER BLOCK (max WARN).
     if eff_disposal:
         blocks.append(f"官方處置股（一票否決，分盤交易流動性風險高）{dt_suffix}")
     elif (
@@ -1151,7 +1156,6 @@ def evaluate_risk_gate(
         or eff_notice_10d >= 2
         or "REGULATORY_ALERT" in at_flags
         or "REGULATORY_DISPOSAL" in at_flags
-        or "REGULATORY_NOTICE_WARN" in at_flags
     ):
         clauses = [str(c) for c in (at_dict.get("notice_reasons") or []) if str(c).strip()]
         cl_s = f"（{'、'.join(clauses[:3])}）" if clauses else ""
@@ -1161,8 +1165,8 @@ def evaluate_risk_gate(
             blocks.append(f"注意股警戒：近 10 日列入 {eff_notice_10d} 次{cl_s}（一票否決 BLOCK）{dt_suffix}")
         else:
             blocks.append(f"注意股警戒{cl_s}（一票否決 BLOCK）{dt_suffix}")
-    elif is_notice:
-        warns.append(f"官方注意股（波動放大）{dt_suffix}")
+    elif is_notice or "REGULATORY_NOTICE_WARN" in at_flags:
+        warns.append(f"官方注意股（單次列入，波動放大）{dt_suffix}")
 
     if "HIGH_PLEDGE_RISK" in at_flags:
         p_ratio = _safe_float(at_dict.get("director_pledge_ratio"))
@@ -1219,6 +1223,44 @@ def evaluate_risk_gate(
             parts_d3.append(f"振幅 {amp_r * 100.0:.1f}%")
         d3_s = f"（{'、'.join(parts_d3)}）" if parts_d3 else ""
         warns.append(f"當沖拉抬痕跡{d3_s}{dt_suffix}")
+    if "INSIDER_TRANSFER_SELL" in at_flags:
+        ins_lots = _safe_float(at_dict.get("insider_transfer_sell_lots"))
+        warns.append(
+            f"內部人申報轉讓賣出 {int(ins_lots):,} 張{dt_suffix}"
+            if ins_lots is not None and ins_lots > 0
+            else f"內部人申報轉讓賣出{dt_suffix}"
+        )
+    if "SBL_SHORT_SURGE" in at_flags:
+        sbl_chg = _safe_float(at_dict.get("sbl_net_change_lots"))
+        warns.append(
+            f"借券賣出增空 {int(sbl_chg):+,} 張{dt_suffix}"
+            if sbl_chg is not None
+            else f"借券賣出增空異常{dt_suffix}"
+        )
+
+    # STK-03 DSA-01 / X-10: unknown tags & severity fail-visible (NEVER silently PASS)
+    _known_at_tags = {
+        "REGULATORY_ALERT",
+        "REGULATORY_DISPOSAL",
+        "REGULATORY_NOTICE_WARN",
+        "HIGH_PLEDGE_RISK",
+        "RELATED_PLEDGE_RISK",
+        "HIGH_MARGIN_RISK",
+        "SUSPECTED_FAKE_FOREIGN",
+        "BLACKLIST_BROKER_DUMP",
+        "BLACKLIST_BRANCH_SIGNAL",
+        "DAYTRADE_PUMP_TRACE",
+        "INSIDER_TRANSFER_SELL",
+        "SBL_SHORT_SURGE",
+    }
+    unknown_tags = [t for t in at_flags if t not in _known_at_tags]
+    if unknown_tags:
+        logger.warning("[DayTrader] Unknown anti-trap risk tags encountered: %s", ",".join(unknown_tags))
+        warns.append(f"未知風控標籤（{'、'.join(unknown_tags[:4])}），保守降級警示{dt_suffix}")
+    if at_sev == "block" and not blocks:
+        blocks.append(f"反養套殺高危警戒（severity=block，未附已知標籤亦禁止放行）{dt_suffix}")
+    elif at_sev == "warn" and not blocks and not warns:
+        warns.append(f"反養套殺風控警示（severity=warn，禁止靜默放行）{dt_suffix}")
 
     if not exit_plan.get("valid"):
         blocks.append("缺少有效的進出場與停損價位")
