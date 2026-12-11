@@ -161,7 +161,7 @@ def extract_shared_watchlist(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
     groups. Returns [] when the payload carries no watchlist — the radar
     side has not added it to its bridge export yet.
     """
-    raw_list = payload.get("radar_watchlist") or []
+    raw_list = payload.get("radar_watchlist") or payload.get("watchlist") or []
     entries: List[Dict[str, Any]] = []
     seen: set[str] = set()
     for raw in raw_list:
@@ -433,6 +433,44 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
 
         generated_at = str(data.get("generated_at") or datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds"))
         trade_date = str(data.get("trade_date") or generated_at[:10])[:10]
+        # STK-02 X-01: accept both HTML bridge `radar_watchlist` and typed JSON bridge `watchlist`
+        raw_watchlist = list(data.get("radar_watchlist") or data.get("watchlist") or [])
+        wl_groups = [str(g).strip() for g in (data.get("watchlist_groups") or []) if str(g).strip()]
+        if not wl_groups and raw_watchlist:
+            seen_g: set[str] = set()
+            for wl_it in raw_watchlist:
+                if not isinstance(wl_it, dict):
+                    continue
+                g_raw = wl_it.get("groups") or wl_it.get("group") or []
+                g_seq = g_raw if isinstance(g_raw, list) else [g_raw]
+                for g_name in g_seq:
+                    gs = str(g_name).strip()
+                    if gs and gs not in seen_g:
+                        seen_g.add(gs)
+                        wl_groups.append(gs)
+
+        series_by_code = dict(data.get("radar_series_by_code") or {})
+        anti_trap_map = dict(data.get("anti_trap_by_code") or {}) if isinstance(data.get("anti_trap_by_code"), dict) else {}
+        for pk_at in picks:
+            if isinstance(pk_at.get("anti_trap"), dict):
+                sc_at = str(pk_at.get("stock_code") or "").upper()
+                if sc_at and sc_at not in anti_trap_map:
+                    anti_trap_map[sc_at] = dict(pk_at["anti_trap"])
+        for sc_s, s_val in series_by_code.items():
+            if isinstance(s_val, dict) and isinstance(s_val.get("anti_trap"), dict):
+                sc_norm = _canonical_tw_code(sc_s)
+                if sc_norm and sc_norm not in anti_trap_map:
+                    anti_trap_map[sc_norm] = dict(s_val["anti_trap"])
+
+        at_status_norm = str(data.get("anti_trap_status") or "ok").strip().lower()
+        if at_status_norm not in {"ok", "partial", "unavailable"}:
+            at_status_norm = "unavailable"
+        at_source_status_norm = (
+            dict(data.get("anti_trap_source_status") or {})
+            if isinstance(data.get("anti_trap_source_status"), dict)
+            else {}
+        )
+
         return {
             "schema_version": "radar_dsa_bridge.v1",
             "source": str(data.get("source") or source_name),
@@ -447,12 +485,14 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
             "disposal_codes": sorted(set(disposal_codes)),
             "notice_codes": sorted(set(notice_codes)),
             "notes": [str(n) for n in (data.get("notes") or [])],
-            "watchlist_groups": list(data.get("watchlist_groups") or []),
-            "radar_watchlist": list(data.get("radar_watchlist") or []),
-            "radar_series_by_code": dict(data.get("radar_series_by_code") or {}),
+            "watchlist_groups": wl_groups,
+            "radar_watchlist": raw_watchlist,
+            "radar_series_by_code": series_by_code,
             "watchlist_chips_60d": dict(data.get("watchlist_chips_60d") or {}) if isinstance(data.get("watchlist_chips_60d"), dict) else {},
             "watchlist_ai_notes": dict(data.get("watchlist_ai_notes") or {}) if isinstance(data.get("watchlist_ai_notes"), dict) else {},
-            "anti_trap_by_code": dict(data.get("anti_trap_by_code") or {}) if isinstance(data.get("anti_trap_by_code"), dict) else {},
+            "anti_trap_by_code": anti_trap_map,
+            "anti_trap_status": at_status_norm,
+            "anti_trap_source_status": at_source_status_norm,
             "frozen_dsa_baselines": {},
         }
 
@@ -762,6 +802,90 @@ def fetch_remote_radar_bridge(
         return normalize_radar_import_csv(text, source_name=source_label)
 
     raise ValueError(f"Unsupported Radar payload format from {target}")
+
+
+def _prev_weekday(d: date) -> date:
+    cur = d - timedelta(days=1)
+    while cur.weekday() >= 5:
+        cur -= timedelta(days=1)
+    return cur
+
+
+def _count_weekdays_between(older: date, newer: date) -> int:
+    if older >= newer:
+        return 0
+    cnt = 0
+    cur = older + timedelta(days=1)
+    while cur <= newer:
+        if cur.weekday() < 5:
+            cnt += 1
+        cur += timedelta(days=1)
+    return cnt
+
+
+def evaluate_radar_snapshot_freshness(
+    snapshot_trade_date: Optional[str],
+    *,
+    now_tpe: Optional[datetime] = None,
+    run_label: str = "",
+    sync_failed: bool = False,
+) -> Dict[str, Any]:
+    """Deterministic trade_date freshness gate for Radar snapshots (STK-02 X-03 / DSA-12).
+
+    - Post-close afternoon sessions (>= 15:00 Asia/Taipei on weekdays, or label contains '盤後'):
+      expect today's trading date; consuming previous trading day marks stale.
+    - Morning/intraday sessions (< 15:00 Asia/Taipei on weekdays):
+      expect previous weekday (T-1); lag > 1 weekday marks stale.
+    - Weekends: expect Friday.
+    """
+    now = now_tpe or datetime.now(_TAIPEI_TZ)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=_TAIPEI_TZ)
+    today = now.date()
+    is_afternoon = (today.weekday() < 5 and now.hour >= 15) or ("盤後" in str(run_label or ""))
+    if today.weekday() == 5:
+        expected = today - timedelta(days=1)
+    elif today.weekday() == 6:
+        expected = today - timedelta(days=2)
+    elif is_afternoon:
+        expected = today
+    else:
+        expected = _prev_weekday(today)
+
+    snap_str = str(snapshot_trade_date or "").strip()[:10]
+    try:
+        snap_d = date.fromisoformat(snap_str)
+    except ValueError:
+        return {
+            "is_stale": True,
+            "expected_trade_date": expected.isoformat(),
+            "snapshot_trade_date": snap_str,
+            "weekday_lag": 99,
+            "sync_failed": bool(sync_failed),
+            "reason": "Radar 快照缺少有效 trade_date",
+        }
+
+    lag = _count_weekdays_between(snap_d, expected)
+    is_stale = False
+    reason = ""
+    if lag >= 2:
+        is_stale = True
+        reason = f"Radar 快照落後 {lag} 個交易日（快照 {snap_str}，預期 {expected.isoformat()}）"
+    elif is_afternoon and lag >= 1:
+        is_stale = True
+        reason = f"盤後場次仍沿用舊交易日 Radar 快照（快照 {snap_str}，預期當日 {expected.isoformat()}）"
+    elif sync_failed and lag >= 1:
+        is_stale = True
+        reason = f"遠端 Radar 同步失敗且本機快照已過期（快照 {snap_str}，預期 {expected.isoformat()}）"
+
+    return {
+        "is_stale": is_stale,
+        "expected_trade_date": expected.isoformat(),
+        "snapshot_trade_date": snap_str,
+        "weekday_lag": lag,
+        "sync_failed": bool(sync_failed),
+        "reason": reason,
+    }
 
 
 def sync_remote_radar_snapshot(
@@ -1234,6 +1358,7 @@ def build_dual_engine_comparison(
             (r_pick.get("anti_trap") if (r_pick and isinstance(r_pick.get("anti_trap"), dict)) else None)
             or (anti_trap_by_code.get(code) if isinstance(anti_trap_by_code.get(code), dict) else None)
             or (anti_trap_by_code.get(base_code) if isinstance(anti_trap_by_code.get(base_code), dict) else None)
+            or (r_series.get("anti_trap") if (isinstance(r_series, dict) and isinstance(r_series.get("anti_trap"), dict)) else None)
         )
         notice_count_5d = max(
             int(r_pick.get("notice_count_5d") or 0) if r_pick else 0,
@@ -1485,8 +1610,12 @@ def build_dual_engine_comparison(
             "red_flag_excluded": snap_row.red_flag_excluded,
             "disposal_count": len(disposal_codes),
             "notice_count": len(notice_codes),
+            "anti_trap_status": str(payload.get("anti_trap_status") or "ok"),
+            "anti_trap_source_status": dict(payload.get("anti_trap_source_status") or {}) if isinstance(payload.get("anti_trap_source_status"), dict) else {},
             "created_at": snap_row.created_at.isoformat(timespec="seconds") if snap_row.created_at else None,
         },
+        "anti_trap_status": str(payload.get("anti_trap_status") or "ok"),
+        "anti_trap_source_status": dict(payload.get("anti_trap_source_status") or {}) if isinstance(payload.get("anti_trap_source_status"), dict) else {},
         "radar_weight": round(max(0.0, min(1.0, float(radar_weight))), 2),
         "available_industries": available_industries,
         "summary": {

@@ -1246,6 +1246,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     radar_snapshot_meta: Optional[Dict[str, Any]] = None
     radar_picks_by_code: Dict[str, Dict[str, Any]] = {}
     radar_picks_list: List[Dict[str, Any]] = []
+    radar_sync_failed: bool = False
     try:
         radar_snapshot_meta = sync_remote_radar_snapshot(radar_url, timeout=25.0)
         logger.info(
@@ -1255,6 +1256,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
             radar_url,
         )
     except Exception as remote_exc:
+        radar_sync_failed = True
         logger.warning("[CloudCockpit] Remote Radar sync failed (%s); attempting local fallback", remote_exc)
         try:
             radar_snapshot_meta = sync_latest_local_radar()
@@ -1270,19 +1272,31 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     radar_wl_chips_by_code: Dict[str, Dict[str, Any]] = {}
     radar_wl_ai_notes: Dict[str, Dict[str, Any]] = {}
     radar_anti_trap_by_code: Dict[str, Dict[str, Any]] = {}
+    radar_anti_trap_status: str = "ok"
+    radar_anti_trap_source_status: Dict[str, Any] = {}
     try:
         from src.services.radar_compare_service import extract_shared_watchlist
         from src.storage import RadarCompareSnapshot, get_db
 
         db = get_db()
         with db.session_scope() as session:
+            # STK-02 DSA-12: unify snapshot ordering with build_dual_engine_comparison (trade_date DESC, created_at DESC)
             snap_row = (
                 session.query(RadarCompareSnapshot)
-                .order_by(RadarCompareSnapshot.created_at.desc(), RadarCompareSnapshot.id.desc())
+                .order_by(
+                    RadarCompareSnapshot.trade_date.desc(),
+                    RadarCompareSnapshot.created_at.desc(),
+                    RadarCompareSnapshot.id.desc(),
+                )
                 .first()
             )
             if snap_row is not None and snap_row.payload_json:
                 snap_payload = json.loads(snap_row.payload_json)
+                radar_anti_trap_status = str(snap_payload.get("anti_trap_status") or "ok").strip().lower()
+                if radar_anti_trap_status not in {"ok", "partial", "unavailable"}:
+                    radar_anti_trap_status = "unavailable"
+                if isinstance(snap_payload.get("anti_trap_source_status"), dict):
+                    radar_anti_trap_source_status = dict(snap_payload["anti_trap_source_status"])
                 radar_watchlist_groups = [
                     str(g).strip() for g in (snap_payload.get("watchlist_groups") or []) if str(g).strip()
                 ]
@@ -1301,6 +1315,11 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                     norm_k = _normalize_tw_code_simple(raw_k)
                     if norm_k and isinstance(raw_v, dict):
                         radar_anti_trap_by_code[norm_k] = raw_v
+                # STK-02 X-01: fallback to STOCK_SERIES embedded anti_trap for watchlist-only stocks
+                for raw_k, s_v in radar_series_by_code.items():
+                    norm_k = _normalize_tw_code_simple(raw_k)
+                    if norm_k and norm_k not in radar_anti_trap_by_code and isinstance(s_v, dict) and isinstance(s_v.get("anti_trap"), dict):
+                        radar_anti_trap_by_code[norm_k] = dict(s_v["anti_trap"])
                 for entry in radar_watchlist_entries:
                     radar_groups_by_code[entry["stock_code"]] = list(entry.get("groups") or [])
     except Exception as snap_exc:
@@ -1376,6 +1395,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 int((at_ctx or {}).get("notice_count_5d") or 0),
             ),
             "anti_trap": at_ctx,
+            "anti_trap_status": radar_anti_trap_status,
             "radar_score": rp.get("score"),
         }
     dt_results = run_day_trader_batch(
@@ -1555,6 +1575,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 "notice_count_5d": int(it.get("notice_count_5d") or 0),
                 "notice_count_10d": int(it.get("notice_count_10d") or it.get("notice_count_5d") or 0),
                 "anti_trap": at_e,
+                "anti_trap_status": radar_anti_trap_status,
                 "radar_score": it.get("radar_score"),
             }
     if extra_codes:
@@ -1678,6 +1699,9 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 _all_candidates[_code] = _item
         _candidates = list(_all_candidates.values())
         buy_list = build_buy_list(_candidates, san_dao_liu_by_code=san_dao_liu_by_code, low_zone=low_zone)
+        if radar_anti_trap_status == "unavailable":
+            logger.warning("[CloudCockpit] Clearing buy_list because Radar anti_trap_status is unavailable")
+            buy_list = []
         sell_list = build_sell_list(
             _candidates,
             san_dao_liu_by_code=san_dao_liu_by_code,
@@ -1717,18 +1741,41 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     except Exception as mx_exc:
         logger.warning("[CloudCockpit] Ma Xinfa evaluation failed: %s", mx_exc)
 
+    from src.services.radar_compare_service import evaluate_radar_snapshot_freshness
+
+    active_snap_trade_date = (comparison.get("active_snapshot") or {}).get("trade_date") or ""
+    freshness_meta = evaluate_radar_snapshot_freshness(
+        active_snap_trade_date,
+        now_tpe=now_tpe,
+        run_label=run_label,
+        sync_failed=radar_sync_failed,
+    )
+    if freshness_meta.get("is_stale"):
+        logger.warning(
+            "[CloudCockpit] Radar snapshot is stale (snapshot=%s, expected=%s, lag=%s, sync_failed=%s)",
+            freshness_meta.get("snapshot_trade_date"),
+            freshness_meta.get("expected_trade_date"),
+            freshness_meta.get("weekday_lag"),
+            radar_sync_failed,
+        )
+
     primary_engine_label = f"DayTrader 主引擎 (10,000次回測) ＋ {llm_meta['ai_mode_label']} 輔助"
     run_meta = {
         "generated_at": datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds"),
         "trade_date": (
-            (comparison.get("active_snapshot") or {}).get("trade_date")
+            active_snap_trade_date
             or now_tpe.strftime("%Y-%m-%d")
         ),
         "run_label": run_label,
         "ai_mode_label": primary_engine_label,
         "ai_engine_detail": llm_meta["ai_engine_detail"],
         "radar_source_url": radar_url,
-        "radar_trade_date": (comparison.get("active_snapshot") or {}).get("trade_date") or now_tpe.strftime("%Y-%m-%d"),
+        "radar_trade_date": active_snap_trade_date or now_tpe.strftime("%Y-%m-%d"),
+        "radar_stale": bool(freshness_meta.get("is_stale")),
+        "radar_stale_reason": str(freshness_meta.get("reason") or ""),
+        "radar_sync_failed": bool(radar_sync_failed),
+        "anti_trap_status": radar_anti_trap_status,
+        "anti_trap_source_status": radar_anti_trap_source_status,
         "pages_url": pages_url,
         "analyzed_count": len(dt_results) or analyzed_count,
     }
@@ -1756,9 +1803,15 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         ma_xinfa=ma_xinfa,
     )
 
-    # 5. Optional summary notification.
+    # 5. Optional summary notification (STK-02 DSA-12: suppress push if remote sync failed and snapshot is stale).
     if args.notify:
-        _send_cloud_notification(bundle, force_notify=args.force_notify)
+        if freshness_meta.get("is_stale") and radar_sync_failed and not args.force_notify:
+            logger.warning(
+                "[CloudCockpit] Suppressing notification because remote Radar sync failed and snapshot is stale (date=%s)",
+                freshness_meta.get("snapshot_trade_date"),
+            )
+        else:
+            _send_cloud_notification(bundle, force_notify=args.force_notify)
 
     return out_meta
 

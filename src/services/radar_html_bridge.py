@@ -268,6 +268,7 @@ def extract_radar_series_summary(html_text: str) -> Dict[str, Dict[str, Any]]:
             "chips_days": len(chips_daily_60d),
             "intraday_5m": list(entry.get("intraday") or []) if isinstance(entry.get("intraday"), list) else [],
             "prev_close": _safe_float_opt(entry.get("prev_close")),
+            "anti_trap": dict(entry["anti_trap"]) if isinstance(entry.get("anti_trap"), dict) else None,
         }
     return out
 
@@ -321,6 +322,29 @@ def parse_radar_html_to_bridge_raw(
     wl_meta = extract_radar_watchlist_groups(html_text)
     series_summary = extract_radar_series_summary(html_text)
 
+    # STK-02 X-01: preserve watchlist & screener anti_trap in HTML bridge path
+    anti_trap_by_code: Dict[str, Any] = {}
+    for row in raw_all:
+        if not isinstance(row, dict):
+            continue
+        at_row = row.get("anti_trap")
+        if isinstance(at_row, dict):
+            sc = _canonical_tw_code(row.get("stock_code") or row.get("code"), row.get("market"))
+            if sc:
+                anti_trap_by_code[sc] = dict(at_row)
+    for sc, s_entry in series_summary.items():
+        if isinstance(s_entry, dict) and isinstance(s_entry.get("anti_trap"), dict):
+            anti_trap_by_code.setdefault(sc, dict(s_entry["anti_trap"]))
+
+    at_status_raw = str(bridge_meta.get("anti_trap_status") or "ok").strip().lower()
+    if at_status_raw not in {"ok", "partial", "unavailable"}:
+        at_status_raw = "unavailable"
+    at_src_status = (
+        dict(bridge_meta.get("anti_trap_source_status") or {})
+        if isinstance(bridge_meta.get("anti_trap_source_status"), dict)
+        else {}
+    )
+
     return {
         "schema_version": "radar_dsa_bridge.v1",
         "source": source_name,
@@ -338,4 +362,7 @@ def parse_radar_html_to_bridge_raw(
         "watchlist_groups": wl_meta["watchlist_groups"],
         "radar_watchlist": wl_meta["radar_watchlist"],
         "radar_series_by_code": series_summary,
+        "anti_trap_by_code": anti_trap_by_code,
+        "anti_trap_status": at_status_raw,
+        "anti_trap_source_status": at_src_status,
     }

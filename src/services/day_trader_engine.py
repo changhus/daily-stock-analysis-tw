@@ -1109,6 +1109,7 @@ def evaluate_risk_gate(
     notice_count_5d: int = 0,
     notice_count_10d: int = 0,
     anti_trap: Optional[Dict[str, Any]] = None,
+    anti_trap_status: str = "ok",
     inst_streak_days: Optional[int] = None,
     min_rr: float = 1.0,
 ) -> Dict[str, Any]:
@@ -1137,6 +1138,9 @@ def evaluate_risk_gate(
     eff_notice_5d = max(int(notice_count_5d or 0), int(at_dict.get("notice_count_5d") or 0))
     eff_notice_10d = max(eff_notice_5d, int(notice_count_10d or 0), int(at_dict.get("notice_count_10d") or 0))
     eff_disposal = bool(is_disposal) or bool(at_dict.get("is_disposal"))
+    eff_at_status = str(anti_trap_status or at_dict.get("anti_trap_status") or "ok").strip().lower()
+    if eff_at_status == "unavailable":
+        warns.append(f"風控資料缺失（Radar 反養套殺關鍵來源不可用，禁止靜默 PASS）{dt_suffix}")
 
     # Spec v2.0 §5 + §0.3: ONLY REGULATORY_ALERT has veto power -> BLOCK.
     # All other 6 tags downgrade to WARN and display simultaneously with explicit data dates.
@@ -1420,6 +1424,7 @@ def analyze_stock_from_bars(
     notice_count_5d: int = 0,
     notice_count_10d: int = 0,
     anti_trap: Optional[Dict[str, Any]] = None,
+    anti_trap_status: str = "ok",
     inst_streak_days: Optional[int] = None,
     dsa_score: Optional[float] = None,
     radar_score: Optional[float] = None,
@@ -1489,6 +1494,7 @@ def analyze_stock_from_bars(
         notice_count_5d=notice_count_5d,
         notice_count_10d=notice_count_10d,
         anti_trap=anti_trap,
+        anti_trap_status=anti_trap_status,
         inst_streak_days=inst_streak_days,
     )
     sizing = (
@@ -1537,6 +1543,7 @@ def analyze_stock_live(
     notice_count_5d: int = 0,
     notice_count_10d: int = 0,
     anti_trap: Optional[Dict[str, Any]] = None,
+    anti_trap_status: str = "ok",
     inst_streak_days: Optional[int] = None,
     dsa_score: Optional[float] = None,
     radar_score: Optional[float] = None,
@@ -1562,6 +1569,7 @@ def analyze_stock_live(
         notice_count_5d=notice_count_5d,
         notice_count_10d=notice_count_10d,
         anti_trap=anti_trap,
+        anti_trap_status=anti_trap_status,
         inst_streak_days=inst_streak_days,
         dsa_score=dsa_score,
         radar_score=radar_score,
@@ -1611,6 +1619,7 @@ def run_day_trader_batch(
             notice_count_5d=int(ctx.get("notice_count_5d") or 0),
             notice_count_10d=int(ctx.get("notice_count_10d") or 0),
             anti_trap=ctx.get("anti_trap") if isinstance(ctx.get("anti_trap"), dict) else None,
+            anti_trap_status=str(ctx.get("anti_trap_status") or "ok"),
             inst_streak_days=ctx.get("inst_streak_days"),
             dsa_score=_safe_float(ctx.get("dsa_score")),
             radar_score=_safe_float(ctx.get("radar_score")),

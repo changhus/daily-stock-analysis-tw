@@ -113,6 +113,11 @@ def build_cloud_cockpit_bundle(
             or (comparison.get("active_snapshot") or {}).get("trade_date")
             or trade_date
         )[:10],
+        "radar_stale": bool(meta.get("radar_stale", False)),
+        "radar_stale_reason": str(meta.get("radar_stale_reason") or ""),
+        "radar_sync_failed": bool(meta.get("radar_sync_failed", False)),
+        "anti_trap_status": str(meta.get("anti_trap_status") or comparison.get("anti_trap_status") or "ok"),
+        "anti_trap_source_status": dict(meta.get("anti_trap_source_status") or comparison.get("anti_trap_source_status") or {}),
         "pages_url": str(meta.get("pages_url") or ""),
         "analyzed_count": int(meta.get("analyzed_count") or 0),
         "pool_total": len(_pool_items),
@@ -1547,6 +1552,8 @@ def render_cloud_cockpit_html(
             <span class="pill-meta" id="live-status-pill">🕒 報表產出 {generated_at}</span>
             <a class="pill-meta" href="{radar_url}" target="_blank" rel="noopener noreferrer">📡 前往 Radar 全市場雷達 ↗</a>
           </div>
+          {('<div class="pill-meta" data-radar-stale="true" style="margin-top:6px;background:rgba(245,158,11,0.16);color:#b45309;border:1px solid rgba(245,158,11,0.45);font-weight:700;">⚠️ ' + _esc(bundle["radar_stale_reason"] or "Radar 快照非最新交易日，請留意風控時效") + '</div>') if bundle.get("radar_stale") else ""}
+          {('<div class="pill-meta" data-anti-trap-status="' + _esc(bundle["anti_trap_status"]) + '" style="margin-top:6px;background:rgba(239,68,68,0.14);color:#b91c1c;border:1px solid rgba(239,68,68,0.45);font-weight:700;">🛡️ 反養套殺風控狀態：' + _esc(bundle["anti_trap_status"].upper()) + '（部分或關鍵風控資料不足，請勿視為無風險）</div>') if bundle.get("anti_trap_status") not in (None, "", "ok") else ""}
         </div>
       </div>
 
