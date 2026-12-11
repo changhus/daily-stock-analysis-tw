@@ -329,7 +329,7 @@ def parse_radar_html_to_bridge_raw(
             continue
         at_row = row.get("anti_trap")
         if isinstance(at_row, dict):
-            sc = _canonical_tw_code(row.get("stock_code") or row.get("code"), row.get("market"))
+            sc = _canonical_tw_code_bridge(row.get("stock_code") or row.get("code"), row.get("market"))
             if sc:
                 anti_trap_by_code[sc] = dict(at_row)
     for sc, s_entry in series_summary.items():

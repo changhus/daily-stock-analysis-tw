@@ -20,7 +20,17 @@ _TPE = timezone(timedelta(hours=8))
 class TestStk02DsaBridgeAndFreshness(unittest.TestCase):
     def test_x01_html_bridge_preserves_watchlist_only_anti_trap_and_status(self) -> None:
         """X-01: Watchlist-only stock BLOCK anti_trap inside STOCK_SERIES must NOT be dropped by HTML bridge."""
-        screener_ind = {"all": [{"code": "2330", "name": "台積電", "market": "TW", "score": 85.0}]}
+        screener_ind = {
+            "all": [
+                {
+                    "code": "2330",
+                    "name": "台積電",
+                    "market": "TW",
+                    "score": 85.0,
+                    "anti_trap": {"code": "2330", "severity": "none", "risk_tags": []},
+                }
+            ]
+        }
         bridge_meta = {
             "trade_date": "2026-12-11",
             "generated_at": "2026-12-11 16:30:00",
