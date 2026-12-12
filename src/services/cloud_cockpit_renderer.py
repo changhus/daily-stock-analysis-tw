@@ -4070,6 +4070,18 @@ def render_cloud_cockpit_html(
     return '<span class="risk-badge-container" data-code="' + code + '">' + inner + '</span>';
   }}
 
+  function renderMustbuyAlertBadges(it) {{
+    var mb = (it && typeof it.mustbuy_alert === "object" && it.mustbuy_alert) ? it.mustbuy_alert : null;
+    if (!mb || !Array.isArray(mb.display) || !mb.display.length) return "";
+    return mb.display.map(function(d) {{
+      var confirmed = d && d.level === "confirmed";
+      var cls = confirmed ? "b-pass" : "b-amber";
+      var style = (d && d.greyed_out) ? ' style="opacity:0.45;filter:grayscale(1);"' : "";
+      var lbl = "⚡" + String((d && d.type) || "") + "型 " + (confirmed ? "確認" : "觀察") + " " + String(mb.label || "強勢警示（未回測）");
+      return '<span class="badge ' + cls + '"' + style + ' title="' + escHtml((d && d.text) || lbl) + '">' + escHtml(lbl) + '</span>';
+    }}).join("");
+  }}
+
   function renderAntiTrapDetailBox(it) {{
     var st = getStaticRiskSnap(it);
     var at = (st && st.anti_trap) || ((it && typeof it.anti_trap === "object" && it.anti_trap) ? it.anti_trap : null);
@@ -4306,6 +4318,8 @@ def render_cloud_cockpit_html(
     else if (it.is_notice) badges.push('<span class="badge b-amber">⚠️ 注意股</span>');
     var atBadges = renderAntiTrapBadges(it, 3);
     if (atBadges) badges.push(atBadges);
+    var mbBadges = renderMustbuyAlertBadges(it);
+    if (mbBadges) badges.push(mbBadges);
 
     var instHtml = '<span class="' + clsSign(f5) + '">' + fmtLots(f5) + '</span>/<span class="' + clsSign(t5) + '">' + fmtLots(t5) + '</span>';
     var dsaComment = it.dsa_aux_summary || it.dsa_one_sentence || (Array.isArray(it.radar_reasons) && it.radar_reasons.length ? it.radar_reasons.slice(0, 2).join("；") : "");
@@ -4577,6 +4591,7 @@ def render_cloud_cockpit_html(
             (it.is_local_added ? '<span class="badge b-purple">📌 網頁新增</span>' : '') +
             (it.mops_count > 0 ? '<span class="badge b-amber">📢 重訊 ' + it.mops_count + '</span>' : '') +
             renderAntiTrapBadges(it, 2) +
+            renderMustbuyAlertBadges(it) +
           '</div>' +
         '</div>' +
         '<div style="display:flex;align-items:center;gap:8px;">' +
@@ -5241,6 +5256,7 @@ def render_cloud_cockpit_html(
       if (it.is_disposal) alerts += '<span class="badge b-block">處置</span>';
       else if (it.is_notice) alerts += '<span class="badge b-amber">注意</span>';
       alerts += renderAntiTrapBadges(it, 2);
+      alerts += renderMustbuyAlertBadges(it);
       return '<div class="room-row row-clickable" data-open-detail="' + escHtml(code) + '">' +
         '<div class="room-row-l">' +
           '<div class="room-row-name">' + (pinned ? '📌 ' : '') + escHtml(it.stock_name) + ' <span class="stock-code mono">' + escHtml(base) + '</span>' + alerts + '</div>' +

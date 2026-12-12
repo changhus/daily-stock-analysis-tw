@@ -559,6 +559,9 @@ def apply_daytrader_primary_layer(
         tm = dt.get("timemachine")
         tm_intra = dt.get("timemachine_intraday")
         risk = dt.get("risk_gate") or {}
+        # STK-09: carry 強勢警示 payload to item for cockpit rendering (anti_trap side-by-side)
+        if isinstance(dt.get("mustbuy_alert"), dict):
+            item["mustbuy_alert"] = dt["mustbuy_alert"]
         sizing = dt.get("position_size") or {}
 
         # Preserve DSA AI & Radar scores as auxiliary signals before recomputing primary score
