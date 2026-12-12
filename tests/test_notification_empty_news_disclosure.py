@@ -39,6 +39,8 @@ KO_NO_CHANNEL_DISCLOSURE = (
     "⚠️ 뉴스 검색 채널이 설정되지 않아 이번 분석에는 "
     "뉴스 근거를 반영하지 않았습니다."
 )
+ZH_TW_ZERO_HIT_DISCLOSURE = "⚠️ 本次未取得可用的新聞資料，以下結論未納入新聞面證據。"
+ZH_TW_NO_CHANNEL_DISCLOSURE = "⚠️ 未設定新聞搜尋管道，本次分析未納入新聞面證據。"
 
 
 def _make_result(
@@ -93,7 +95,7 @@ class EmptyNewsDisclosureTestCase(unittest.TestCase):
 
         self.assertIn(ZERO_HIT_DISCLOSURE, report)
         self.assertNotIn(NO_CHANNEL_DISCLOSURE, report)
-        self.assertIn("消息面", report)
+        self.assertIn("訊息面", report)
 
     def test_discloses_when_search_was_not_performed(self):
         """未配置搜索渠道时，报告必须说明新闻面证据没有纳入。"""
@@ -312,6 +314,7 @@ class SupportedLanguageDisclosureTestCase(unittest.TestCase):
 
     EXPECTED = {
         "zh": (NO_CHANNEL_DISCLOSURE, ZERO_HIT_DISCLOSURE),
+        "zh-tw": (ZH_TW_NO_CHANNEL_DISCLOSURE, ZH_TW_ZERO_HIT_DISCLOSURE),
         "en": (EN_NO_CHANNEL_DISCLOSURE, EN_ZERO_HIT_DISCLOSURE),
         "ko": (KO_NO_CHANNEL_DISCLOSURE, KO_ZERO_HIT_DISCLOSURE),
     }

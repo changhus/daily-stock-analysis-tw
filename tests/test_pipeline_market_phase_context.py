@@ -848,9 +848,23 @@ class PipelineMarketPhaseContextTestCase(unittest.TestCase):
     def test_legacy_pipeline_passes_market_override_cn_for_index_target(self):
         """V8 — index targets must reach extract_and_persist_from_analysis_result
         with market_override="cn" via the real wiring (not a mocked helper)."""
-        from src.services.stock_list_parser import ParseStatus, parse_analysis_target
+        from src.services.stock_list_parser import (
+            IndexEntry,
+            IndexRegistry,
+            ParseStatus,
+            parse_analysis_target,
+        )
 
-        target = parse_analysis_target("sh000016")
+        # TW edition registers no indices by default (empty registry), so
+        # inject a synthetic registry (STK-10 Zone A pattern) to exercise
+        # the index-target market_override wiring.
+        registry = IndexRegistry([
+            IndexEntry(
+                bare_code="000016", exchange="SH", canonical_id="sh000016",
+                display_name="上證50", aliases=("000016.SH",),
+            ),
+        ])
+        target = parse_analysis_target("sh000016", registry=registry)
         self.assertEqual(target.asset_type, ParseStatus.INDEX)
 
         pipeline = _make_pipeline(agent_mode=False, save_context_snapshot=True)
