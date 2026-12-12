@@ -81,7 +81,15 @@ class SearchToolsPersistenceTest(unittest.TestCase):
         )
 
     def test_index_news_search_uses_name_only_and_persists_canonical_code(self) -> None:
-        response = _response("红利低波100 最新消息")
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="930955", exchange="CSI", canonical_id="csi930955",
+                display_name="紅利低波100", aliases=("930955.CSI",),
+            ),
+        ])
+        response = _response("紅利低波100 最新消息")
         service = SimpleNamespace(
             is_available=True,
             search_stock_news=MagicMock(return_value=response),
@@ -89,16 +97,17 @@ class SearchToolsPersistenceTest(unittest.TestCase):
         db = SimpleNamespace(save_news_intel=MagicMock(return_value=1))
 
         with patch("src.agent.tools.search_tools._get_search_service", return_value=service), \
-             patch("src.agent.tools.search_tools._get_db", return_value=db):
+             patch("src.agent.tools.search_tools._get_db", return_value=db), \
+             patch("src.services.stock_list_parser.default_index_registry", return_value=synthetic_registry):
             result = _handle_search_stock_news("csi930955", "stale name")
 
         self.assertTrue(result["success"])
         service.search_stock_news.assert_called_once_with(
-            "", "红利低波100", max_results=5
+            "", "紅利低波100", max_results=5
         )
         db.save_news_intel.assert_called_once_with(
             code="csi930955",
-            name="红利低波100",
+            name="紅利低波100",
             dimension="latest_news",
             query=response.query,
             response=response,
@@ -106,7 +115,15 @@ class SearchToolsPersistenceTest(unittest.TestCase):
         )
 
     def test_index_comprehensive_search_uses_name_only(self) -> None:
-        latest = _response("上证50 最新消息")
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="000016", exchange="SH", canonical_id="sh000016",
+                display_name="上證50", aliases=("000016.SH",),
+            ),
+        ])
+        latest = _response("上證50 最新消息")
         service = SimpleNamespace(
             is_available=True,
             search_comprehensive_intel=MagicMock(
@@ -117,18 +134,19 @@ class SearchToolsPersistenceTest(unittest.TestCase):
         db = SimpleNamespace(save_news_intel=MagicMock(return_value=1))
 
         with patch("src.agent.tools.search_tools._get_search_service", return_value=service), \
-             patch("src.agent.tools.search_tools._get_db", return_value=db):
+             patch("src.agent.tools.search_tools._get_db", return_value=db), \
+             patch("src.services.stock_list_parser.default_index_registry", return_value=synthetic_registry):
             result = _handle_search_comprehensive_intel("sh000016", "stale name")
 
         self.assertEqual(result["report"], "report")
         service.search_comprehensive_intel.assert_called_once_with(
             stock_code="",
-            stock_name="上证50",
+            stock_name="上證50",
             max_searches=6,
         )
         db.save_news_intel.assert_called_once_with(
             code="sh000016",
-            name="上证50",
+            name="上證50",
             dimension="latest_news",
             query=latest.query,
             response=latest,

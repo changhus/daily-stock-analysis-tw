@@ -397,7 +397,10 @@ class BacktestServiceTestCase(unittest.TestCase):
             session.commit()
 
         service = BacktestService(self.db)
-        with patch.object(service, "_try_fill_daily_data") as refill:
+        with patch.object(service, "_try_fill_daily_data") as refill, patch(
+            "src.data.stock_index_loader.get_stock_code_candidates_map",
+            return_value={"7203": ("7203.T",), "7203.T": ("7203.T",)},
+        ):
             stats = service.run_backtest(
                 code=None,
                 force=False,
@@ -435,23 +438,27 @@ class BacktestServiceTestCase(unittest.TestCase):
             end_close=210.0,
         )
 
-        repo_candidates = BacktestRepository(self.db).get_candidates(
-            code="08035.HK",
-            min_age_days=0,
-            limit=10,
-            eval_window_days=1,
-            engine_version="v1.1",
-            force=True,
-        )
-        stats = BacktestService(self.db).run_backtest(
-            code="08035.HK",
-            force=False,
-            eval_window_days=1,
-            min_age_days=0,
-            analysis_date_from=date(2024, 10, 1),
-            analysis_date_to=date(2024, 10, 1),
-            limit=10,
-        )
+        with patch(
+            "src.data.stock_index_loader.get_stock_code_candidates_map",
+            return_value={"8035": ("08035.HK", "8035.T"), "8035.T": ("8035.T",), "08035.HK": ("08035.HK",)},
+        ):
+            repo_candidates = BacktestRepository(self.db).get_candidates(
+                code="08035.HK",
+                min_age_days=0,
+                limit=10,
+                eval_window_days=1,
+                engine_version="v1.1",
+                force=True,
+            )
+            stats = BacktestService(self.db).run_backtest(
+                code="08035.HK",
+                force=False,
+                eval_window_days=1,
+                min_age_days=0,
+                analysis_date_from=date(2024, 10, 1),
+                analysis_date_to=date(2024, 10, 1),
+                limit=10,
+            )
 
         self.assertEqual(repo_candidates, [])
         self.assertEqual(stats["processed"], 0)
@@ -476,7 +483,7 @@ class BacktestServiceTestCase(unittest.TestCase):
         self.assertEqual(stats2["saved"], 0)
         self.assertEqual(self._count_results(), 1)
         self.assertEqual(stats2["diagnostics"]["empty_reason"], "no_new_results")
-        self.assertIn("历史分析记录已存在", stats2["message"] or "")
+        self.assertIn("歷史分析紀錄已存在", stats2["message"] or "")
 
         # Force should replace existing result without unique constraint errors
         stats3 = service.run_backtest(code="600519", force=True, eval_window_days=3, min_age_days=0, limit=10)
@@ -870,7 +877,7 @@ class BacktestServiceTestCase(unittest.TestCase):
 
     def test_run_backtest_rejects_invalid_market_suffix_length_input(self) -> None:
         service = BacktestService(self.db)
-        with self.assertRaisesRegex(ValueError, "非法股票代码格式"):
+        with self.assertRaisesRegex(ValueError, "非法股票代號格式"):
             service.run_backtest(
                 code="600519.HK",
                 force=False,
@@ -885,7 +892,7 @@ class BacktestServiceTestCase(unittest.TestCase):
         service = BacktestService(self.db)
         for invalid_code in ("600519.SZ", "SH000001", "000001.SH", "920748.SH", "SH920748"):
             with self.subTest(invalid_code=invalid_code):
-                with self.assertRaisesRegex(ValueError, "非法股票代码格式"):
+                with self.assertRaisesRegex(ValueError, "非法股票代號格式"):
                     service.run_backtest(
                         code=invalid_code,
                         force=False,
@@ -900,7 +907,7 @@ class BacktestServiceTestCase(unittest.TestCase):
         service = BacktestService(self.db)
         for invalid_code in ("600519.SZ", "SH000001", "000001.SH", "920748.SH", "SH920748"):
             with self.subTest(invalid_code=invalid_code):
-                with self.assertRaisesRegex(ValueError, "非法股票代码格式"):
+                with self.assertRaisesRegex(ValueError, "非法股票代號格式"):
                     service.get_recent_evaluations(
                         code=invalid_code,
                         eval_window_days=3,
@@ -914,7 +921,7 @@ class BacktestServiceTestCase(unittest.TestCase):
         service = BacktestService(self.db)
         for invalid_code in ("600519.SZ", "SH000001", "000001.SH", "920748.SH", "SH920748"):
             with self.subTest(invalid_code=invalid_code):
-                with self.assertRaisesRegex(ValueError, "非法股票代码格式"):
+                with self.assertRaisesRegex(ValueError, "非法股票代號格式"):
                     service.get_summary(
                         scope="stock",
                         code=invalid_code,
@@ -2450,7 +2457,7 @@ class BacktestServiceTestCase(unittest.TestCase):
         self.assertEqual(stats["processed"], 0)
         self.assertEqual(stats["saved"], 0)
         self.assertEqual(stats["diagnostics"]["empty_reason"], "no_matching_analysis")
-        self.assertIn("未找到符合条件的历史分析记录", stats["message"])
+        self.assertIn("未找到符合條件的歷史分析紀錄", stats["message"])
 
     def test_run_backtest_reports_insufficient_daily_data(self) -> None:
         with self.db.get_session() as session:
@@ -2489,7 +2496,7 @@ class BacktestServiceTestCase(unittest.TestCase):
         self.assertEqual(stats["completed"], 0)
         self.assertEqual(stats["insufficient"], 1)
         self.assertEqual(stats["diagnostics"]["empty_reason"], "insufficient_daily_data")
-        self.assertIn("可用日线行情不足", stats["message"])
+        self.assertIn("可用日線行情不足", stats["message"])
 
     def _run_and_get_result(self) -> BacktestResult:
         """Helper: run backtest and return the single BacktestResult row."""

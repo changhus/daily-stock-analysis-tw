@@ -2455,7 +2455,7 @@ class TestBaseAgentMessageAssembly(unittest.TestCase):
 
         phase_indexes = [
             idx for idx, message in enumerate(messages)
-            if "市场阶段上下文" in message.get("content", "")
+            if "市場階段上下文" in message.get("content", "")
         ]
         cached_indexes = [
             idx for idx, message in enumerate(messages)
@@ -2472,8 +2472,8 @@ class TestBaseAgentMessageAssembly(unittest.TestCase):
         self.assertLess(pack_indexes[0], cached_indexes[0])
         phase_message = messages[phase_indexes[0]]
         self.assertEqual(phase_message["role"], "user")
-        self.assertIn("盘中", phase_message["content"])
-        self.assertIn("不得当作完整日线复盘", phase_message["content"])
+        self.assertIn("盤中", phase_message["content"])
+        self.assertIn("不得當作完整日線復盤", phase_message["content"])
         self.assertNotIn("market_phase_context", phase_message["content"])
         self.assertNotIn("is_partial_bar", phase_message["content"])
         pack_message = messages[pack_indexes[0]]

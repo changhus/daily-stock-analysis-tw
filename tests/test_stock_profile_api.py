@@ -283,8 +283,12 @@ def test_jp_and_kr_codes_preserve_shared_market_identity() -> None:
     jp_service, _ = _service()
     kr_service, kr_dependencies = _service()
 
-    jp_payload = jp_service.get_profile("7203.T")
-    kr_payload = kr_service.get_profile("005930")
+    with patch(
+        "src.data.stock_index_loader.get_stock_code_candidates_map",
+        return_value={"005930": ("005930.KS",), "005930.KS": ("005930.KS",)},
+    ):
+        jp_payload = jp_service.get_profile("7203.T")
+        kr_payload = kr_service.get_profile("005930")
 
     assert jp_payload["canonical_code"] == "7203.T"
     assert jp_payload["market"] == "jp"
@@ -414,7 +418,11 @@ def test_offshore_monitor_lookup_keeps_market_unique_bare_numeric_alias() -> Non
 
     dependencies["alert_service"].list_rules.side_effect = rules_by_alias
 
-    payload = service.get_profile("005930.KS")
+    with patch(
+        "src.data.stock_index_loader.get_stock_code_candidates_map",
+        return_value={"005930": ("005930.KS",), "005930.KS": ("005930.KS",)},
+    ):
+        payload = service.get_profile("005930.KS")
 
     queried_targets = {
         call.kwargs["target"] for call in dependencies["alert_service"].list_rules.call_args_list
@@ -474,7 +482,11 @@ def test_explicit_cn_identity_never_reexpands_through_a_colliding_kr_alias() -> 
     service, dependencies = _service()
     dependencies["history_service"].get_history_list.return_value = {"items": [], "total": 0}
 
-    payload = service.get_profile("SZ000660")
+    with patch(
+        "src.data.stock_index_loader.get_stock_code_candidates_map",
+        return_value={"000660": ("000660.KS", "000660.SZ"), "000660.KS": ("000660.KS",), "000660.SZ": ("000660.SZ",)},
+    ):
+        payload = service.get_profile("SZ000660")
 
     assert payload["canonical_code"] == "000660"
     assert payload["market"] == "cn"

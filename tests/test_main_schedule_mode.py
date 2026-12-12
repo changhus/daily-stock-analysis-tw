@@ -230,10 +230,25 @@ class MainScheduleModeTestCase(unittest.TestCase):
         def fake_market(code: str):
             return "us" if code == "AAPL" else None
 
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="000016", exchange="SH", canonical_id="sh000016",
+                display_name="上證50", aliases=("000016.SH",),
+            ),
+            IndexEntry(
+                bare_code="930955", exchange="CSI", canonical_id="csi930955",
+                display_name="紅利低波100", aliases=("930955.CSI",),
+            ),
+        ])
         with patch(
             "src.core.trading_calendar.get_market_for_stock",
             side_effect=fake_market,
-        ), patch("src.core.trading_calendar.get_open_markets_today", return_value={"us"}):
+        ), patch("src.core.trading_calendar.get_open_markets_today", return_value={"us"}), patch(
+            "src.services.stock_list_parser.default_index_registry",
+            return_value=synthetic_registry,
+        ):
             filtered_codes, effective_region, should_skip_all = main._compute_trading_day_filter(
                 config,
                 args,
@@ -308,7 +323,18 @@ class MainScheduleModeTestCase(unittest.TestCase):
             database_path=str(Path(self.temp_dir.name) / "stock_analysis.db"),
         )
 
-        with patch("src.core.trading_calendar.get_open_markets_today", return_value={"hk", "us"}):
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="000016", exchange="SH", canonical_id="sh000016",
+                display_name="上證50", aliases=("000016.SH",),
+            ),
+        ])
+        with patch("src.core.trading_calendar.get_open_markets_today", return_value={"hk", "us"}), patch(
+            "src.services.stock_list_parser.default_index_registry",
+            return_value=synthetic_registry,
+        ):
             filtered_codes, _, should_skip_all = main._compute_trading_day_filter(
                 config,
                 args,
@@ -549,6 +575,10 @@ class MainScheduleModeTestCase(unittest.TestCase):
              patch("main.get_config", return_value=config), \
              patch("main.setup_logging"), \
              patch("main._refresh_stock_index_cache_for_analysis"), \
+             patch(
+                 "src.data.stock_index_loader.get_stock_code_candidates_map",
+                 return_value={"005930": ("005930.KS",), "005930.KS": ("005930.KS",)},
+             ), \
              patch("main.run_full_analysis") as run_full_analysis:
             exit_code = main.main()
 
@@ -561,6 +591,22 @@ class MainScheduleModeTestCase(unittest.TestCase):
         self.assertEqual(analysis_targets[0].asset_type, "stock")
 
     def test_standalone_run_builds_structured_index_targets(self) -> None:
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="000016", exchange="SH", canonical_id="sh000016",
+                display_name="上證50", aliases=("000016.SH",),
+            ),
+            IndexEntry(
+                bare_code="000300", exchange="SH", canonical_id="sh000300",
+                display_name="滬深300", aliases=("000300.SH", "sz399300", "000300.CSI"),
+            ),
+            IndexEntry(
+                bare_code="930955", exchange="CSI", canonical_id="csi930955",
+                display_name="紅利低波100", aliases=("930955.CSI",),
+            ),
+        ])
         args = self._make_args(
             stocks="sh000016,000300.CSI,930955.CSI,000016"
         )
@@ -570,6 +616,7 @@ class MainScheduleModeTestCase(unittest.TestCase):
              patch("main.get_config", return_value=config), \
              patch("main.setup_logging"), \
              patch("main._refresh_stock_index_cache_for_analysis"), \
+             patch("src.services.stock_list_parser.default_index_registry", return_value=synthetic_registry), \
              patch("main.run_full_analysis") as run_full_analysis:
             exit_code = main.main()
 
@@ -604,6 +651,14 @@ class MainScheduleModeTestCase(unittest.TestCase):
             calls.append(("parse", stock_codes, kwargs.get("analysis_targets")))
             return 0
 
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="930955", exchange="CSI", canonical_id="csi930955",
+                display_name="紅利低波100", aliases=("930955.CSI",),
+            ),
+        ])
         with patch("main.parse_arguments", return_value=args), \
              patch("main.get_config", return_value=config), \
              patch("main.setup_logging"), \
@@ -611,6 +666,7 @@ class MainScheduleModeTestCase(unittest.TestCase):
                  "main._refresh_stock_index_cache_for_analysis",
                  side_effect=fake_refresh,
              ), \
+             patch("src.services.stock_list_parser.default_index_registry", return_value=synthetic_registry), \
              patch("main.run_full_analysis", side_effect=fake_run_full_analysis):
             exit_code = main.main()
 
@@ -646,11 +702,24 @@ class MainScheduleModeTestCase(unittest.TestCase):
         config = self._make_config(run_immediately=True)
         config.stock_list = ["sh000016", "600519", "930955.CSI"]
 
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="000016", exchange="SH", canonical_id="sh000016",
+                display_name="上證50", aliases=("000016.SH",),
+            ),
+            IndexEntry(
+                bare_code="930955", exchange="CSI", canonical_id="csi930955",
+                display_name="紅利低波100", aliases=("930955.CSI",),
+            ),
+        ])
         with patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), \
              patch("main.parse_arguments", return_value=args), \
              patch("main.get_config", return_value=config), \
              patch("main.setup_logging"), \
              patch("main._refresh_stock_index_cache_for_analysis"), \
+             patch("src.services.stock_list_parser.default_index_registry", return_value=synthetic_registry), \
              patch("main.run_full_analysis") as run_full_analysis:
             exit_code = main.main()
 
@@ -965,11 +1034,24 @@ class MainScheduleModeTestCase(unittest.TestCase):
         config = self._make_config(run_immediately=True)
         config.stock_list = ["sh000016", "930956.CSI"]
 
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="000016", exchange="SH", canonical_id="sh000016",
+                display_name="上證50", aliases=("000016.SH",),
+            ),
+            IndexEntry(
+                bare_code="930955", exchange="CSI", canonical_id="csi930955",
+                display_name="紅利低波100", aliases=("930955.CSI",),
+            ),
+        ])
         with patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), \
              patch("main.parse_arguments", return_value=args), \
              patch("main.get_config", return_value=config), \
              patch("main.setup_logging"), \
              patch("main._refresh_stock_index_cache_for_analysis"), \
+             patch("src.services.stock_list_parser.default_index_registry", return_value=synthetic_registry), \
              patch("main.run_full_analysis") as run_full_analysis:
             exit_code = main.main()
 
@@ -2354,7 +2436,7 @@ class MainScheduleModeTestCase(unittest.TestCase):
         pipeline.notifier.send.assert_not_called()
         pipeline.notifier.save_report_to_file.assert_called_once()
         saved_content, saved_filename = pipeline.notifier.save_report_to_file.call_args.args
-        self.assertTrue(saved_content.startswith("# 🎯 大盘复盘\n\n"))
+        self.assertTrue(saved_content.startswith("# 🎯 大盤復盤\n\n"))
         self.assertIn("## 本轮运行时完整复盘", saved_content)
         self.assertTrue(saved_filename.startswith("market_review_"))
         self.assertTrue(saved_filename.endswith(".md"))

@@ -438,7 +438,7 @@ class SystemConfigApiTestCase(unittest.TestCase):
         run_warning = next(
             warning
             for warning in payload["warnings"]
-            if "RUN_IMMEDIATELY 已写入 .env" in warning
+            if "RUN_IMMEDIATELY 已寫入 .env" in warning
         )
         schedule_warning = next(
             warning
@@ -448,9 +448,9 @@ class SystemConfigApiTestCase(unittest.TestCase):
 
         self.assertIn("非 schedule 模式", run_warning)
         self.assertNotIn("以 schedule 模式", run_warning)
-        self.assertIn("不会因为本次保存启动、停止或重建 scheduler", schedule_warning)
-        self.assertIn("以 schedule 模式重新启动后生效", schedule_warning)
-        self.assertNotIn("它属于启动期单次运行配置", schedule_warning)
+        self.assertIn("不會因為本次儲存啟動、停止或重建 scheduler", schedule_warning)
+        self.assertIn("以 schedule 模式重新啟動後生效", schedule_warning)
+        self.assertNotIn("它屬於啟動期單次運行配置", schedule_warning)
 
     def test_put_config_returns_schedule_time_runtime_rebind_warning(self) -> None:
         current = system_config.get_system_config(include_schema=False, service=self.service).model_dump()
@@ -469,13 +469,13 @@ class SystemConfigApiTestCase(unittest.TestCase):
         schedule_time_warning = next(
             warning
             for warning in payload["warnings"]
-            if "SCHEDULE_TIME=09:30 已写入 .env" in warning
+            if "SCHEDULE_TIME=09:30 已寫入 .env" in warning
         )
 
-        self.assertIn("已经以 schedule 模式运行", schedule_time_warning)
-        self.assertIn("自动重建 daily job", schedule_time_warning)
-        self.assertIn("不会启动 scheduler", schedule_time_warning)
-        self.assertNotIn("重启当前进程", schedule_time_warning)
+        self.assertIn("已經以 schedule 模式運行", schedule_time_warning)
+        self.assertIn("自動重建 daily job", schedule_time_warning)
+        self.assertIn("不會啟動 scheduler", schedule_time_warning)
+        self.assertNotIn("重啟當前處理程序", schedule_time_warning)
 
     def test_export_system_config_returns_raw_env_content(self) -> None:
         self.env_path.write_text(

@@ -433,40 +433,65 @@ def _register_quote_tool(registry: ToolRegistry) -> None:
 
 
 def test_index_canonical_passes_and_bare_same_code_rejected_with_default_registry() -> None:
-    # Real ToolSurface WITHOUT any index-registry injection: the guard resolves
-    # the default bundled registry once, so an explicit index scope
+    from unittest.mock import patch
+    from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+    # Real ToolSurface with a synthetic default registry (TW bundled
+    # stocks.index.json is TW stock/ETF only): an explicit index scope
     # (`sh000016`) admits its canonical/dotted alias forms but rejects the bare
     # same-code stock (`000016`) with the existing `stock_scope_violation`.
+    synthetic_registry = IndexRegistry([
+        IndexEntry(
+            bare_code="000016", exchange="SH", canonical_id="sh000016",
+            display_name="上證50", aliases=("000016.SH",),
+        ),
+    ])
     tool_registry = ToolRegistry()
     _register_quote_tool(tool_registry)
     surface = ToolSurface(tool_registry)
     scope = StockScope(expected_stock_code="sh000016", allowed_stock_codes={"sh000016"})
 
-    for alias in ("sh000016", "000016.SH", "SH000016"):
-        ok = surface.execute_tool(
+    with patch(
+        "src.services.stock_list_parser.default_index_registry",
+        return_value=synthetic_registry,
+    ):
+        for alias in ("sh000016", "000016.SH", "SH000016"):
+            ok = surface.execute_tool(
+                "quote",
+                {"stock_code": alias},
+                ToolAccessContext(stock_scope=scope),
+            )
+            assert ok["ok"] is True, alias
+            assert ok["result"] == {"code": alias}
+
+        rejected = surface.execute_tool(
             "quote",
-            {"stock_code": alias},
+            {"stock_code": "000016"},
             ToolAccessContext(stock_scope=scope),
         )
-        assert ok["ok"] is True, alias
-        assert ok["result"] == {"code": alias}
-
-    rejected = surface.execute_tool(
-        "quote",
-        {"stock_code": "000016"},
-        ToolAccessContext(stock_scope=scope),
-    )
     assert rejected["ok"] is False
     assert rejected["error"]["code"] == "stock_scope_violation"
     assert rejected["error"]["details"]["requested_stock_code"] == "000016"
 
 
 def test_tool_cache_key_isolates_index_canonical_from_bare_same_code() -> None:
+    from unittest.mock import patch
     from src.agent.tools.execution import _build_tool_cache_key
+    from src.services.stock_list_parser import IndexEntry, IndexRegistry
 
-    index_key = _build_tool_cache_key("quote", {"stock_code": "sh000016"})
-    alias_key = _build_tool_cache_key("quote", {"stock_code": "000016.SH"})
-    bare_key = _build_tool_cache_key("quote", {"stock_code": "000016"})
+    synthetic_registry = IndexRegistry([
+        IndexEntry(
+            bare_code="000016", exchange="SH", canonical_id="sh000016",
+            display_name="上證50", aliases=("000016.SH",),
+        ),
+    ])
+    with patch(
+        "src.services.stock_list_parser.default_index_registry",
+        return_value=synthetic_registry,
+    ):
+        index_key = _build_tool_cache_key("quote", {"stock_code": "sh000016"})
+        alias_key = _build_tool_cache_key("quote", {"stock_code": "000016.SH"})
+        bare_key = _build_tool_cache_key("quote", {"stock_code": "000016"})
 
     assert index_key is not None
     assert index_key == alias_key

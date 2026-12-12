@@ -748,21 +748,34 @@ class TestStockScopeReporter:
         ('000001', 'SH000001', True), ('SH000001', '000001.SH', False),
     ])
     def test_runtime_policy_matches_actual_guard(self, expected, requested, outside):
+        from unittest.mock import patch
         from evals.agent_trajectory.metrics import compute_stock_scope_metrics
         from src.agent.stock_scope import StockScope
         from src.agent.tools.execution import _guard_tool_stock_scope
         from src.agent.tools.registry import ToolRegistry
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="000001", exchange="SH", canonical_id="sh000001",
+                display_name="上證指數", aliases=("000001.SH",),
+            ),
+        ])
         registry = ToolRegistry()
         for definition in run_eval._tool_definitions():
             registry.register(definition)
         sample = GoldenSample('scope', 'task', ['get_realtime_quote'], stock_code=expected)
         arguments = {'stock_code': requested}
-        guard = _guard_tool_stock_scope(
-            registry, 'get_realtime_quote', arguments, StockScope(expected, {expected}),
-        )
-        report = compute_stock_scope_metrics(
-            [{'tool': 'get_realtime_quote', 'arguments': arguments}], sample, run_eval._stock_scope_policy(),
-        )
+        with patch(
+            "src.services.stock_list_parser.default_index_registry",
+            return_value=synthetic_registry,
+        ):
+            guard = _guard_tool_stock_scope(
+                registry, 'get_realtime_quote', arguments, StockScope(expected, {expected}),
+            )
+            report = compute_stock_scope_metrics(
+                [{'tool': 'get_realtime_quote', 'arguments': arguments}], sample, run_eval._stock_scope_policy(),
+            )
         assert bool(guard) is outside
         assert bool(report['out_of_scope_calls']) is outside
 

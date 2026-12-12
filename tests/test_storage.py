@@ -1750,6 +1750,37 @@ class TestStorage(unittest.TestCase):
             Config.reset_instance()
             self._cleanup_temp_dir(db_dir)
 
+    @staticmethod
+    def _synthetic_index_registry():
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        return IndexRegistry([
+            IndexEntry(
+                bare_code="000001", exchange="SH", canonical_id="sh000001",
+                display_name="上證指數", aliases=("000001.SH",),
+            ),
+            IndexEntry(
+                bare_code="000016", exchange="SH", canonical_id="sh000016",
+                display_name="上證50", aliases=("000016.SH",),
+            ),
+            IndexEntry(
+                bare_code="000300", exchange="SH", canonical_id="sh000300",
+                display_name="滬深300", aliases=("000300.SH", "sz399300", "000300.CSI"),
+            ),
+            IndexEntry(
+                bare_code="000688", exchange="SH", canonical_id="sh000688",
+                display_name="科創50", aliases=("000688.SH",),
+            ),
+            IndexEntry(
+                bare_code="399001", exchange="SZ", canonical_id="sz399001",
+                display_name="深證成指", aliases=("399001.SZ",),
+            ),
+            IndexEntry(
+                bare_code="930955", exchange="CSI", canonical_id="csi930955",
+                display_name="紅利低波100", aliases=("930955.CSI",),
+            ),
+        ])
+
     def test_canonical_id_backfill_preserves_duplicate_alias_rows(self):
         """AC 9: multiple rows sharing canonical_id + date coexist (plain index)."""
         DatabaseManager.reset_instance()
@@ -1767,7 +1798,11 @@ class TestStorage(unittest.TestCase):
                     ],
                 )
 
-            DatabaseManager(db_url=f"sqlite:///{db_path}")
+            with patch(
+                "src.services.stock_list_parser.default_index_registry",
+                return_value=self._synthetic_index_registry(),
+            ):
+                DatabaseManager(db_url=f"sqlite:///{db_path}")
 
             with sqlite3.connect(db_path) as conn:
                 rows = conn.execute(
@@ -2092,8 +2127,12 @@ class TestStorage(unittest.TestCase):
                     }
                 ]
             )
-            for code in ("000300", "sh000300", "000300.SH"):
-                db.save_daily_data(df, code=code, data_source="test")
+            with patch(
+                "src.services.stock_list_parser.default_index_registry",
+                return_value=self._synthetic_index_registry(),
+            ):
+                for code in ("000300", "sh000300", "000300.SH"):
+                    db.save_daily_data(df, code=code, data_source="test")
 
             with db.get_session() as session:
                 rows = session.execute(
@@ -2164,10 +2203,14 @@ class TestStorage(unittest.TestCase):
         DatabaseManager.reset_instance()
         db = DatabaseManager(db_url="sqlite:///:memory:")
         try:
-            self.assertEqual(db._derive_canonical_id("000016"), "sz000016")
-            self.assertEqual(db._derive_canonical_id("930955"), "bj930955")
-            self.assertEqual(db._derive_canonical_id("sh000016"), "sh000016")
-            self.assertEqual(db._derive_canonical_id("930955.CSI"), "csi930955")
+            with patch(
+                "src.services.stock_list_parser.default_index_registry",
+                return_value=self._synthetic_index_registry(),
+            ):
+                self.assertEqual(db._derive_canonical_id("000016"), "sz000016")
+                self.assertEqual(db._derive_canonical_id("930955"), "bj930955")
+                self.assertEqual(db._derive_canonical_id("sh000016"), "sh000016")
+                self.assertEqual(db._derive_canonical_id("930955.CSI"), "csi930955")
         finally:
             DatabaseManager.reset_instance()
 
@@ -2215,7 +2258,11 @@ class TestStorage(unittest.TestCase):
                     ],
                 )
 
-            DatabaseManager(db_url=f"sqlite:///{db_path}")
+            with patch(
+                "src.services.stock_list_parser.default_index_registry",
+                return_value=self._synthetic_index_registry(),
+            ):
+                DatabaseManager(db_url=f"sqlite:///{db_path}")
 
             with sqlite3.connect(db_path) as conn:
                 rows = dict(
@@ -2253,16 +2300,20 @@ class TestStorage(unittest.TestCase):
                     ("000016", "2026-01-01", 2.0, "sh000016"),
                 )
 
-            DatabaseManager(db_url=f"sqlite:///{db_path}")
-            with sqlite3.connect(db_path) as conn:
-                first = conn.execute(
-                    "SELECT canonical_id FROM stock_daily WHERE code='000016'"
-                ).fetchone()[0]
-            self.assertEqual(first, "sz000016")
-
-            DatabaseManager.reset_instance()
-            with self.assertLogs("src.storage", level="INFO") as logs:
+            with patch(
+                "src.services.stock_list_parser.default_index_registry",
+                return_value=self._synthetic_index_registry(),
+            ):
                 DatabaseManager(db_url=f"sqlite:///{db_path}")
+                with sqlite3.connect(db_path) as conn:
+                    first = conn.execute(
+                        "SELECT canonical_id FROM stock_daily WHERE code='000016'"
+                    ).fetchone()[0]
+                self.assertEqual(first, "sz000016")
+
+                DatabaseManager.reset_instance()
+                with self.assertLogs("src.storage", level="INFO") as logs:
+                    DatabaseManager(db_url=f"sqlite:///{db_path}")
             log_text = "\n".join(logs.output)
             self.assertIn("repaired_count=0", log_text)
         finally:
@@ -2333,6 +2384,9 @@ class TestStorage(unittest.TestCase):
                 return real_parse(code)
 
             with patch(
+                "src.services.stock_list_parser.default_index_registry",
+                return_value=self._synthetic_index_registry(),
+            ), patch(
                 "src.services.stock_list_parser.parse_analysis_target",
                 side_effect=racing_parse,
             ):
@@ -2372,7 +2426,11 @@ class TestStorage(unittest.TestCase):
                     ],
                 )
 
-            DatabaseManager(db_url=f"sqlite:///{db_path}")
+            with patch(
+                "src.services.stock_list_parser.default_index_registry",
+                return_value=self._synthetic_index_registry(),
+            ):
+                DatabaseManager(db_url=f"sqlite:///{db_path}")
 
             with sqlite3.connect(db_path) as conn:
                 rows = dict(

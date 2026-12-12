@@ -57,10 +57,45 @@ def test_history_lookup_matches_both_class_share_spellings():
         assert set(db.get_analysis_history_paginated.call_args.kwargs["code"]) == {"BRK-B", "BRK.B"}
 
 
+def _synthetic_index_registry():
+    from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+    return IndexRegistry([
+        IndexEntry(
+            bare_code="000001", exchange="SH", canonical_id="sh000001",
+            display_name="上證指數", aliases=("000001.SH",),
+        ),
+        IndexEntry(
+            bare_code="000016", exchange="SH", canonical_id="sh000016",
+            display_name="上證50", aliases=("000016.SH",),
+        ),
+        IndexEntry(
+            bare_code="000300", exchange="SH", canonical_id="sh000300",
+            display_name="滬深300", aliases=("000300.SH", "sz399300", "000300.CSI"),
+        ),
+        IndexEntry(
+            bare_code="399001", exchange="SZ", canonical_id="sz399001",
+            display_name="深證成指", aliases=("399001.SZ",),
+        ),
+        IndexEntry(
+            bare_code="930955", exchange="CSI", canonical_id="csi930955",
+            display_name="紅利低波100", aliases=("930955.CSI",),
+        ),
+    ])
+
+
 class TestHistoryCsiCandidateConvergence(unittest.TestCase):
     """PR #2267 review remediation: registered CSI explicit identities must
     converge in history filter candidates so a record saved under any
     equivalent form is reachable from every equivalent query input."""
+
+    def setUp(self) -> None:
+        index_patcher = patch(
+            "src.services.stock_list_parser.default_index_registry",
+            return_value=_synthetic_index_registry(),
+        )
+        index_patcher.start()
+        self.addCleanup(index_patcher.stop)
 
     def test_registered_csi_forms_include_canonical_uppercase_and_aliases(self):
         """A registered CSI identity is a *persisted-read* filter path: the
@@ -89,13 +124,17 @@ class TestHistoryCsiCandidateConvergence(unittest.TestCase):
         db = MagicMock()
         db.get_analysis_history_paginated.return_value = ([], 0)
 
-        HistoryService(db).get_history_list(
-            stock_code="005930.KS",
-            page=1,
-            limit=5,
-            include_ambiguous_numeric_aliases=False,
-            market_hint="kr",
-        )
+        with patch(
+            "src.data.stock_index_loader.get_stock_code_candidates_map",
+            return_value={"005930": ("005930.KS",), "005930.KS": ("005930.KS",)},
+        ):
+            HistoryService(db).get_history_list(
+                stock_code="005930.KS",
+                page=1,
+                limit=5,
+                include_ambiguous_numeric_aliases=False,
+                market_hint="kr",
+            )
 
         queried_codes = db.get_analysis_history_paginated.call_args.kwargs["code"]
         self.assertIn("005930.KS", queried_codes)
@@ -105,12 +144,20 @@ class TestHistoryCsiCandidateConvergence(unittest.TestCase):
         db = MagicMock()
         db.get_analysis_history_paginated.return_value = ([], 0)
 
-        HistoryService(db).get_history_list(
-            stock_code="000660",
-            page=1,
-            limit=5,
-            market_hint="cn",
-        )
+        with patch(
+            "src.data.stock_index_loader.get_stock_code_candidates_map",
+            return_value={
+                "000660": ("000660.KS", "000660.SZ"),
+                "000660.KS": ("000660.KS",),
+                "000660.SZ": ("000660.SZ",),
+            },
+        ):
+            HistoryService(db).get_history_list(
+                stock_code="000660",
+                page=1,
+                limit=5,
+                market_hint="cn",
+            )
 
         queried_codes = db.get_analysis_history_paginated.call_args.kwargs["code"]
         self.assertIn("SZ000660", queried_codes)
@@ -152,6 +199,14 @@ class TestHistoryIndexCanonicalCandidates(unittest.TestCase):
     uppercase legacy canonical + explicit aliases — and must never include the
     bare same-code stock, so an index record is never reachable through a
     stock query and vice versa."""
+
+    def setUp(self) -> None:
+        index_patcher = patch(
+            "src.services.stock_list_parser.default_index_registry",
+            return_value=_synthetic_index_registry(),
+        )
+        index_patcher.start()
+        self.addCleanup(index_patcher.stop)
 
     def test_registered_sh_index_forms_include_canonical_uppercase_and_aliases(self):
         """``sh000016`` must map to canonical + uppercase legacy + ``000016.SH``
@@ -328,6 +383,12 @@ class AnalysisHistoryTestCase(unittest.TestCase):
         Config._instance = None
         DatabaseManager.reset_instance()
         self.db = DatabaseManager.get_instance()
+        index_patcher = patch(
+            "src.services.stock_list_parser.default_index_registry",
+            return_value=_synthetic_index_registry(),
+        )
+        index_patcher.start()
+        self.addCleanup(index_patcher.stop)
 
     def tearDown(self) -> None:
         """清理资源"""

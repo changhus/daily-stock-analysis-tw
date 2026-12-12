@@ -118,10 +118,22 @@ class TestTaskService(unittest.TestCase):
         executor.submit.side_effect = capture_submit
         service._executor = executor
 
-        # Use the real resolver (not a mock): ``930955.CSI`` is a registered CSI
-        # explicit identity and must converge to the parser canonical
-        # ``csi930955``, which is what gets handed to the executor.
-        result = service.submit_analysis("930955.CSI", report_type="simple", query_source="cli")
+        # Use the real resolver with a synthetic registry (TW bundled
+        # stocks.index.json is TW stock/ETF only): ``930955.CSI`` is a
+        # registered CSI explicit identity and must converge to ``csi930955``.
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="930955", exchange="CSI", canonical_id="csi930955",
+                display_name="紅利低波100", aliases=("930955.CSI",),
+            ),
+        ])
+        with patch(
+            "src.services.stock_list_parser.default_index_registry",
+            return_value=synthetic_registry,
+        ):
+            result = service.submit_analysis("930955.CSI", report_type="simple", query_source="cli")
 
         self.assertEqual(result["code"], "csi930955")
         self.assertIn("args", captured)
@@ -242,7 +254,7 @@ class TestTaskServiceEnglishLogging(unittest.TestCase):
             result = service._run_analysis(code="AAPL", task_id="task-empty-1")
 
         self.assertFalse(result["success"])
-        self.assertEqual(result["error"], "分析返回空结果")
+        self.assertEqual(result["error"], "分析返回空結果")
         log_messages = [record.getMessage() for record in captured.records]
         self.assertTrue(any("empty analysis result" in msg for msg in log_messages))
         for msg in log_messages:

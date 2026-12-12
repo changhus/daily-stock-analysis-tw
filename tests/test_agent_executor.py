@@ -586,20 +586,40 @@ class TestAgentExecutor(unittest.TestCase):
                 self.assertEqual(result.stock_scope.expected_stock_code, "000016")
 
     def test_resolve_stock_scope_default_index_registry_production_branch(self):
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="000016", exchange="SH", canonical_id="sh000016",
+                display_name="上證50", aliases=("000016.SH",),
+            ),
+            IndexEntry(
+                bare_code="000300", exchange="SH", canonical_id="sh000300",
+                display_name="滬深300", aliases=("000300.SH", "sz399300", "000300.CSI"),
+            ),
+            IndexEntry(
+                bare_code="930955", exchange="CSI", canonical_id="csi930955",
+                display_name="紅利低波100", aliases=("930955.CSI",),
+            ),
+        ])
         cases = [
             ("sh000016", "sh000016"),
             ("000016.SH", "sh000016"),
             ("930955.CSI", "csi930955"),
             ("sz399300", "sh000300"),
         ]
-        for form, expected in cases:
-            with self.subTest(form=form):
-                result = resolve_stock_scope(
-                    f"换成 {form} 看看",
-                    {"stock_code": "600519", "stock_name": "贵州茅台"},
-                )
-                self.assertEqual(result.stock_scope.mode, "switch")
-                self.assertEqual(result.stock_scope.expected_stock_code, expected)
+        with patch(
+            "src.services.stock_list_parser.default_index_registry",
+            return_value=synthetic_registry,
+        ):
+            for form, expected in cases:
+                with self.subTest(form=form):
+                    result = resolve_stock_scope(
+                        f"换成 {form} 看看",
+                        {"stock_code": "600519", "stock_name": "贵州茅台"},
+                    )
+                    self.assertEqual(result.stock_scope.mode, "switch")
+                    self.assertEqual(result.stock_scope.expected_stock_code, expected)
 
     def test_resolve_stock_scope_default_registry_failure_falls_back_to_stock(self):
         with patch(
@@ -2099,14 +2119,14 @@ class TestBuildUserMessage(unittest.TestCase):
             },
         )
         self.assertIn("股票代码: 600519", msg)
-        self.assertIn("市场阶段上下文", msg)
+        self.assertIn("市場階段上下文", msg)
         self.assertIn("分析上下文包摘要", msg)
         self.assertIn("数据限制", msg)
         self.assertIn("已知限制：行情：降级", msg)
         self.assertIn("confidence_level 不得为高", msg)
-        self.assertIn("盘中", msg)
-        self.assertIn("不得当作完整日线复盘", msg)
-        self.assertLess(msg.index("市场阶段上下文"), msg.index("分析上下文包摘要"))
+        self.assertIn("盤中", msg)
+        self.assertIn("不得當作完整日線復盤", msg)
+        self.assertLess(msg.index("市場階段上下文"), msg.index("分析上下文包摘要"))
         self.assertLess(msg.index("分析上下文包摘要"), msg.index("[系统已获取的实时行情]"))
         self.assertNotIn("market_phase_context", msg)
         self.assertNotIn("analysis_context_pack_summary", msg)

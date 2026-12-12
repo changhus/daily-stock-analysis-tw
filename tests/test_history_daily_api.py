@@ -322,11 +322,24 @@ class HistoryDailyApiTestCase(unittest.TestCase):
         """归组键必须区分资产类型：``sz399001``（指数）与裸 ``399001``（股票）
         是两个标的，同日各出一行、份数互不并入（与个股栏既有语义一致，
         tests/test_analysis_history.py::test_stock_bar_exposes_sz_index_canonical_row_with_independent_count）。"""
+        from unittest.mock import patch
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="399001", exchange="SZ", canonical_id="sz399001",
+                display_name="深證成指", aliases=("399001.SZ",),
+            ),
+        ])
         day_start, _day_end = HistoryService.shanghai_day_bounds_local(QUERY_DATE)
         self._add_history("sz399001", day_start + timedelta(hours=1), name="深证成指")
         self._add_history("399001", day_start + timedelta(hours=2), name="平安银行")
 
-        response = self._get_daily()
+        with patch(
+            "src.services.stock_list_parser.default_index_registry",
+            return_value=synthetic_registry,
+        ):
+            response = self._get_daily()
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertEqual(payload["total"], 2)
@@ -527,8 +540,25 @@ class HistoryDailyApiTestCase(unittest.TestCase):
         self.assertEqual(len(hk_keys), 1, f"港股三种写法归组键应唯一，实际 {hk_keys}")
 
         # OR-COR-a911f1cb：指数与同号裸码股票仍分离
-        self.assertNotEqual(key("sz399001", display("sz399001")), key("399001", display("399001")))
-        self.assertEqual(key("SH000016", display("SH000016")), key("000016.SH", display("000016.SH")))
+        from unittest.mock import patch
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="399001", exchange="SZ", canonical_id="sz399001",
+                display_name="深證成指", aliases=("399001.SZ",),
+            ),
+            IndexEntry(
+                bare_code="000016", exchange="SH", canonical_id="sh000016",
+                display_name="上證50", aliases=("000016.SH",),
+            ),
+        ])
+        with patch(
+            "src.services.stock_list_parser.default_index_registry",
+            return_value=synthetic_registry,
+        ):
+            self.assertNotEqual(key("sz399001", display("sz399001")), key("399001", display("399001")))
+            self.assertEqual(key("SH000016", display("SH000016")), key("000016.SH", display("000016.SH")))
 
         # OR-COR-c9984f4e：A 股前后缀写法合并（展示码归一化）
         self.assertEqual(key("002460", display("002460")), key("002460.SZ", display("002460.SZ")))

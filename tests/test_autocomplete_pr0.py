@@ -217,10 +217,23 @@ class TestTaskQueue:
         yield exactly ONE accepted task (canonicalised to ``csi930955``) and
         ONE duplicate — not two distinct tasks. This guards the task dedupe key
         against splitting a registered CSI identity into distinct keys."""
+        from unittest.mock import patch
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="930955", exchange="CSI", canonical_id="csi930955",
+                display_name="紅利低波100", aliases=("930955.CSI",),
+            ),
+        ])
         queue = self._build_queue()
-        accepted, duplicates = queue.submit_tasks_batch(
-            stock_codes=["csi930955", "930955.CSI"],
-        )
+        with patch(
+            "src.services.stock_list_parser.default_index_registry",
+            return_value=synthetic_registry,
+        ):
+            accepted, duplicates = queue.submit_tasks_batch(
+                stock_codes=["csi930955", "930955.CSI"],
+            )
         assert len(accepted) == 1
         assert accepted[0].stock_code == "csi930955"
         assert len(duplicates) == 1

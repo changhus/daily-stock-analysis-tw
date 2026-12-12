@@ -697,34 +697,47 @@ def test_build_payload_index_uses_market_override_cn() -> None:
 def test_extract_and_persist_index_signal_with_market_override(isolated_db) -> None:
     """V9 — end-to-end: an index signal persists with market=cn, source_type,
     and source_report_id linkage (not skipped because CSI market was None)."""
+    from unittest.mock import patch
+    from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+    synthetic_registry = IndexRegistry([
+        IndexEntry(
+            bare_code="930955", exchange="CSI", canonical_id="csi930955",
+            display_name="紅利低波100", aliases=("930955.CSI",),
+        ),
+    ])
     service = DecisionSignalService(db_manager=isolated_db)
     result = _result(code="csi930955", name="红利低波100")
 
-    created = extract_and_persist_from_analysis_result(
-        result,
-        context_snapshot={"market_phase_summary": {"phase": "intraday"}},
-        portfolio_context={"quantity": 0},
-        source_report_id=955,
-        trace_id="trace-index-csi",
-        query_source="cli",
-        report_type="full",
-        profile_source="auto_default",
-        service=service,
-        market_override="cn",
-    )
+    with patch(
+        "src.services.stock_list_parser.default_index_registry",
+        return_value=synthetic_registry,
+    ):
+        created = extract_and_persist_from_analysis_result(
+            result,
+            context_snapshot={"market_phase_summary": {"phase": "intraday"}},
+            portfolio_context={"quantity": 0},
+            source_report_id=955,
+            trace_id="trace-index-csi",
+            query_source="cli",
+            report_type="full",
+            profile_source="auto_default",
+            service=service,
+            market_override="cn",
+        )
 
-    assert created is not None
-    assert created["created"] is True
-    item = created["item"]
-    assert item["stock_code"] == "csi930955"
-    assert item["market"] == "cn"
-    assert item["source_type"] == "analysis"
-    assert item["source_report_id"] == 955
+        assert created is not None
+        assert created["created"] is True
+        item = created["item"]
+        assert item["stock_code"] == "csi930955"
+        assert item["market"] == "cn"
+        assert item["source_type"] == "analysis"
+        assert item["source_report_id"] == 955
 
-    listed = service.list_signals(source_report_id=955)
-    assert listed["total"] == 1
-    assert listed["items"][0]["stock_code"] == "csi930955"
-    assert listed["items"][0]["market"] == "cn"
+        listed = service.list_signals(source_report_id=955)
+        assert listed["total"] == 1
+        assert listed["items"][0]["stock_code"] == "csi930955"
+        assert listed["items"][0]["market"] == "cn"
 
     by_alias = service.list_signals(stock_code="930955.CSI", market="cn")
     assert by_alias["total"] == 1

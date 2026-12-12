@@ -325,7 +325,9 @@ class TestQuantAgentToolAndStrategies:
             assert sid in skills_by_id
             assert skills_by_id[sid].category == "quant"
             assert "calculate_quant_factors" in skills_by_id[sid].required_tools
-            assert localize_strategy_skill(sid, "zh") == skills_by_id[sid].display_name
+            assert skills_by_id[sid].display_name
+            assert localize_strategy_skill(sid, "zh") != sid
+            assert localize_strategy_skill(sid, "zh-tw") != sid
             assert localize_strategy_skill(sid, "en") != sid
             assert localize_strategy_skill(sid, "ko") != sid
 

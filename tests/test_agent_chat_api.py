@@ -106,10 +106,10 @@ async def _immediate_to_thread(func, /, *args, **kwargs):
 @pytest.mark.parametrize(
     ("settings", "deliveries", "expected_error", "message_hint"),
     [
-        pytest.param({}, [], "no_channels", "未配置通知渠道", id="no-channels"),
+        pytest.param({}, [], "no_channels", "未配置通知管道", id="no-channels"),
         pytest.param(
             {"wechat_webhook_url": "https://example.invalid"},
-            [False], "all_failed", "发送失败", id="delivery-failed",
+            [False], "all_failed", "發送失敗", id="delivery-failed",
         ),
         pytest.param(
             {"wechat_webhook_url": "https://example.invalid", "notification_min_severity": "critical"},

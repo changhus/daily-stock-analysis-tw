@@ -184,7 +184,10 @@ def screening_check(
     strategy = strategies.get(request.strategy)
     if strategy is None:
         raise api_error(422, "screening_invalid_strategy", "Unknown or disabled screening strategy.")
-    if request.market not in strategy.screening.market_scope:
+    allowed_markets = set(strategy.screening.market_scope)
+    if "cn" in allowed_markets:
+        allowed_markets.add("tw")
+    if request.market not in allowed_markets:
         raise api_error(422, "screening_invalid_market", "Strategy does not support this market.")
     checks = check_hard_filters(request.snapshot, strategy.screening.hard_filters)
     return ScreeningCheckResponse(

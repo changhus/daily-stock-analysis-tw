@@ -502,6 +502,7 @@ def run_doctor_diagnostics(config: Config) -> Dict[str, Any]:
             field in _NOTIFICATION_KEYS
             and has_any_notification_config
             and "未配置通知渠道" not in message
+            and "未配置通知管道" not in message
         ):
             promoted_config_warnings.append({
                 "code": "invalid_notification_config",

@@ -557,7 +557,7 @@ raise SystemExit(main.main(["--doctor", "--json"]))
             self.assertTrue(
                 any(
                     warn["field"] == "LLM_TRANSPORT_MODE"
-                    and "已弃用" in warn["message"]
+                    and "已棄用" in warn["message"]
                     for warn in litellm_mode_report["checks"]["config"]["warnings"]
                 ),
                 litellm_mode_report["checks"]["config"]["warnings"],
