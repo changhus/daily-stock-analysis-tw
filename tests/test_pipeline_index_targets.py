@@ -32,14 +32,37 @@ from src.notification import NotificationService
 from src.search_service import SearchResponse, SearchService
 from src.services.stock_list_parser import (
     AnalysisTarget,
+    IndexEntry,
+    IndexRegistry,
     ParseStatus,
     parse_analysis_target,
 )
 from src.stock_analyzer import TrendAnalysisResult
 
 
+def _synthetic_index_registry() -> IndexRegistry:
+    """STK-10 Zone A: TW edition registers no indices by default (bundled
+    stocks.index.json is TW stock/ETF only), so pipeline index contracts
+    inject this synthetic registry. Names are Traditional Chinese."""
+    return IndexRegistry([
+        IndexEntry(
+            bare_code="000300", exchange="SH", canonical_id="sh000300",
+            display_name="滬深300",
+            aliases=("000300.SH", "sz399300", "399300.SZ", "000300.CSI"),
+        ),
+        IndexEntry(
+            bare_code="000016", exchange="SH", canonical_id="sh000016",
+            display_name="上證50", aliases=("000016.SH",),
+        ),
+        IndexEntry(
+            bare_code="930955", exchange="CSI", canonical_id="csi930955",
+            display_name="紅利低波100", aliases=("930955.CSI",),
+        ),
+    ])
+
+
 def _index_target(raw: str) -> AnalysisTarget:
-    target = parse_analysis_target(raw)
+    target = parse_analysis_target(raw, registry=_synthetic_index_registry())
     assert target.asset_type == ParseStatus.INDEX, f"{raw} should be index"
     return target
 
@@ -57,8 +80,8 @@ def _analysis_result(
         code=code,
         name=name,
         sentiment_score=60,
-        trend_prediction="震荡",
-        operation_advice="观望",
+        trend_prediction="震盪",
+        operation_advice="觀望",
         data_sources=data_sources or "",
     )
     if data_sources is None:
@@ -145,7 +168,7 @@ def _analysis_pipeline(
         code=code,
         name=name,
         sentiment_score=60,
-        operation_advice="观望",
+        operation_advice="觀望",
         decision_type="hold",
         confidence_level="中",
         report_language="zh",
@@ -174,18 +197,20 @@ class PipelineIndexTargetsTestCase(unittest.TestCase):
             ("000300.CSI", ParseStatus.INDEX, "sh000300"),
             ("930955.CSI", ParseStatus.INDEX, "csi930955"),
             ("000016", ParseStatus.STOCK, "sz000016"),
-            ("600519", ParseStatus.STOCK, "sh600519"),
+            ("2330.TW", ParseStatus.STOCK, "2330.TW"),
         ]
         for raw, expected_type, expected_canonical in cases:
-            target = parse_analysis_target(raw)
+            target = parse_analysis_target(
+                raw, registry=_synthetic_index_registry()
+            )
             self.assertEqual(target.asset_type, expected_type, raw)
             self.assertEqual(target.canonical_id, expected_canonical, raw)
 
     def test_v1_index_display_name_is_chinese(self) -> None:
         target = _index_target("sh000016")
-        self.assertEqual(target.display_code, "上证50")
+        self.assertEqual(target.display_code, "上證50")
         self.assertIsNotNone(target.matched_index)
-        self.assertEqual(target.matched_index.display_name, "上证50")
+        self.assertEqual(target.matched_index.display_name, "上證50")
 
     def test_v2_unregistered_csi_is_unsupported(self) -> None:
         target = parse_analysis_target("930956.CSI")
@@ -280,8 +305,8 @@ class PipelineMarketDatePropagationTestCase(unittest.TestCase):
         ), patch(
             "src.core.pipeline.get_market_for_stock", return_value="cn"
         ) as mock_market:
-            StockAnalysisPipeline._resolve_resume_target_date("600519")
-        mock_market.assert_called_once_with("600519")
+            StockAnalysisPipeline._resolve_resume_target_date("2330.TW")
+        mock_market.assert_called_once_with("2330.TW")
 
     def test_v4_analysis_context_fallback_uses_cn_for_index(self) -> None:
         pipeline = self._pipeline()
@@ -316,7 +341,7 @@ class PipelineCapabilityMatrixTestCase(unittest.TestCase):
         )
 
     def test_v5_traditional_branch_skips_chip_and_fundamental(self) -> None:
-        pipeline = _analysis_pipeline("sh000016", "上证50")
+        pipeline = _analysis_pipeline("sh000016", "上證50")
 
         target = _index_target("sh000016")
         result = pipeline.analyze_stock(
@@ -407,7 +432,7 @@ class PipelineCapabilityMatrixTestCase(unittest.TestCase):
             code="csi930955",
             report_type=MagicMock(value="simple"),
             query_id="q-agent-index",
-            stock_name="红利低波100",
+            stock_name="紅利低波100",
             realtime_quote=None,
             chip_data=None,
             analysis_target=target,
@@ -427,7 +452,7 @@ class PipelineSniperSanityTestCase(unittest.TestCase):
         for agent_mode in (False, True):
             with self.subTest(agent_mode=agent_mode):
                 code = "sh000016"
-                pipeline = _analysis_pipeline(code, "上证50")
+                pipeline = _analysis_pipeline(code, "上證50")
                 pipeline.config.agent_mode = agent_mode
                 pipeline.config.report_integrity_enabled = False
                 pipeline._refresh_decision_action_for_final_result = (
@@ -440,7 +465,7 @@ class PipelineSniperSanityTestCase(unittest.TestCase):
                 pipeline.db.get_data_range.return_value = [MagicMock(to_dict=lambda: {"close": 100})]
                 pipeline.trend_analyzer.analyze.return_value = TrendAnalysisResult(code=code, ma20=100)
 
-                analysis = _analysis_result(code, "上证50", None)
+                analysis = _analysis_result(code, "上證50", None)
                 analysis.sentiment_score = 90
                 analysis.action = analysis.decision_type = "hold"
                 analysis.operation_advice = "持有"
@@ -467,12 +492,12 @@ class PipelineDailySourceAttributionTestCase(unittest.TestCase):
     """V10 — persisted daily providers reach history and existing reports."""
 
     def test_v10_traditional_branch_persists_and_renders_daily_source(self) -> None:
-        pipeline = _analysis_pipeline("sh000016", "上证50")
+        pipeline = _analysis_pipeline("sh000016", "上證50")
         pipeline._get_analysis_context_with_market_fallback.return_value = {
             "today": {"data_source": "TencentFetcher"}
         }
         pipeline.analyzer.analyze.return_value = _analysis_result(
-            "sh000016", "上证50", "analysis:litellm"
+            "sh000016", "上證50", "analysis:litellm"
         )
 
         result = pipeline.analyze_stock(
@@ -492,7 +517,7 @@ class PipelineDailySourceAttributionTestCase(unittest.TestCase):
         self.assertEqual(history_result.data_sources, result.data_sources)
         # V8 — persisted history uses canonical code plus registry Chinese name.
         self.assertEqual(history_result.code, "sh000016")
-        self.assertEqual(history_result.name, "上证50")
+        self.assertEqual(history_result.name, "上證50")
         self.assertIn(
             "*📋 数据来源：analysis:litellm,daily:TencentFetcher*",
             _render_aggregate_report(result),
@@ -502,7 +527,7 @@ class PipelineDailySourceAttributionTestCase(unittest.TestCase):
     def test_v10_agent_branch_persists_and_renders_daily_source(
         self, mock_build_executor: MagicMock
     ) -> None:
-        pipeline = _analysis_pipeline("csi930955", "红利低波100")
+        pipeline = _analysis_pipeline("csi930955", "紅利低波100")
         pipeline.config.agent_litellm_model = "test-model"
         pipeline.config.report_integrity_enabled = False
         pipeline._ensure_agent_history = MagicMock()
@@ -512,7 +537,7 @@ class PipelineDailySourceAttributionTestCase(unittest.TestCase):
         pipeline._build_agent_analysis_artifacts = MagicMock(return_value={})
         pipeline._agent_result_to_analysis_result = MagicMock(
             return_value=_analysis_result(
-                "csi930955", "红利低波100", "agent:openai"
+                "csi930955", "紅利低波100", "agent:openai"
             )
         )
         pipeline._persist_skill_opinion_samples_after_history_save = MagicMock()
@@ -529,7 +554,7 @@ class PipelineDailySourceAttributionTestCase(unittest.TestCase):
             code="csi930955",
             report_type=ReportType.SIMPLE,
             query_id="q-daily-agent",
-            stock_name="红利低波100",
+            stock_name="紅利低波100",
             realtime_quote=None,
             chip_data=None,
             analysis_target=_index_target("930955.CSI"),
@@ -545,7 +570,7 @@ class PipelineDailySourceAttributionTestCase(unittest.TestCase):
         self.assertEqual(history_result.data_sources, result.data_sources)
         # V8 — persisted history uses canonical code plus registry Chinese name.
         self.assertEqual(history_result.code, "csi930955")
-        self.assertEqual(history_result.name, "红利低波100")
+        self.assertEqual(history_result.name, "紅利低波100")
         self.assertIn(
             "*📋 数据来源：agent:openai,daily:AkshareFetcher*",
             _render_aggregate_report(result, ReportType.BRIEF),
@@ -569,12 +594,12 @@ class PipelineDailySourceAttributionTestCase(unittest.TestCase):
 
         for existing_sources, expected_sources in cases:
             with self.subTest(existing_sources=existing_sources):
-                pipeline = _analysis_pipeline("sh000016", "上证50")
+                pipeline = _analysis_pipeline("sh000016", "上證50")
                 pipeline._get_analysis_context_with_market_fallback.return_value = {
                     "today": {"data_source": "AkshareFetcher"}
                 }
                 pipeline.analyzer.analyze.return_value = _analysis_result(
-                    "sh000016", "上证50", existing_sources
+                    "sh000016", "上證50", existing_sources
                 )
 
                 result = pipeline.analyze_stock(
@@ -602,10 +627,10 @@ class PipelineDailySourceAttributionTestCase(unittest.TestCase):
 
         for context in invalid_contexts:
             with self.subTest(context=context):
-                pipeline = _analysis_pipeline("sh000016", "上证50")
+                pipeline = _analysis_pipeline("sh000016", "上證50")
                 pipeline._get_analysis_context_with_market_fallback.return_value = context
                 pipeline.analyzer.analyze.return_value = _analysis_result(
-                    "sh000016", "上证50", "analysis:litellm"
+                    "sh000016", "上證50", "analysis:litellm"
                 )
 
                 result = pipeline.analyze_stock(
@@ -619,19 +644,19 @@ class PipelineDailySourceAttributionTestCase(unittest.TestCase):
                 self.assertEqual(result.data_sources, "analysis:litellm")
 
     def test_v11_stock_result_does_not_gain_index_daily_attribution(self) -> None:
-        pipeline = _analysis_pipeline("600519", "贵州茅台")
+        pipeline = _analysis_pipeline("2330.TW", "台積電")
         pipeline._get_analysis_context_with_market_fallback.return_value = {
             "today": {"data_source": "AkshareFetcher"}
         }
         pipeline.analyzer.analyze.return_value = _analysis_result(
-            "600519", "贵州茅台", "analysis:litellm"
+            "2330.TW", "台積電", "analysis:litellm"
         )
 
         result = pipeline.analyze_stock(
-            "600519",
+            "2330.TW",
             ReportType.SIMPLE,
             "q-stock-daily-source",
-            analysis_target=_stock_target("600519"),
+            analysis_target=_stock_target("2330.TW"),
         )
 
         self.assertIsNotNone(result)
@@ -642,7 +667,7 @@ class PipelineFundamentalQuoteReuseTestCase(unittest.TestCase):
     def test_pipeline_passes_quote_or_attempted_none_to_fundamentals(self) -> None:
         for outcome in ("success", "missing", "error", "disabled"):
             with self.subTest(outcome=outcome):
-                pipeline = _analysis_pipeline("600519", "贵州茅台", realtime_name="贵州茅台")
+                pipeline = _analysis_pipeline("2330.TW", "台積電", realtime_name="台積電")
                 quote = pipeline.fetcher_manager.get_realtime_quote.return_value
                 expected = quote if outcome == "success" else None
                 if outcome == "missing":
@@ -651,10 +676,10 @@ class PipelineFundamentalQuoteReuseTestCase(unittest.TestCase):
                     pipeline.fetcher_manager.get_realtime_quote.side_effect = RuntimeError("quote unavailable")
                 elif outcome == "disabled":
                     pipeline.config.enable_realtime_quote = False
-                result = pipeline.analyze_stock("600519", ReportType.SIMPLE, "quote-reuse")
+                result = pipeline.analyze_stock("2330.TW", ReportType.SIMPLE, "quote-reuse")
                 self.assertIsNotNone(result)
                 pipeline.fetcher_manager.get_fundamental_context.assert_called_once_with(
-                    "600519", realtime_quote=expected, budget_seconds=5.0,
+                    "2330.TW", realtime_quote=expected, budget_seconds=5.0,
                 )
                 self.assertEqual(
                     pipeline.fetcher_manager.get_realtime_quote.call_count,
@@ -668,7 +693,7 @@ class PipelineSearchSemanticsTestCase(unittest.TestCase):
     def test_v7_traditional_search_uses_name_only_for_index(self) -> None:
         pipeline = _analysis_pipeline(
             "sh000016",
-            "上证50",
+            "上證50",
             enable_search=True,
             realtime_name="provider alias",
         )
@@ -680,15 +705,15 @@ class PipelineSearchSemanticsTestCase(unittest.TestCase):
         # code / six-digit machine code in the provider query.
         call_kwargs = pipeline.search_service.search_comprehensive_intel.call_args.kwargs
         self.assertEqual(call_kwargs["stock_code"], "")
-        self.assertEqual(call_kwargs["stock_name"], "上证50")
+        self.assertEqual(call_kwargs["stock_name"], "上證50")
 
     def test_v7_stock_search_keeps_code(self) -> None:
-        pipeline = _analysis_pipeline("600519", "贵州茅台", enable_search=True)
+        pipeline = _analysis_pipeline("2330.TW", "台積電", enable_search=True)
 
-        pipeline.analyze_stock("600519", MagicMock(), "q1")
+        pipeline.analyze_stock("2330.TW", MagicMock(), "q1")
 
         call_kwargs = pipeline.search_service.search_comprehensive_intel.call_args.kwargs
-        self.assertEqual(call_kwargs["stock_code"], "600519")
+        self.assertEqual(call_kwargs["stock_code"], "2330.TW")
 
     def test_v7_provider_queries_contain_only_chinese_index_name(self) -> None:
         service = SearchService(
@@ -713,14 +738,14 @@ class PipelineSearchSemanticsTestCase(unittest.TestCase):
 
         service.search_comprehensive_intel(
             stock_code="",
-            stock_name="上证50",
+            stock_name="上證50",
             max_searches=5,
         )
 
         queries = [call.args[0] for call in provider.search.call_args_list]
         self.assertTrue(queries)
         for query in queries:
-            self.assertIn("上证50", query)
+            self.assertIn("上證50", query)
             self.assertNotRegex(query, re.compile(r"\d{6}"))
             self.assertNotIn("sh000016", query.casefold())
 
@@ -751,7 +776,7 @@ class PipelineBatchFailureIsolationTestCase(unittest.TestCase):
 
         unsupported = parse_analysis_target("930956.CSI")
         supported = [
-            _stock_target("600519"),
+            _stock_target("2330.TW"),
             _stock_target("000016"),
             _stock_target("AAPL"),
             _stock_target("TSLA"),

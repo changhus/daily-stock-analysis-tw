@@ -46,6 +46,43 @@ from src.config import Config
 from src.services.analysis_service import AnalysisService
 from src.services.image_stock_extractor import _call_litellm_vision
 from src.services.task_queue import AnalysisTaskQueue, DuplicateTaskError, TaskInfo as QueueTaskInfo, TaskStatus
+from src.services.stock_list_parser import (
+    IndexEntry,
+    IndexRegistry,
+    parse_analysis_target as _real_parse_analysis_target,
+)
+
+
+def _synthetic_index_registry() -> IndexRegistry:
+    """STK-10 Zone A: TW edition registers no indices by default (bundled
+    stocks.index.json is TW stock/ETF only), so index-target API contracts
+    inject this synthetic registry. Names are Traditional Chinese."""
+    return IndexRegistry([
+        IndexEntry(
+            bare_code="000300", exchange="SH", canonical_id="sh000300",
+            display_name="滬深300",
+            aliases=("000300.SH", "sz399300", "399300.SZ", "000300.CSI"),
+        ),
+        IndexEntry(
+            bare_code="000016", exchange="SH", canonical_id="sh000016",
+            display_name="上證50", aliases=("000016.SH",),
+        ),
+        IndexEntry(
+            bare_code="930955", exchange="CSI", canonical_id="csi930955",
+            display_name="紅利低波100", aliases=("930955.CSI",),
+        ),
+    ])
+
+
+def _parse_with_synthetic_registry(code, registry=None):
+    return _real_parse_analysis_target(code, registry=_synthetic_index_registry())
+
+
+def _synthetic_index_parse_patch():
+    return patch(
+        "api.v1.endpoints.analysis.parse_analysis_target",
+        _parse_with_synthetic_registry,
+    )
 
 
 def tearDownModule() -> None:
@@ -303,8 +340,8 @@ class AnalysisApiContractTestCase(unittest.TestCase):
         args, kwargs = task_queue.submit_background_task.call_args
         self.assertTrue(callable(args[0]))
         self.assertEqual(kwargs["stock_code"], "market_review")
-        self.assertEqual(kwargs["stock_name"], "大盘复盘")
-        self.assertEqual(kwargs["message"], "大盘复盘任务已提交")
+        self.assertEqual(kwargs["stock_name"], "大盤復盤")
+        self.assertEqual(kwargs["message"], "大盤復盤任務已提交")
         self.assertEqual(kwargs["region"], "cn")
 
     def test_trigger_market_review_accepts_request_level_report_language(self) -> None:
@@ -1188,7 +1225,7 @@ class AnalysisApiContractTestCase(unittest.TestCase):
             "_build_market_review_runtime",
             return_value=(runtime_notifier, runtime_analyzer, runtime_search),
         ), patch("src.core.market_review.run_market_review", return_value=None):
-            with self.assertRaisesRegex(RuntimeError, "大盘复盘未返回可持久化报告"):
+            with self.assertRaisesRegex(RuntimeError, "大盤復盤未返回可持久化報告"):
                 analysis_endpoint_module._run_market_review_background(
                     send_notification=False,
                     effective_region="cn",
@@ -1255,7 +1292,7 @@ class AnalysisApiContractTestCase(unittest.TestCase):
         self.assertIsNotNone(task_info)
         self.assertEqual(task_info.status, TaskStatus.FAILED)
         self.assertEqual(task_info.error, "runtime init failed")
-        self.assertEqual(task_info.message, "任务失败: runtime init failed")
+        self.assertEqual(task_info.message, "任務失敗: runtime init failed")
         release_market_review_lock.assert_called_once()
 
     def test_get_analysis_status_completed_db_snapshot_preserves_zero_change_pct(self) -> None:
@@ -2190,14 +2227,14 @@ class AnalysisApiContractTestCase(unittest.TestCase):
         self.assertIsNotNone(report.meta.market_phase_summary)
         self.assertEqual(report.meta.market_phase_summary.phase, "intraday")
 
-    def test_build_analysis_report_repairs_bare_kr_code_and_phase_summary(self) -> None:
+    def test_build_analysis_report_repairs_bare_tw_code_and_phase_summary(self) -> None:
         if _build_analysis_report is None:
             self.skipTest("analysis endpoint helpers unavailable in this environment")
 
         persisted_phase_summary = {
             **_market_phase_summary(),
             "phase": "postmarket",
-            "market_local_time": "2025-01-02T16:10:00+09:00",
+            "market_local_time": "2025-01-02T16:10:00+08:00",
             "session_date": "2025-01-02",
             "effective_daily_bar_date": "2025-01-02",
             "is_market_open_now": False,
@@ -2209,28 +2246,28 @@ class AnalysisApiContractTestCase(unittest.TestCase):
             "warnings": ["legacy_snapshot"],
         }
 
-        with patch("api.v1.endpoints.analysis.resolve_index_stock_code", return_value="005930.KS"):
+        with patch("src.services.report_builder_service.resolve_index_stock_code", return_value="2330.TW"):
             report = _build_analysis_report(
                 report_data={
-                    "meta": {"stock_code": "005930"},
+                    "meta": {"stock_code": "2330"},
                     "summary": {},
                     "strategy": {},
                     "details": {},
                 },
-                query_id="q-kr-phase",
-                stock_code="005930",
-                stock_name="三星电子",
+                query_id="q-tw-phase",
+                stock_code="2330",
+                stock_name="台積電",
                 context_snapshot={"market_phase_summary": persisted_phase_summary},
                 fallback_fundamental_payload=None,
             )
 
-        self.assertEqual(report.meta.stock_code, "005930.KS")
+        self.assertEqual(report.meta.stock_code, "2330.TW")
         self.assertIsNotNone(report.meta.market_phase_summary)
-        self.assertEqual(report.meta.market_phase_summary.market, "kr")
+        self.assertEqual(report.meta.market_phase_summary.market, "tw")
         self.assertEqual(report.meta.market_phase_summary.phase, "postmarket")
         self.assertEqual(
             report.meta.market_phase_summary.market_local_time,
-            "2025-01-02T16:10:00+09:00",
+            "2025-01-02T16:10:00+08:00",
         )
         self.assertEqual(report.meta.market_phase_summary.session_date, "2025-01-02")
         self.assertEqual(
@@ -2240,7 +2277,7 @@ class AnalysisApiContractTestCase(unittest.TestCase):
         self.assertEqual(report.meta.market_phase_summary.trigger_source, "scheduled_job")
         self.assertEqual(report.meta.market_phase_summary.analysis_intent, "postmarket")
 
-    def test_build_analysis_report_rebuilds_legacy_cn_market_summary_for_kr_code(self) -> None:
+    def test_build_analysis_report_rebuilds_legacy_cn_market_summary_for_tw_code(self) -> None:
         if _build_analysis_report is None:
             self.skipTest("analysis endpoint helpers unavailable in this environment")
 
@@ -2256,25 +2293,25 @@ class AnalysisApiContractTestCase(unittest.TestCase):
             "warnings": ["legacy_cn_snapshot"],
         }
 
-        with patch("api.v1.endpoints.analysis.resolve_index_stock_code", return_value="005930.KS"):
+        with patch("src.services.report_builder_service.resolve_index_stock_code", return_value="2330.TW"):
             report = _build_analysis_report(
                 report_data={
-                    "meta": {"stock_code": "005930"},
+                    "meta": {"stock_code": "2330"},
                     "summary": {},
                     "strategy": {},
                     "details": {},
                 },
-                query_id="q-kr-legacy-cn",
-                stock_code="005930",
-                stock_name="三星电子",
+                query_id="q-tw-legacy-cn",
+                stock_code="2330",
+                stock_name="台積電",
                 context_snapshot={"market_phase_summary": legacy_cn_summary},
                 fallback_fundamental_payload=None,
             )
 
         self.assertIsNotNone(report.meta.market_phase_summary)
-        self.assertEqual(report.meta.stock_code, "005930.KS")
-        self.assertEqual(report.meta.market_phase_summary.market, "kr")
-        self.assertTrue(report.meta.market_phase_summary.market_local_time.endswith("+09:00"))
+        self.assertEqual(report.meta.stock_code, "2330.TW")
+        self.assertEqual(report.meta.market_phase_summary.market, "tw")
+        self.assertTrue(report.meta.market_phase_summary.market_local_time.endswith("+08:00"))
         self.assertIn("legacy_cn_snapshot", report.meta.market_phase_summary.warnings)
 
     def test_build_analysis_report_merges_partial_top_level_context_with_fallback(self) -> None:
@@ -2960,7 +2997,7 @@ class AnalysisApiContractTestCase(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 400)
         self.assertEqual(
             ctx.exception.detail["message"],
-            "股票代码不能为空或仅包含空白字符",
+            "股票代號不能為空或僅包含空白字符",
         )
 
     def test_trigger_analysis_rejects_obviously_invalid_mixed_input_before_resolution(self) -> None:
@@ -2982,7 +3019,7 @@ class AnalysisApiContractTestCase(unittest.TestCase):
                 )
 
         self.assertEqual(ctx.exception.status_code, 400)
-        self.assertEqual(ctx.exception.detail["message"], "请输入有效的股票代码或股票名称")
+        self.assertEqual(ctx.exception.detail["message"], "請輸入有效的股票代號或股票名稱")
         resolve_mock.assert_not_called()
 
     def test_trigger_analysis_rejects_unresolvable_alpha_garbage(self) -> None:
@@ -3005,7 +3042,7 @@ class AnalysisApiContractTestCase(unittest.TestCase):
                 )
 
         self.assertEqual(ctx.exception.status_code, 400)
-        self.assertEqual(ctx.exception.detail["message"], "请输入有效的股票代码或股票名称")
+        self.assertEqual(ctx.exception.detail["message"], "請輸入有效的股票代號或股票名稱")
         queue_mock.assert_not_called()
 
     def test_trigger_analysis_accepts_us_suffix_code(self) -> None:
@@ -3054,14 +3091,14 @@ class AnalysisApiContractTestCase(unittest.TestCase):
         queue.submit_tasks_batch.return_value = ([], [])
 
         with patch("api.v1.endpoints.analysis.get_task_queue", return_value=queue), \
-             patch("api.v1.endpoints.analysis.resolve_index_stock_code", return_value="005930.KS"), \
+             patch("api.v1.endpoints.analysis.resolve_index_stock_code_for_analysis", return_value="2330.TW"), \
              patch("api.v1.endpoints.analysis.resolve_name_to_code") as resolve_mock:
             response = trigger_analysis(
                 request=SimpleNamespace(
-                    stock_code="005930",
+                    stock_code="2330",
                     stock_codes=None,
                     stock_name=None,
-                    original_query="005930",
+                    original_query="2330",
                     selection_source="manual",
                     report_type="detailed",
                     force_refresh=False,
@@ -3075,9 +3112,9 @@ class AnalysisApiContractTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 202)
         resolve_mock.assert_not_called()
         queue.submit_tasks_batch.assert_called_once_with(
-            stock_codes=["005930.KS"],
+            stock_codes=["2330.TW"],
             stock_name=None,
-            original_query="005930",
+            original_query="2330",
             selection_source="manual",
             report_type="detailed",
             analysis_phase="auto",
@@ -3138,7 +3175,8 @@ class AnalysisApiContractTestCase(unittest.TestCase):
         queue = MagicMock()
         queue.submit_tasks_batch.return_value = ([task], [])
 
-        with patch("api.v1.endpoints.analysis.get_task_queue", return_value=queue):
+        with patch("api.v1.endpoints.analysis.get_task_queue", return_value=queue), \
+                _synthetic_index_parse_patch():
             response = trigger_analysis(
                 request=SimpleNamespace(
                     stock_code="sh000016",
@@ -3177,7 +3215,8 @@ class AnalysisApiContractTestCase(unittest.TestCase):
         queue = MagicMock()
         queue.submit_tasks_batch.return_value = ([task], [])
 
-        with patch("api.v1.endpoints.analysis.get_task_queue", return_value=queue):
+        with patch("api.v1.endpoints.analysis.get_task_queue", return_value=queue), \
+                _synthetic_index_parse_patch():
             response = trigger_analysis(
                 request=SimpleNamespace(
                     stock_code="930955.CSI",
@@ -3206,7 +3245,8 @@ class AnalysisApiContractTestCase(unittest.TestCase):
         queue = MagicMock()
         queue.submit_tasks_batch.return_value = ([], [])
 
-        with patch("api.v1.endpoints.analysis.get_task_queue", return_value=queue):
+        with patch("api.v1.endpoints.analysis.get_task_queue", return_value=queue), \
+                _synthetic_index_parse_patch():
             response = trigger_analysis(
                 request=SimpleNamespace(
                     stock_code=None,
@@ -3261,7 +3301,7 @@ class AnalysisApiContractTestCase(unittest.TestCase):
                 )
 
         self.assertEqual(ctx.exception.status_code, 400)
-        self.assertIn("最多支持 50", ctx.exception.detail["message"])
+        self.assertIn("最多支援 50", ctx.exception.detail["message"])
         queue.submit_tasks_batch.assert_not_called()
 
     def test_trigger_analysis_exactly_fifty_raw_tokens_is_accepted(self) -> None:
@@ -4224,7 +4264,9 @@ class AnalysisApiContractTestCase(unittest.TestCase):
         queue = AnalysisTaskQueue(max_workers=1)
         queue._executor = type("ExecutorStub", (), {"submit": lambda self, *args, **kwargs: Future()})()
 
-        index_target = parse_analysis_target("sh000016")
+        index_target = parse_analysis_target(
+            "sh000016", registry=_synthetic_index_registry()
+        )
 
         index_tasks, _ = queue.submit_tasks_batch(
             ["sh000016"],
@@ -4252,8 +4294,8 @@ class AnalysisApiContractTestCase(unittest.TestCase):
             self.skipTest("fastapi is not installed in this test environment")
 
         for expected_asset_type, stock_code, stock_name, second_code in (
-            ("index", "sh000016", "上证50", "000016"),
-            ("stock", "600519", "贵州茅台", "000001"),
+            ("index", "sh000016", "上證50", "000016"),
+            ("stock", "2330.TW", "台積電", "2317.TW"),
         ):
             request_codes = [stock_code, second_code]
             with self.subTest(asset_type=expected_asset_type):
@@ -4268,7 +4310,8 @@ class AnalysisApiContractTestCase(unittest.TestCase):
                 queue = MagicMock()
                 queue.submit_tasks_batch.return_value = ([task], [])
 
-                with patch("api.v1.endpoints.analysis.get_task_queue", return_value=queue):
+                with patch("api.v1.endpoints.analysis.get_task_queue", return_value=queue), \
+                        _synthetic_index_parse_patch():
                     response = trigger_analysis(
                         request=SimpleNamespace(
                             stock_code=None,
@@ -4580,7 +4623,7 @@ class BatchTaskQueueContractTestCase(unittest.TestCase):
         queue = AnalysisTaskQueue(max_workers=1)
         queue._executor = type("ExecutorStub", (), {"submit": lambda self, *args, **kwargs: Future()})()
 
-        with self.assertRaisesRegex(ValueError, "股票代码不能为空或仅包含空白字符"):
+        with self.assertRaisesRegex(ValueError, "股票代號不能為空或僅包含空白字符"):
             queue.submit_task("   ", report_type="detailed")
 
         self.assertEqual(queue._tasks, {})
@@ -4631,7 +4674,9 @@ class BatchTaskQueueContractTestCase(unittest.TestCase):
     def test_index_and_same_digit_stock_do_not_collapse_in_task_queue(self) -> None:
         from src.services.stock_list_parser import parse_analysis_target
 
-        index_target = parse_analysis_target("sh000016")
+        index_target = parse_analysis_target(
+            "sh000016", registry=_synthetic_index_registry()
+        )
         self.assertEqual(index_target.asset_type, "index")
         queue = self._executor_stub_queue()
 
@@ -4661,7 +4706,9 @@ class BatchTaskQueueContractTestCase(unittest.TestCase):
         codes (the frontend only case-folds them)."""
         from src.services.stock_list_parser import parse_analysis_target
 
-        target = parse_analysis_target("000300.CSI")
+        target = parse_analysis_target(
+            "000300.CSI", registry=_synthetic_index_registry()
+        )
         self.assertEqual(target.asset_type, "index")
         self.assertEqual(target.canonical_id, "sh000300")
 
@@ -4684,8 +4731,8 @@ class BatchTaskQueueContractTestCase(unittest.TestCase):
     def test_csi_aliases_converge_to_single_task_queue_key(self) -> None:
         from src.services.stock_list_parser import parse_analysis_target
 
-        a = parse_analysis_target("930955.CSI")
-        b = parse_analysis_target("csi930955")
+        a = parse_analysis_target("930955.CSI", registry=_synthetic_index_registry())
+        b = parse_analysis_target("csi930955", registry=_synthetic_index_registry())
         self.assertEqual(a.asset_type, "index")
         self.assertEqual(b.asset_type, "index")
         self.assertEqual(a.canonical_id, "csi930955")
@@ -4706,10 +4753,10 @@ class BatchTaskQueueContractTestCase(unittest.TestCase):
     def test_mixed_quad_batch_produces_four_independent_tasks(self) -> None:
         from src.services.stock_list_parser import parse_analysis_target
 
-        index_sh = parse_analysis_target("sh000016")
+        index_sh = parse_analysis_target("sh000016", registry=_synthetic_index_registry())
         stock_bare = parse_analysis_target("000016")
-        stock_600 = parse_analysis_target("600519")
-        index_csi = parse_analysis_target("930955.CSI")
+        stock_600 = parse_analysis_target("2330.TW")
+        index_csi = parse_analysis_target("930955.CSI", registry=_synthetic_index_registry())
         for target in (index_sh, index_csi):
             self.assertEqual(target.asset_type, "index")
         for target in (stock_bare, stock_600):
@@ -4717,7 +4764,7 @@ class BatchTaskQueueContractTestCase(unittest.TestCase):
 
         queue = self._executor_stub_queue()
         accepted, duplicates = queue.submit_tasks_batch(
-            ["sh000016", "000016", "600519", "930955.CSI"],
+            ["sh000016", "000016", "2330.TW", "930955.CSI"],
             analysis_targets=[index_sh, stock_bare, stock_600, index_csi],
             report_type="detailed",
         )
@@ -4728,14 +4775,14 @@ class BatchTaskQueueContractTestCase(unittest.TestCase):
         # input is submitted under its canonical identity.
         self.assertEqual(
             sorted(task.stock_code for task in accepted),
-            ["000016", "600519", "csi930955", "sh000016"],
+            ["000016", "2330.TW", "csi930955", "sh000016"],
         )
         # INDEX keys are canonical ids; STOCK keys stay code-based and distinct.
         keys = {task.stock_code: task.dedupe_key for task in accepted}
         self.assertEqual(keys["sh000016"], "sh000016")
         self.assertEqual(keys["csi930955"], "csi930955")
         self.assertNotEqual(keys["000016"], "sh000016")
-        self.assertNotEqual(keys["600519"], "csi930955")
+        self.assertNotEqual(keys["2330.TW"], "csi930955")
 
     def test_stock_dedup_semantics_unchanged_with_analysis_targets_none(self) -> None:
         queue = self._executor_stub_queue()
@@ -4751,7 +4798,9 @@ class BatchTaskQueueContractTestCase(unittest.TestCase):
     def test_worker_removes_index_task_by_stored_dedupe_key(self) -> None:
         from src.services.stock_list_parser import parse_analysis_target
 
-        index_target = parse_analysis_target("sh000016")
+        index_target = parse_analysis_target(
+            "sh000016", registry=_synthetic_index_registry()
+        )
         queue = self._executor_stub_queue()
         accepted, _ = queue.submit_tasks_batch(
             ["sh000016"],
@@ -4761,7 +4810,7 @@ class BatchTaskQueueContractTestCase(unittest.TestCase):
         task = accepted[0]
 
         service_instance = MagicMock()
-        service_instance.analyze_stock.return_value = {"stock_code": "sh000016", "stock_name": "上证50"}
+        service_instance.analyze_stock.return_value = {"stock_code": "sh000016", "stock_name": "上證50"}
         with patch("src.services.analysis_service.AnalysisService", return_value=service_instance):
             result = queue._execute_task(
                 task.task_id,
@@ -4785,7 +4834,9 @@ class BatchTaskQueueContractTestCase(unittest.TestCase):
     def test_worker_failure_removes_index_task_by_stored_dedupe_key(self) -> None:
         from src.services.stock_list_parser import parse_analysis_target
 
-        index_target = parse_analysis_target("sh000016")
+        index_target = parse_analysis_target(
+            "sh000016", registry=_synthetic_index_registry()
+        )
         queue = self._executor_stub_queue()
         accepted, _ = queue.submit_tasks_batch(
             ["sh000016"],

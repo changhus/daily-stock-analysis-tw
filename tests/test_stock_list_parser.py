@@ -2,9 +2,16 @@
 """Tests for :mod:`src.services.stock_list_parser`.
 
 Phase 1 (issue #2063): covers the three core contracts —
-* 前缀白名单指数: prefixed ``sh``/``sz`` + registry-known code → ``index``
-* 裸码默认个股: bare numeric code → ``stock`` even if it's an index code
-* 前缀未命中降级为股票: prefixed unknown code → ``stock`` (never ``unsupported``)
+* 前綴白名單指數: prefixed ``sh``/``sz`` + registry-known code → ``index``
+* 裸碼預設個股: bare numeric code → ``stock`` even if it's an index code
+* 前綴未命中降級為股票: prefixed unknown code → ``stock`` (never ``unsupported``)
+
+STK-10 Zone A (TW edition): the bundled ``stocks.index.json`` is TW-only
+(stock/ETF rows, no ``assetType=index`` rows), so ``default_index_registry()``
+is empty and no TW index (e.g. TAIEX/0050) is registered. Index-elevation
+contract tests therefore inject a synthetic registry fixture; default-registry
+tests assert the actual TW fail-open behaviour instead of the upstream
+33-entry CN registry.
 
 Also keeps the legacy ``split_stock_list`` / ``serialize_stock_list`` tests
 so PR1 is a strict superset of pre-PR coverage rather than a replacement.
@@ -29,53 +36,100 @@ from src.services.stock_list_parser import (
 )
 
 
+def _synthetic_index_registry() -> IndexRegistry:
+    """Synthetic index registry fixture (STK-10 Zone A).
+
+    The TW edition registers no indices by default (see module docstring),
+    so index-elevation contracts are exercised against this injected
+    registry. Display names use Traditional Chinese; canonical ids keep the
+    parser's sh/sz/csi namespaces, which are the only ones it supports.
+    """
+    return IndexRegistry([
+        IndexEntry(
+            bare_code="000300", exchange="SH", canonical_id="sh000300",
+            display_name="滬深300",
+            aliases=("000300.SH", "sz399300", "399300.SZ", "000300.CSI"),
+        ),
+        IndexEntry(
+            bare_code="000016", exchange="SH", canonical_id="sh000016",
+            display_name="上證50", aliases=("000016.SH",),
+        ),
+        IndexEntry(
+            bare_code="000001", exchange="SH", canonical_id="sh000001",
+            display_name="上證指數", aliases=("000001.SH",),
+        ),
+        IndexEntry(
+            bare_code="000688", exchange="SH", canonical_id="sh000688",
+            display_name="科創50", aliases=("000688.SH",),
+        ),
+        IndexEntry(
+            bare_code="399001", exchange="SZ", canonical_id="sz399001",
+            display_name="深證成指", aliases=("399001.SZ",),
+        ),
+        IndexEntry(
+            bare_code="399006", exchange="SZ", canonical_id="sz399006",
+            display_name="創業板指", aliases=("399006.SZ",),
+        ),
+        IndexEntry(
+            bare_code="930955", exchange="CSI", canonical_id="csi930955",
+            display_name="紅利低波100", aliases=("930955.CSI",),
+        ),
+    ])
+
+
 # ---------------------------------------------------------------------------
 # Legacy helpers — unchanged behaviour.
 # ---------------------------------------------------------------------------
 def test_split_stock_list_accepts_common_copy_paste_separators() -> None:
-    value = "600519，300750  hk00700;AAPL、7203.T\n005930.KS；002594"
+    value = "2330.TW，2317.TW  hk00700;AAPL、7203.T\n005930.KS；2454.TW"
 
     assert split_stock_list(value) == [
-        "600519",
-        "300750",
+        "2330.TW",
+        "2317.TW",
         "hk00700",
         "AAPL",
         "7203.T",
         "005930.KS",
-        "002594",
+        "2454.TW",
     ]
 
 
 def test_serialize_stock_list_uses_canonical_commas() -> None:
-    assert serialize_stock_list("600519，300750\nAAPL") == "600519,300750,AAPL"
+    assert serialize_stock_list("2330.TW，2317.TW\nAAPL") == "2330.TW,2317.TW,AAPL"
 
 
 # ---------------------------------------------------------------------------
 # Contract #1 — prefixed index white-list.
 # ---------------------------------------------------------------------------
 class TestContract1PrefixedIndex:
-    """前缀白名单指数 — prefixed ``sh``/``sz`` + registry-known code → index."""
+    """前綴白名單指數 — prefixed ``sh``/``sz`` + registry-known code → index."""
 
     def test_sh000300_resolves_to_index(self) -> None:
-        target = parse_analysis_target("sh000300")
+        target = parse_analysis_target(
+            "sh000300", registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.INDEX
         assert target.canonical_id == "sh000300"
-        assert target.display_code == "沪深300"
+        assert target.display_code == "滬深300"
         assert target.exchange == "SH"
         assert target.normalized_prefix == "sh"
         assert target.normalized_code == "000300"
         assert target.matched_index is not None
-        assert target.matched_index.display_name == "沪深300"
+        assert target.matched_index.display_name == "滬深300"
 
     def test_sz399001_resolves_to_index(self) -> None:
-        target = parse_analysis_target("sz399001")
+        target = parse_analysis_target(
+            "sz399001", registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.INDEX
         assert target.canonical_id == "sz399001"
-        assert target.display_code == "深证成指"
+        assert target.display_code == "深證成指"
         assert target.exchange == "SZ"
 
     def test_uppercase_prefix_is_normalized(self) -> None:
-        target = parse_analysis_target("SH000300")
+        target = parse_analysis_target(
+            "SH000300", registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.INDEX
         assert target.canonical_id == "sh000300"
 
@@ -91,7 +145,7 @@ class TestContract1PrefixedIndex:
                 bare_code="000300",
                 exchange="SH",
                 canonical_id="sh000300",
-                display_name="沪深300",
+                display_name="滬深300",
                 aliases=("000300.SH",),
             )
         ])
@@ -113,10 +167,10 @@ class TestContract1PrefixedIndex:
 # Contract #2 — bare code defaults to stock.
 # ---------------------------------------------------------------------------
 class TestContract2BareCodeDefaultsToStock:
-    """裸码默认个股 — bare numeric code always resolves to stock."""
+    """裸碼預設個股 — bare numeric code always resolves to stock."""
 
     def test_bare_000300_is_stock_not_index(self) -> None:
-        """Conflict code: ``000300`` is the沪深300 index code, but per the
+        """Conflict code: ``000300`` is the滬深300 index code, but per the
         contract the parser MUST default bare codes to ``stock``. We surface
         the conflict via ``matched_index`` so the UI can warn, but we never
         flip asset_type.
@@ -127,7 +181,9 @@ class TestContract2BareCodeDefaultsToStock:
         downstream fetchers look it up without surprise; the index conflict
         is advertised via ``matched_index`` alone.
         """
-        target = parse_analysis_target("000300")
+        target = parse_analysis_target(
+            "000300", registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.STOCK
         assert target.canonical_id == "sz000300"  # synthesised via SZ detect
         # display_code preserves the user input shape (bare).
@@ -135,20 +191,22 @@ class TestContract2BareCodeDefaultsToStock:
         # The conflict surface — registry's index entry is exposed but not
         # used for asset_type resolution.
         assert target.matched_index is not None
-        assert target.matched_index.display_name == "沪深300"
+        assert target.matched_index.display_name == "滬深300"
 
     def test_bare_000001_is_stock(self) -> None:
-        """Conflict code: ``000001`` is平安银行 (SZ stock) AND the上证指数
+        """Conflict code: ``000001`` is平安銀行 (SZ stock) AND the上證指數
         (``sh000001``) is now in the registry. Per contract #2 bare codes
         always resolve to stock; the index conflict is surfaced via
         ``matched_index`` without flipping asset_type.
         """
-        target = parse_analysis_target("000001")
+        target = parse_analysis_target(
+            "000001", registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.STOCK
         assert target.exchange == "SZ"
         # canonical_id is round-trippable: sh/sz prefix synthesised from 0/2/3.
         assert target.canonical_id == "sz000001"
-        # The registry now carries sh000001 (上证指数) whose alias base is 000001.
+        # The registry now carries sh000001 (上證指數) whose alias base is 000001.
         assert target.matched_index is not None
         assert target.matched_index.canonical_id == "sh000001"
 
@@ -160,12 +218,22 @@ class TestContract2BareCodeDefaultsToStock:
         assert target.display_code == "600519"
         assert target.matched_index is None
 
+    def test_tw_suffix_code_is_tw_stock(self) -> None:
+        # TW canonical form (2330.TW 台積電) is a TW stock, never an index.
+        target = parse_analysis_target("2330.TW")
+        assert target.asset_type == ParseStatus.STOCK
+        assert target.exchange == "TW"
+        assert target.canonical_id == "2330.TW"
+        assert target.matched_index is None
+
     def test_bare_000016_conflict_is_visible(self) -> None:
-        """same logic as 000300 — bare code conflicts with sh000016 上证50."""
-        target = parse_analysis_target("000016")
+        """same logic as 000300 — bare code conflicts with sh000016 上證50."""
+        target = parse_analysis_target(
+            "000016", registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.STOCK
         assert target.matched_index is not None
-        assert target.matched_index.display_name == "上证50"
+        assert target.matched_index.display_name == "上證50"
 
     def test_bare_300750_is_sz_stock(self) -> None:
         target = parse_analysis_target("300750")
@@ -207,7 +275,7 @@ class TestContract2BareCodeDefaultsToStock:
 # Contract #3 — prefixed unknown degrades to stock.
 # ---------------------------------------------------------------------------
 class TestContract3PrefixedUnknownDegradesToStock:
-    """前缀未命中降级为股票 — prefixed unknown → stock (never unsupported)."""
+    """前綴未命中降級為股票 — prefixed unknown → stock (never unsupported)."""
 
     def test_sh_unknown_code_is_stock(self) -> None:
         target = parse_analysis_target("sh000999")
@@ -372,26 +440,25 @@ class TestEdgeCases:
 # Default registry — public API surface.
 # ---------------------------------------------------------------------------
 class TestDefaultIndexRegistry:
-    def test_default_registry_has_33_entries(self) -> None:
+    """TW edition: bundled index is TW-only, so the default registry is
+    empty and prefixed codes fail open to stock (STK-10 Zone A)."""
+
+    def test_default_registry_has_no_entries(self) -> None:
         registry = default_index_registry()
-        assert len(registry) == 33
+        assert len(registry) == 0
 
     def test_default_registry_canonical_ids(self) -> None:
         registry = default_index_registry()
         ids = {entry.canonical_id for entry in registry}
-        assert len(ids) == 33
-        # The 5 original hard-coded indices are preserved.
-        assert {"sh000300", "sh000016", "sh000688", "sz399001", "sz399006"} <= ids
-        # CSI entries are present.
-        assert {"csi930955", "csi932365"} <= ids
-        # Newly added user-facing indices (Issue #2303).
-        assert {"sz399365", "csi930606"} <= ids
+        assert ids == set()
 
     def test_default_registry_find_by_prefixed_code(self) -> None:
         registry = default_index_registry()
-        entry = registry.find_by_prefixed_code("sh", "000300")
+        assert registry.find_by_prefixed_code("sh", "000300") is None
+        # The lookup itself still works against an injected registry.
+        entry = _synthetic_index_registry().find_by_prefixed_code("sh", "000300")
         assert entry is not None
-        assert entry.display_name == "沪深300"
+        assert entry.display_name == "滬深300"
 
     def test_default_registry_find_by_prefixed_code_rejects_non_sh_sz(self) -> None:
         registry = default_index_registry()
@@ -402,64 +469,66 @@ class TestDefaultIndexRegistry:
 
     def test_default_registry_find_by_explicit_key_csi(self) -> None:
         registry = default_index_registry()
-        entry = registry.find_by_explicit_key("csi930955")
+        assert registry.find_by_explicit_key("csi930955") is None
+        assert registry.find_by_explicit_key("930955.CSI") is None
+        # Explicit-key lookup still resolves against an injected registry.
+        entry = _synthetic_index_registry().find_by_explicit_key("csi930955")
         assert entry is not None
         assert entry.canonical_id == "csi930955"
         assert entry.exchange == "CSI"
-        # display form also resolves
-        entry2 = registry.find_by_explicit_key("930955.CSI")
+        entry2 = _synthetic_index_registry().find_by_explicit_key("930955.CSI")
         assert entry2 is not None
         assert entry2.canonical_id == "csi930955"
 
     def test_default_registry_find_by_bare_conflict(self) -> None:
         registry = default_index_registry()
-        # 930955 is the bare base of the csi930955 alias.
-        entry = registry.find_by_bare_conflict("930955")
+        assert registry.find_by_bare_conflict("930955") is None
+        entry = _synthetic_index_registry().find_by_bare_conflict("930955")
         assert entry is not None
         assert entry.canonical_id == "csi930955"
 
     def test_display_name_is_not_an_identity_alias(self) -> None:
-        """Gap 2: a Chinese display name (e.g. ``沪深300``) must never resolve
+        """Gap 2: a Chinese display name (e.g. ``滬深300``) must never resolve
         as an index identity — text names are not identity aliases."""
-        registry = default_index_registry()
-        assert registry.find_by_explicit_key("沪深300") is None
-        assert registry.find_by_explicit_key("上证50") is None
+        registry = _synthetic_index_registry()
+        assert registry.find_by_explicit_key("滬深300") is None
+        assert registry.find_by_explicit_key("上證50") is None
         # The canonical/display/alias code forms still resolve.
         assert registry.find_by_explicit_key("sh000300") is not None
         assert registry.find_by_explicit_key("000300.SH") is not None
         # Parsing the Chinese name must not elevate to index.
-        target = parse_analysis_target("沪深300")
+        target = parse_analysis_target("滬深300", registry=registry)
         assert target.asset_type != ParseStatus.INDEX
 
     def test_find_by_display_name_resolves_registered_name(self) -> None:
         """PR2: exact registered display names resolve through the dedicated
         name lookup — independent of ``find_by_explicit_key``."""
-        registry = default_index_registry()
-        entry = registry.find_by_display_name("上证50")
+        registry = _synthetic_index_registry()
+        entry = registry.find_by_display_name("上證50")
         assert entry is not None
         assert entry.canonical_id == "sh000016"
-        entry2 = registry.find_by_display_name("沪深300")
+        entry2 = registry.find_by_display_name("滬深300")
         assert entry2 is not None
         assert entry2.canonical_id == "sh000300"
 
     def test_find_by_display_name_is_nfkc_trim_casefold_exact(self) -> None:
         """PR2: name lookup normalizes NFKC + trim + casefold before the exact
         match, but never falls back to fuzzy matching."""
-        registry = default_index_registry()
+        registry = _synthetic_index_registry()
         # Full-width / whitespace variants of a registered name still match.
-        assert registry.find_by_display_name("　上证50　") is not None
-        assert registry.find_by_display_name("上证５０") is not None
+        assert registry.find_by_display_name("　上證50　") is not None
+        assert registry.find_by_display_name("上證５０") is not None
         # Unknown names return None (no fuzzy fallback).
-        assert registry.find_by_display_name("不存在标的") is None
-        assert registry.find_by_display_name("上证5") is None
+        assert registry.find_by_display_name("不存在標的") is None
+        assert registry.find_by_display_name("上證5") is None
 
     def test_find_by_display_name_does_not_leak_into_identity_alias(self) -> None:
         """PR2: a display-name hit must not make the name resolvable as an
         identity alias — the parser contract stays untouched."""
-        registry = default_index_registry()
-        assert registry.find_by_display_name("上证50") is not None
-        assert registry.find_by_explicit_key("上证50") is None
-        target = parse_analysis_target("上证50")
+        registry = _synthetic_index_registry()
+        assert registry.find_by_display_name("上證50") is not None
+        assert registry.find_by_explicit_key("上證50") is None
+        target = parse_analysis_target("上證50", registry=registry)
         assert target.asset_type != ParseStatus.INDEX
 
     def test_ambiguous_display_name_is_reported(self) -> None:
@@ -470,17 +539,17 @@ class TestDefaultIndexRegistry:
                 bare_code="000300",
                 exchange="SH",
                 canonical_id="sh000300",
-                display_name="沪深300",
+                display_name="滬深300",
             ),
             IndexEntry(
                 bare_code="000999",
                 exchange="SH",
                 canonical_id="sh000999",
-                display_name="沪深300",
+                display_name="滬深300",
             ),
         ))
-        assert registry.is_ambiguous_display_name("沪深300") is True
-        assert registry.find_by_display_name("沪深300") is None
+        assert registry.is_ambiguous_display_name("滬深300") is True
+        assert registry.find_by_display_name("滬深300") is None
         # Explicit identity still resolves deterministically.
         assert registry.find_by_explicit_key("sh000300") is not None
         assert registry.find_by_explicit_key("sh000999") is not None
@@ -492,7 +561,7 @@ class TestDefaultIndexRegistry:
                     bare_code="000300",
                     exchange="SH",
                     canonical_id="sh000300",
-                    display_name="沪深300",
+                    display_name="滬深300",
                     aliases=("CSI300",),
                 ),
             ))
@@ -537,7 +606,9 @@ class TestDefaultIndexRegistry:
 # ---------------------------------------------------------------------------
 class TestParseStockList:
     def test_parse_stock_list_returns_one_target_per_token(self) -> None:
-        targets = parse_stock_list("sh000300,600519,bk0001")
+        targets = parse_stock_list(
+            "sh000300,2330.TW,bk0001", registry=_synthetic_index_registry()
+        )
         # Three tokens, three targets — bk0001 is unrecognized prefix but
         # contract #3 degrades it to stock rather than raising.
         assert len(targets) == 3
@@ -546,7 +617,10 @@ class TestParseStockList:
         assert targets[2].asset_type == ParseStatus.STOCK
 
     def test_parse_stock_list_handles_separators(self) -> None:
-        targets = parse_stock_list("sh000300；600519\nAAPL、hk00700")
+        targets = parse_stock_list(
+            "sh000300；2330.TW\nAAPL、hk00700",
+            registry=_synthetic_index_registry(),
+        )
         assert len(targets) == 4
         assert targets[0].asset_type == ParseStatus.INDEX
         assert targets[1].asset_type == ParseStatus.STOCK
@@ -561,15 +635,19 @@ class TestMaintainerSpecSamples:
     """Six samples ZhuLinsen called out as minimum coverage."""
 
     def test_sh000300(self) -> None:
-        target = parse_analysis_target("sh000300")
+        target = parse_analysis_target(
+            "sh000300", registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.INDEX
         assert target.canonical_id == "sh000300"
 
     def test_sz399300_resolves_to_index(self) -> None:
         """``sz399300`` is a registered cross-market alias of ``sh000300``
-        (沪深300) per the manifest, so it resolves to the index.
+        (滬深300) per the manifest, so it resolves to the index.
         """
-        target = parse_analysis_target("sz399300")
+        target = parse_analysis_target(
+            "sz399300", registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.INDEX
         assert target.canonical_id == "sh000300"
         assert target.exchange == "SH"
@@ -609,7 +687,9 @@ def test_analysis_target_with_index_entry_is_hashable() -> None:
     override (``compare=False, hash=False``) keeps AnalysisTarget hashable
     when an IndexEntry is attached.
     """
-    target = parse_analysis_target("000300")
+    target = parse_analysis_target(
+        "000300", registry=_synthetic_index_registry()
+    )
     assert target.matched_index is not None
     hash(target)  # should not raise
 
@@ -845,15 +925,20 @@ class TestReviewBlockerRegressions:
     def test_default_registry_still_elevates_sh000300_after_empty_path(
         self,
     ) -> None:
-        """Reading the inverse: with no registry argument the default
-        registry still elevates ``sh000300`` to an index. This guards against
-        accidentally flipping the empty-registry patch into a global override
-        that swallows the default registry too.
+        """TW edition inverse: the default (empty) registry does not elevate
+        ``sh000300`` — it fails open to stock — while an injected registry
+        still elevates it. This guards against flipping the empty-registry
+        patch into a global override in either direction.
         """
         target = parse_analysis_target("sh000300")
-        assert target.asset_type == ParseStatus.INDEX
+        assert target.asset_type == ParseStatus.STOCK
         assert target.canonical_id == "sh000300"
-        assert target.matched_index is not None
+        assert target.matched_index is None
+        injected = parse_analysis_target(
+            "sh000300", registry=_synthetic_index_registry()
+        )
+        assert injected.asset_type == ParseStatus.INDEX
+        assert injected.matched_index is not None
 
     def test_custom_registry_with_subset_entries_only_matches_subset(
         self,
@@ -919,7 +1004,9 @@ class TestExplicitExchangeSuffixRejections:
         """``000300.SH`` matches the default registry alias for the CSI 300
         index; ``sh`` is the registered exchange for that bare code so the
         suffix must not flip the asset_type to unsupported."""
-        target = parse_analysis_target("000300.SH")
+        target = parse_analysis_target(
+            "000300.SH", registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.INDEX
         assert target.canonical_id == "sh000300"
         assert target.exchange == "SH"
@@ -934,14 +1021,16 @@ class TestExplicitExchangeSuffixRejections:
     @pytest.mark.parametrize(
         "code,expected_canonical,expected_display",
         [
-            ("sz399001.SZ", "sz399001", "深证成指"),
-            ("sz399006.SZ", "sz399006", "创业板指"),
+            ("sz399001.SZ", "sz399001", "深證成指"),
+            ("sz399006.SZ", "sz399006", "創業板指"),
         ],
     )
     def test_sz_mixed_prefix_suffix_resolves_through_index_alias(
         self, code: str, expected_canonical: str, expected_display: str
     ) -> None:
-        target = parse_analysis_target(code)
+        target = parse_analysis_target(
+            code, registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.INDEX
         assert target.canonical_id == expected_canonical
         assert target.exchange == "SZ"
@@ -1042,7 +1131,9 @@ class TestIndexAliasMatrix:
     def test_sh000300_alias_forms_resolve_to_index(
         self, code: str, expected_canonical: str, expected_exchange: str
     ) -> None:
-        target = parse_analysis_target(code)
+        target = parse_analysis_target(
+            code, registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.INDEX
         assert target.canonical_id == expected_canonical
         assert target.exchange == expected_exchange
@@ -1052,7 +1143,9 @@ class TestIndexAliasMatrix:
         ["csi930955", "930955.CSI", "CSI930955", "  csi930955  "],
     )
     def test_csi930955_forms_resolve_to_index(self, code: str) -> None:
-        target = parse_analysis_target(code)
+        target = parse_analysis_target(
+            code, registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.INDEX
         assert target.canonical_id == "csi930955"
         assert target.exchange == "CSI"
@@ -1096,12 +1189,16 @@ class TestIndexAliasMatrix:
         """PR #2267 review fix: ``000300.CSI`` is the registered alias of
         ``sh000300``, but the bare ``csi000300`` prefix is NOT — it must stay
         unsupported rather than being promoted to the same-code index."""
-        target = parse_analysis_target("000300.CSI")
+        target = parse_analysis_target(
+            "000300.CSI", registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.INDEX
         assert target.canonical_id == "sh000300"
         assert target.exchange == "SH"
 
-        unregistered = parse_analysis_target("csi000300")
+        unregistered = parse_analysis_target(
+            "csi000300", registry=_synthetic_index_registry()
+        )
         assert unregistered.asset_type == ParseStatus.UNSUPPORTED
         assert unregistered.exchange == "UNKNOWN"
 
@@ -1124,7 +1221,9 @@ class TestIndexAliasMatrix:
     def test_bare_conflict_codes_stay_stock_with_matched_index(
         self, code: str, expected_canonical: str
     ) -> None:
-        target = parse_analysis_target(code)
+        target = parse_analysis_target(
+            code, registry=_synthetic_index_registry()
+        )
         assert target.asset_type == ParseStatus.STOCK
         assert target.canonical_id == expected_canonical
         assert target.matched_index is not None
@@ -1144,8 +1243,9 @@ class TestIndexAliasMatrix:
             assert target.asset_type != ParseStatus.INDEX
 
     def test_nfkc_and_case_normalization_do_not_create_second_identity(self) -> None:
-        a = parse_analysis_target("csi930955")
-        b = parse_analysis_target("ＣＳＩ９３０９５５")  # full-width
+        registry = _synthetic_index_registry()
+        a = parse_analysis_target("csi930955", registry=registry)
+        b = parse_analysis_target("ＣＳＩ９３０９５５", registry=registry)  # full-width
         assert a.asset_type == ParseStatus.INDEX
         assert b.asset_type == ParseStatus.INDEX
         assert a.canonical_id == b.canonical_id

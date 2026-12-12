@@ -15,6 +15,7 @@ Covers the smoke-found contract violations (2026-08-26 network smoke):
 from __future__ import annotations
 
 import unittest
+from contextlib import contextmanager
 from datetime import date, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -26,12 +27,52 @@ from data_provider.base import DataFetcherManager
 from data_provider.efinance_fetcher import EfinanceFetcher
 from data_provider.realtime_types import RealtimeSource, UnifiedRealtimeQuote
 from src.core.pipeline import StockAnalysisPipeline
+from src.services.stock_list_parser import (
+    IndexEntry,
+    IndexRegistry,
+    parse_analysis_target as _real_parse_analysis_target,
+)
+
+
+def _synthetic_index_registry() -> IndexRegistry:
+    """STK-10 Zone A: TW edition registers no indices by default (bundled
+    stocks.index.json is TW stock/ETF only), so index-routing contracts
+    inject this synthetic registry at the parser entry points."""
+    return IndexRegistry([
+        IndexEntry(
+            bare_code="000016", exchange="SH", canonical_id="sh000016",
+            display_name="上證50", aliases=("000016.SH",),
+        ),
+        IndexEntry(
+            bare_code="930955", exchange="CSI", canonical_id="csi930955",
+            display_name="紅利低波100", aliases=("930955.CSI",),
+        ),
+    ])
+
+
+@contextmanager
+def _synthetic_index_routing():
+    registry = _synthetic_index_registry()
+
+    def parse_with_registry(code, registry_arg=None):
+        return _real_parse_analysis_target(code, registry=registry)
+
+    with patch(
+        "data_provider.base.parse_analysis_target", parse_with_registry
+    ), patch(
+        "data_provider.efinance_fetcher.parse_analysis_target",
+        parse_with_registry,
+    ), patch(
+        "src.services.stock_list_parser.parse_analysis_target",
+        parse_with_registry,
+    ):
+        yield
 
 
 def _quote(code: str, price: float = 3000.0) -> UnifiedRealtimeQuote:
     return UnifiedRealtimeQuote(
         code=code,
-        name="上证50",
+        name="上證50",
         price=price,
         change_pct=1.0,
         source=RealtimeSource.TENCENT,
@@ -102,7 +143,9 @@ class IndexRealtimeRoutingTestCase(unittest.TestCase):
         manager = self._manager(
             [_FakeEfinanceFetcher(), akshare, _FakeTickFlowFetcher()]
         )
-        with patch("src.config.get_config", return_value=self._config()):
+        with patch(
+            "src.config.get_config", return_value=self._config()
+        ), _synthetic_index_routing():
             quote = manager.get_realtime_quote("sh000016")
         self.assertIsNotNone(quote)
         self.assertEqual(quote.code, "sh000016")
@@ -114,7 +157,9 @@ class IndexRealtimeRoutingTestCase(unittest.TestCase):
         efinance = _FakeEfinanceFetcher()
         tickflow = _FakeTickFlowFetcher()
         manager = self._manager([efinance, akshare, tickflow])
-        with patch("src.config.get_config", return_value=self._config()):
+        with patch(
+            "src.config.get_config", return_value=self._config()
+        ), _synthetic_index_routing():
             quote = manager.get_realtime_quote("sh000016")
         self.assertIsNone(quote)
         self.assertEqual(
@@ -127,7 +172,9 @@ class IndexRealtimeRoutingTestCase(unittest.TestCase):
         akshare = _FakeAkshareFetcher()
         efinance = _FakeEfinanceFetcher()
         manager = self._manager([efinance, akshare, _FakeTickFlowFetcher()])
-        with patch("src.config.get_config", return_value=self._config()):
+        with patch(
+            "src.config.get_config", return_value=self._config()
+        ), _synthetic_index_routing():
             quote = manager.get_realtime_quote("csi930955")
         self.assertIsNone(quote)
         self.assertEqual(efinance.calls, ["csi930955"])
@@ -169,13 +216,13 @@ class IndexRealtimeRoutingTestCase(unittest.TestCase):
         manager = self._manager([tickflow])
         with patch(
             "src.config.get_config", return_value=self._config("tickflow,tencent")
-        ):
+        ), _synthetic_index_routing():
             manager.prefetch_realtime_quotes(
-                ["sh000016", "600519", "000001", "AAPL", "hk00700"]
+                ["sh000016", "2330.TW", "000001", "AAPL", "hk00700"]
             )
         self.assertEqual(
             tickflow.prefetch_calls[0][0],
-            ["sh000016", "600519", "000001", "AAPL", "HK00700"],
+            ["sh000016", "2330.TW", "000001", "AAPL", "HK00700"],
         )
 
 
@@ -197,28 +244,32 @@ class HistoryCodeCandidatesIndexTestCase(unittest.TestCase):
     def test_index_canonical_bucket_preserved(self):
         from src.services.history_loader import _history_code_candidates as hc
 
-        candidates, normalized = hc("sh000016")
+        with _synthetic_index_routing():
+            candidates, normalized = hc("sh000016")
         self.assertEqual(normalized, "sh000016")
         self.assertIn("sh000016", candidates)
 
-        candidates, normalized = hc("csi930955")
+        with _synthetic_index_routing():
+            candidates, normalized = hc("csi930955")
         self.assertEqual(normalized, "csi930955")
         self.assertIn("csi930955", candidates)
 
     def test_stock_candidates_unchanged(self):
         from src.services.history_loader import _history_code_candidates as hc
 
-        _, normalized = hc("600519")
-        self.assertEqual(normalized, "600519")
+        _, normalized = hc("2330.TW")
+        self.assertEqual(normalized, "2330.TW")
         _, normalized = hc("1810.HK")
         self.assertEqual(normalized, "HK01810")
 
     def test_data_tools_candidates_preserve_index_canonical(self):
         from src.agent.tools.data_tools import _history_code_candidates as dc
 
-        _, normalized = dc("sh000016")
+        with _synthetic_index_routing():
+            _, normalized = dc("sh000016")
         self.assertEqual(normalized, "sh000016")
-        _, normalized = dc("csi930955")
+        with _synthetic_index_routing():
+            _, normalized = dc("csi930955")
         self.assertEqual(normalized, "csi930955")
 
 
@@ -244,7 +295,7 @@ class EfinanceIndexQuoteTestCase(unittest.TestCase):
                         "f47": 45323454,
                         "f48": 140152858404.0,
                         "f57": "000016",
-                        "f58": "上证50",
+                        "f58": "上證50",
                         "f60": 2875.51,
                         "f168": 0.28,
                         "f169": 29.57,
@@ -254,10 +305,11 @@ class EfinanceIndexQuoteTestCase(unittest.TestCase):
                 }
             ),
         )
-        quote = self._fetcher().get_index_realtime_quote("sh000016")
+        with _synthetic_index_routing():
+            quote = self._fetcher().get_index_realtime_quote("sh000016")
         self.assertIsNotNone(quote)
         self.assertEqual(quote.code, "sh000016")
-        self.assertEqual(quote.name, "上证50")
+        self.assertEqual(quote.name, "上證50")
         self.assertEqual(quote.price, 2905.08)
         self.assertEqual(quote.source, RealtimeSource.EFINANCE)
         self.assertEqual(mock_get.call_args.kwargs["params"]["secid"], "1.000016")
@@ -267,22 +319,23 @@ class EfinanceIndexQuoteTestCase(unittest.TestCase):
         mock_get.return_value = MagicMock(
             status_code=200,
             json=MagicMock(
-                return_value={"data": {"f43": 11365.47, "f58": "红利低波100"}}
+                return_value={"data": {"f43": 11365.47, "f58": "紅利低波100"}}
             ),
         )
-        quote = self._fetcher().get_index_realtime_quote("csi930955")
+        with _synthetic_index_routing():
+            quote = self._fetcher().get_index_realtime_quote("csi930955")
         self.assertIsNotNone(quote)
         self.assertEqual(quote.price, 11365.47)
         self.assertEqual(mock_get.call_args.kwargs["params"]["secid"], "2.930955")
 
     def test_non_index_returns_none(self):
-        self.assertIsNone(self._fetcher().get_index_realtime_quote("600519"))
+        self.assertIsNone(self._fetcher().get_index_realtime_quote("2330.TW"))
 
     def test_get_realtime_quote_delegates_index(self):
         fetcher = self._fetcher()
         with patch.object(
             fetcher, "get_index_realtime_quote", return_value=_quote("sh000016")
-        ) as mock_idx:
+        ) as mock_idx, _synthetic_index_routing():
             quote = fetcher.get_realtime_quote("sh000016")
         mock_idx.assert_called_once_with("sh000016")
         self.assertIsNotNone(quote)

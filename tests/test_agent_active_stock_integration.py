@@ -11,8 +11,24 @@ from sqlalchemy import event, inspect, text
 
 from src.agent.stock_scope import extract_stock_codes
 from src.config import Config
-from src.services.stock_list_parser import IndexRegistry
+from src.services.stock_list_parser import IndexEntry, IndexRegistry
 from src.storage import ChatSessionStateConflict, DatabaseManager
+
+
+def _synthetic_index_registry():
+    """STK-10 Zone A: TW edition registers no indices by default (bundled
+    stocks.index.json is TW stock/ETF only), so index-identity contracts
+    inject this synthetic registry instead of default_index_registry()."""
+    return IndexRegistry([
+        IndexEntry(
+            bare_code="000001", exchange="SH", canonical_id="sh000001",
+            display_name="上證指數", aliases=("000001.SH",),
+        ),
+        IndexEntry(
+            bare_code="000016", exchange="SH", canonical_id="sh000016",
+            display_name="上證50", aliases=("000016.SH",),
+        ),
+    ])
 
 
 @pytest.fixture(autouse=True)
@@ -37,14 +53,14 @@ def chat_stock_index(tmp_path, monkeypatch):
         return [code, display, name, "fixture", "fx", aliases or [], market, kind, True, 1]
 
     payload = [
-        row("600519.SH", "600519", "贵州茅台", aliases=["茅台", "SH600519"]),
-        row("300750.SZ", "300750", "宁德时代"),
-        row("000001.SZ", "000001", "平安银行"),
-        row("sh000001", "sh000001", "上证指数", kind="index", aliases=["000001.SH"]),
-        row("688981.SH", "688981", "中芯国际"),
-        row("00981.HK", "00981", "中芯国际", market="HK"),
-        row("005930.KS", "005930.KS", "三星电子", market="KR"),
-        row("AAPL", "AAPL", "苹果", market="US"),
+        row("600519.SH", "600519", "貴州茅台", aliases=["茅台", "SH600519"]),
+        row("300750.SZ", "300750", "寧德時代"),
+        row("000001.SZ", "000001", "平安銀行"),
+        row("sh000001", "sh000001", "上證指數", kind="index", aliases=["000001.SH"]),
+        row("688981.SH", "688981", "中芯國際"),
+        row("00981.HK", "00981", "中芯國際", market="HK"),
+        row("005930.KS", "005930.KS", "三星電子", market="KR"),
+        row("AAPL", "AAPL", "蘋果", market="US"),
     ]
     path = tmp_path / "stocks.index.json"
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -59,8 +75,8 @@ def test_chat_name_lookup_reuses_valid_selected_payload_and_excludes_code_aliase
     from src.data.stock_index_loader import get_chat_stock_lookup
 
     lookup = get_chat_stock_lookup()
-    assert lookup["names"]["茅台"] == (("600519.SH", "贵州茅台", "stock"),)
-    assert len(lookup["names"]["中芯国际"]) == 2
+    assert lookup["names"]["茅台"] == (("600519.SH", "貴州茅台", "stock"),)
+    assert len(lookup["names"]["中芯國際"]) == 2
     assert "sh600519" not in lookup["names"]
     assert "000001.sh" not in lookup["names"]
     assert lookup["index_rows"][0][0] == "sh000001"
@@ -340,11 +356,11 @@ def test_convergence_real_news_handler_ignores_model_subject_name(db, chat_stock
         is_available=True, search_stock_news=search,
     ))
     result = execution.execute_runner_tool_call(
-        tool_call=SimpleNamespace(name="search_stock_news", arguments={"stock_code": "600519", "stock_name": "宁德时代"}),
+        tool_call=SimpleNamespace(name="search_stock_news", arguments={"stock_code": "600519", "stock_name": "寧德時代"}),
         tool_registry=get_tool_registry(), stock_scope=turn.stock_scope,
     )
     assert result[5] is None and result[2] is True
-    assert calls == [("600519", "贵州茅台")]
+    assert calls == [("600519", "貴州茅台")]
 
 
 @pytest.mark.parametrize("message, expected", [
@@ -383,7 +399,7 @@ def test_convergence_casefold_name_expansion_maps_back_to_nfkc_coordinates(chat_
 
 @pytest.mark.parametrize("message,expected", [
     ("茅台现在适合买入吗？", "600519"),
-    ("波浪理论看宁德时代", "300750"),
+    ("波浪理论看寧德時代", "300750"),
 ])
 def test_convergence_existing_web_stock_prompts_still_confirm_via_real_api(actual_chat_api, db, message, expected):
     client, requests, _config = actual_chat_api
@@ -614,11 +630,11 @@ def test_direction_repeat_and_aspect_followups_reach_real_chat_api(action_chat_a
     ("从600519改看300750或未确认对象", "600519", "sh600519", "stock", {"600519"}, True),
     ("从600519改看300750，顺带提到000001", "300750", "sz300750", "stock", {"300750"}, False),
     ("从600519改看300750，比较000001的走势", "300750", "sz300750", "stock", {"300750"}, False),
-    ("从茅台改看宁德时代", "300750", "sz300750", "stock", {"300750"}, False),
-    ("从宁德时代改看宁德时代", "300750", "sz300750", "stock", {"300750"}, False),
+    ("从茅台改看寧德時代", "300750", "sz300750", "stock", {"300750"}, False),
+    ("从寧德時代改看寧德時代", "300750", "sz300750", "stock", {"300750"}, False),
     ("从sh000001改看005930.KS", "005930.KS", "005930.KS", "stock", {"005930.KS"}, False),
     ("从600519改看sh000001", "sh000001", "sh000001", "index", {"sh000001"}, False),
-    ("比较600519和宁德时代，是否改看300750", "600519", "sh600519", "stock", {"600519", "300750"}, False),
+    ("比较600519和寧德時代，是否改看300750", "600519", "sh600519", "stock", {"600519", "300750"}, False),
 ])
 def test_action_relation_does_not_choose_last_or_expand_incidental_scope(
     action_chat_api, db, arch, message, code, canonical, asset_type, allowed, clarify,
@@ -702,21 +718,21 @@ def test_objectless_action_distinguishes_general_knowledge_and_dependent_followu
     (["分析600519", "不要改看300750，继续分析600519", "风险呢"], "600519", 0),
     (["分析600519", "是否改看300750？", "风险呢"], "600519", 0),
     (["分析600519", "他说“改看300750”", "风险呢"], "600519", 0),
-    (["分析600519", "600519，改看宁德时代", "风险呢"], None, None),
-    (["分析300750", "300750，改看宁德时代", "风险呢"], "300750", 0),
+    (["分析600519", "600519，改看寧德時代", "风险呢"], None, None),
+    (["分析300750", "300750，改看寧德時代", "风险呢"], "300750", 0),
     (["600519，分析茅台", "风险呢"], None, None),
     (["分析600519", "改看未能确认的新对象", "风险呢"], None, None),
     (["分析600519", "改看未能确认的新对象", "风险呢", "分析300750"], "300750", 3),
-    (["分析600519", "改看宁德时代", "看看近期走势", "风险呢"], None, None),
-    (["分析600519", "分析宁德时代", "风险呢"], None, None),
-    (["分析宁德时代", "风险呢"], None, None),
-    (["分析600519", "改看宁德时代", "分析一下财务状况", "分析300750"], "300750", 3),
+    (["分析600519", "改看寧德時代", "看看近期走势", "风险呢"], None, None),
+    (["分析600519", "分析寧德時代", "风险呢"], None, None),
+    (["分析寧德時代", "风险呢"], None, None),
+    (["分析600519", "改看寧德時代", "分析一下财务状况", "分析300750"], "300750", 3),
     (["分析600519", "从600519改看300750", "从600519改看300750", "风险呢"], "300750", 2),
     (["分析300750", "把600519换成300750", "风险呢"], "300750", 1),
     (["从600519改看300750", "风险呢"], "300750", 0),
     (["分析sh000001", "从sh000001改看005930.KS", "风险呢"], "005930.KS", 1),
     (["分析600519", "从600519改看300750或000001", "风险呢"], None, None),
-    (["分析600519", "比较600519和宁德时代", "风险呢"], "600519", 0),
+    (["分析600519", "比较600519和寧德時代", "风险呢"], "600519", 0),
     (["比较600519和300750", "风险呢"], None, None),
 ])
 def test_action_legacy_recovery_real_get_is_read_only_and_next_accept_is_atomic(
@@ -748,11 +764,11 @@ def test_action_legacy_recovery_real_get_is_read_only_and_next_accept_is_atomic(
 
 @pytest.mark.parametrize("history, expected", [
     (["分析600519", "风险呢"], "600519"),
-    (["分析600519", "改看宁德时代", "风险呢"], None),
+    (["分析600519", "改看寧德時代", "风险呢"], None),
     (["分析600519", "改看不认识的公司", "风险呢"], None),
-    (["分析600519", "改看宁德时代", "和000001比较", "风险呢"], None),
-    (["分析600519", "改看宁德时代", "分析300750", "风险呢"], "300750"),
-    (["分析600519", "分析风险", "看看风险", "分析一下这只股票的风险", "和宁德时代比较"], "600519"),
+    (["分析600519", "改看寧德時代", "和000001比较", "风险呢"], None),
+    (["分析600519", "改看寧德時代", "分析300750", "风险呢"], "300750"),
+    (["分析600519", "分析风险", "看看风险", "分析一下这只股票的风险", "和寧德時代比较"], "600519"),
     (["比较600519和300750", "风险呢"], None),
     (["分析sh000001", "风险呢"], "sh000001"),
 ])
@@ -783,12 +799,12 @@ def test_service_accepts_unique_names_but_not_client_hints_and_preserves_followu
     assert hinted.active_stock_context is None and hinted.clarification
     accepted_hint = service.commit_user_turn(hinted)
     assert accepted_hint["active_stock_context"] is None
-    named = _resolve(service, "service-names", "分析贵州茅台", [])
+    named = _resolve(service, "service-names", "分析貴州茅台", [])
     assert named.active_stock_context["canonical_id"] == "sh600519"
-    assert named.active_stock_context["stock_name"] == "贵州茅台"
+    assert named.active_stock_context["stock_name"] == "貴州茅台"
     accepted = service.commit_user_turn(named)
     maintained = _resolve(service, "service-names", "风险呢", context={
-        "stock_code": "300750", "stock_name": "宁德时代", "previous_price": 99,
+        "stock_code": "300750", "stock_name": "寧德時代", "previous_price": 99,
         "previous_analysis_summary": "wrong object", "report_language": "en",
     })
     assert maintained.active_stock_context == accepted["active_stock_context"]
@@ -806,11 +822,11 @@ def test_service_name_ambiguity_conflicting_hint_and_explicit_code_priority(db, 
     from src.services.agent_chat_session_service import AgentChatSessionService
 
     service = AgentChatSessionService(db)
-    ambiguous = _resolve(service, "names-ambiguous", "分析中芯国际")
+    ambiguous = _resolve(service, "names-ambiguous", "分析中芯國際")
     assert ambiguous.active_stock_context is None and ambiguous.clarification
-    conflict = _resolve(service, "names-ambiguous", "分析宁德时代", context={"stock_code": "600519"})
+    conflict = _resolve(service, "names-ambiguous", "分析寧德時代", context={"stock_code": "600519"})
     assert conflict.active_stock_context is None and conflict.clarification
-    explicit = _resolve(service, "names-ambiguous", "分析688981中芯国际", context={"stock_code": "600519"})
+    explicit = _resolve(service, "names-ambiguous", "分析688981中芯國際", context={"stock_code": "600519"})
     assert explicit.clarification is None
     assert explicit.active_stock_context["canonical_id"] == "sh688981"
 
@@ -825,7 +841,7 @@ def test_service_compare_does_not_select_or_switch_main_object(db, chat_stock_in
     assert first.stock_scope.strict and not first.effective_context.get("stock_code")
     service.commit_user_turn(first)
     service.commit_user_turn(_resolve(service, "service-compare", "分析600519"))
-    compare = _resolve(service, "service-compare", "和宁德时代比较")
+    compare = _resolve(service, "service-compare", "和寧德時代比较")
     assert compare.active_stock_context["stock_code"] == "600519"
     assert compare.stock_scope.allowed_stock_codes == {"600519", "300750"}
     service.commit_user_turn(compare)
@@ -846,7 +862,7 @@ def test_service_detail_invalidates_bypass_without_writing_then_accepts_null_or_
     assert next_turn.clarification and next_turn.active_stock_context is None
     cleared = service.commit_user_turn(next_turn)
     assert cleared["active_stock_context"] is None and cleared["selected_skill_ids"] == []
-    confirmed = service.commit_user_turn(_resolve(service, "service-bypass", "分析宁德时代"))
+    confirmed = service.commit_user_turn(_resolve(service, "service-bypass", "分析寧德時代"))
     assert confirmed["active_stock_context"]["stock_code"] == "300750"
 
 
@@ -890,7 +906,7 @@ def test_real_factory_prepare_acceptance_and_late_result_keep_turn_scope(db, cha
     assert turn.prepared.stock_scope.strict
     assert [message["content"] for message in db.get_conversation_messages("factory-accepted")] == ["分析600519"]
     # Later accepted B cannot change A's prepared scope or A's late terminal fact.
-    second = service.commit_user_turn(service.prepare_session_turn(config, "factory-accepted", "改看宁德时代"))
+    second = service.commit_user_turn(service.prepare_session_turn(config, "factory-accepted", "改看寧德時代"))
     result = executor.execute_turn(turn)
     assert result.success
     assert requests[0].stock_scope.identities[0].canonical_id == "sh600519"
@@ -1062,7 +1078,7 @@ def test_actual_chat_api_explicit_empty_skills_uses_builtin_not_config_default(a
 def test_actual_chat_api_state_payload_matches_detail_and_hides_private_sources(actual_chat_api, db, stream):
     client, requests, _config = actual_chat_api
     response = client.post("/api/v1/agent/chat" + ("/stream" if stream else ""), json={
-        "session_id": "api-state", "message": "分析宁德时代", "skills": [],
+        "session_id": "api-state", "message": "分析寧德時代", "skills": [],
     })
     assert response.status_code == 200
     payload = response.json() if not stream else next(
@@ -1072,7 +1088,7 @@ def test_actual_chat_api_state_payload_matches_detail_and_hides_private_sources(
     for key in ("active_stock_context", "session_generation", "session_state_version", "session_state"):
         assert payload[key] == detail[key]
     assert payload["active_stock_context"] == {
-        "stock_code": "300750", "canonical_id": "sz300750", "asset_type": "stock", "stock_name": "宁德时代",
+        "stock_code": "300750", "canonical_id": "sz300750", "asset_type": "stock", "stock_name": "寧德時代",
     }
     assert payload["session_state_version"] == 1
     assert len(requests) == 1
@@ -1189,7 +1205,7 @@ def test_actual_chat_api_prepare_or_insert_failure_cannot_partially_accept(
         event.listen(db._engine, "before_cursor_execute", insert_failure)
     try:
         response = client.post("/api/v1/agent/chat" + ("/stream" if stream else ""), json={
-            "session_id": "api-failure", "message": "改看宁德时代", "skills": [],
+            "session_id": "api-failure", "message": "改看寧德時代", "skills": [],
             "session_generation": before["session_generation"],
         })
     finally:
@@ -1662,14 +1678,13 @@ def test_context_uses_injected_database_and_original_trace_snapshot(db, monkeypa
 
 def test_chat_tokens_preserve_identity_until_parser():
     from src.agent.stock_scope import StockIdentity, extract_stock_code_tokens
-    from src.services.stock_list_parser import default_index_registry
 
-    tokens = extract_stock_code_tokens("比较510300、159915、005930.KS、sh000001与000001")
-    assert tokens == ["510300", "159915", "005930.KS", "sh000001", "000001"]
-    registry = default_index_registry()
+    tokens = extract_stock_code_tokens("比较0050.TW、2330.TW、005930.KS、sh000001与000001")
+    assert tokens == ["0050.TW", "2330.TW", "005930.KS", "sh000001", "000001"]
+    registry = _synthetic_index_registry()
     identities = [StockIdentity.from_code(token, registry) for token in tokens]
     assert [(identity.canonical_id, identity.asset_type) for identity in identities] == [
-        ("sh510300", "stock"), ("sz159915", "stock"), ("005930.KS", "stock"),
+        ("0050.TW", "stock"), ("2330.TW", "stock"), ("005930.KS", "stock"),
         ("sh000001", "index"), ("sz000001", "stock"),
     ]
     assert identities[2].stock_code == "005930.KS"
@@ -1682,9 +1697,9 @@ def test_strict_guard_rejects_changed_registry_before_handler_or_cache(monkeypat
     from src.agent.tool_surface import ToolSurface
     from src.agent.tools.execution import ToolAccessContext, _build_tool_cache_key
     from src.agent.tools.registry import ToolDefinition, ToolParameter, ToolPolicy, ToolRegistry
-    from src.services.stock_list_parser import IndexEntry, default_index_registry
+    from src.services.stock_list_parser import IndexEntry
 
-    identity = StockIdentity.from_code("sh000001", default_index_registry())
+    identity = StockIdentity.from_code("sh000001", _synthetic_index_registry())
     scope = StockScope(expected_stock_code=identity.stock_code,
                        allowed_stock_codes={identity.stock_code}, strict=True, identities=(identity,))
     called = []
@@ -1717,9 +1732,7 @@ def test_real_runner_guard_cache_and_handler_helpers_share_typed_identity(monkey
     from src.agent.tools.data_tools import _history_code_candidates
     from src.agent.tools.registry import ToolDefinition, ToolParameter, ToolPolicy, ToolRegistry
     from src.agent.tools.search_tools import _canonical_search_code, _resolve_search_subject
-    from src.services.stock_list_parser import default_index_registry
-
-    registered = default_index_registry()
+    registered = _synthetic_index_registry()
     index = StockIdentity.from_code("sh000001", registered)
     stock = StockIdentity.from_code("000001", registered)
     scope = StockScope(expected_stock_code=index.stock_code, allowed_stock_codes={index.stock_code, stock.stock_code},
@@ -1733,7 +1746,7 @@ def test_real_runner_guard_cache_and_handler_helpers_share_typed_identity(monkey
         assert _history_code_candidates(stock_code) == ([stock_code], stock_code)
         assert _canonical_search_code(stock_code) == stock_code
         if stock_code == index.stock_code:
-            assert _resolve_search_subject(stock_code, "model guessed name") == ("", "上证指数")
+            assert _resolve_search_subject(stock_code, "model guessed name") == ("", "上證指數")
         calls.append(stock_code)
         return {"error": "controlled external response", "retriable": False, "code": stock_code}
 
@@ -1773,7 +1786,7 @@ def test_real_daily_history_read_keeps_guard_identity(db, monkeypatch, token, ch
     from src.agent.tools.registry import ToolRegistry
     from src.services import history_loader, stock_list_parser
 
-    registry = stock_list_parser.default_index_registry()
+    registry = _synthetic_index_registry()
     identity = StockIdentity.from_code(token, registry)
     scope = StockScope(expected_stock_code=identity.stock_code, allowed_stock_codes={identity.stock_code},
                        identities=(identity,), strict=True)
@@ -1832,6 +1845,10 @@ def test_legacy_history_read_preserves_existing_stock_and_index_cache_routes(db,
             {"date": target - timedelta(days=i), "close": price} for i in range(30)
         ]), code, "fixture")
     monkeypatch.setattr(history_loader, "_get_fetcher_manager", lambda: pytest.fail("fresh cache must avoid external fetch"))
+    from src.services import stock_list_parser
+    monkeypatch.setattr(
+        stock_list_parser, "default_index_registry", _synthetic_index_registry
+    )
     # No strict execution context: ordinary Bot/pipeline callers retain their
     # existing parser route, while both buckets are actual SQLite rows.
     for code, price in [("000001", 111), ("sh000001", 333)]:
@@ -1851,7 +1868,7 @@ def test_strict_history_fallback_routes_frozen_target_and_writes_only_index(db, 
     from src.services import history_loader, stock_list_parser
 
     target = date(2026, 10, 6)
-    registry = stock_list_parser.default_index_registry()
+    registry = _synthetic_index_registry()
     identity = StockIdentity.from_code("sh000001", registry)
     stock_bars = pd.DataFrame([{"date": target - timedelta(days=i), "close": 111} for i in range(30)])
     db.save_daily_data(stock_bars, "000001", "fixture")
@@ -2142,19 +2159,19 @@ def test_current_compatibility_cas_checks_latest_anchor_even_at_same_version(db,
 
 @pytest.mark.parametrize("arch", ["single", "multi"])
 @pytest.mark.parametrize("prior, message, expected_main, allowed, clarify", [
-    (None, "比较600519和宁德时代", None, {"600519", "300750"}, False),
-    ("分析600519", "比较600519和宁德时代", "600519", {"600519", "300750"}, False),
+    (None, "比较600519和寧德時代", None, {"600519", "300750"}, False),
+    ("分析600519", "比较600519和寧德時代", "600519", {"600519", "300750"}, False),
     ("分析600519", "从600519改看300750", "300750", {"300750"}, False),
-    (None, "分析688981中芯国际", "688981", {"688981"}, False),
-    (None, "分析中芯国际688981", "688981", {"688981"}, False),
-    (None, "比较600519贵州茅台和300750宁德时代", None, {"600519", "300750"}, False),
-    ("分析600519", "风险呢，顺带提到宁德时代", "600519", {"600519"}, False),
+    (None, "分析688981中芯國際", "688981", {"688981"}, False),
+    (None, "分析中芯國際688981", "688981", {"688981"}, False),
+    (None, "比较600519貴州茅台和300750寧德時代", None, {"600519", "300750"}, False),
+    ("分析600519", "风险呢，顺带提到寧德時代", "600519", {"600519"}, False),
     # v1.0 convergence contract: an explicit background aside cannot affect
     # the ordinary follow-up or expand its scope, regardless of mention count.
     ("分析600519", "风险呢，顺带提到300750和000001", "600519", {"600519"}, False),
     ("分析600519", "300750和600519有什么消息", "600519", {"600519"}, True),
     ("分析600519", "从600519改看300750或000001", "600519", {"600519"}, True),
-    (None, "比较600519和中芯国际", None, set(), True),
+    (None, "比较600519和中芯國際", None, set(), True),
 ])
 def test_resolved_mixed_mentions_and_switch_reach_execution_snapshot(
     db, chat_stock_index, prior, message, expected_main, allowed, clarify, arch,
@@ -2299,22 +2316,25 @@ def bundled_chat_stock_index(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("message,kind,code", [
-    ("请深入分析 长电科技(600584.SH)", "confirm", "600584"),
-    ("长电科技", "confirm", "600584"),
-    ("分析长电", "confirm", "600900"),
-    ("分析长电科技(600900.SH)", "clarify", None),
-    ("分析贵州茅台(600584.SH)", "clarify", None),
-    ("不要分析长电科技", "maintain", None),
-    ("如果上涨，就分析长电科技", "clarify", None),
-    ("他说“分析长电科技”", "clarify", None),
-    ("分析中芯国际", "clarify", None),
-    ("分析中芯国际(688981.SH)", "confirm", "688981"),
-    ("分析中芯国际(00981.HK)", "confirm", "HK00981"),
-    ("比较长电科技和长江电力", "compare", None),
-    ("长电科技和贵州茅台", "clarify", None),
-    ("请深入分析 平安银行(000001.SZ)", "confirm", "000001"),
-    ("请深入分析 中信银行(601998.SH)", "confirm", "601998"),
-    ("请深入分析 京东方A(000725.SZ)", "confirm", "000725"),
+    # STK-10 Zone A: shipped catalogue is TW-only. 元大台灣50正2 (00631L.TW)
+    # embeds the registered name 元大台灣50 (0050.TW); the full name must own
+    # the embedded mention. Compare trigger uses the product-recognised
+    # simplified 比较 (traditional 比較 is not recognised as compare intent).
+    ("請深入分析 元大台灣50正2(00631L.TW)", "confirm", "00631L.TW"),
+    ("元大台灣50正2", "confirm", "00631L.TW"),
+    ("分析元大台灣50", "confirm", "0050.TW"),
+    ("分析元大台灣50正2(0050.TW)", "clarify", None),
+    ("分析主動統一升級50(1216.TW)", "clarify", None),
+    ("不要分析元大台灣50正2", "maintain", None),
+    ("如果上漲，就分析元大台灣50正2", "clarify", None),
+    ("他說「分析元大台灣50正2」", "clarify", None),
+    ("分析台積電", "confirm", "2330.TW"),
+    ("分析台積電(2330.TW)", "confirm", "2330.TW"),
+    ("比较元大台灣50正2和元大台灣50", "compare", None),
+    ("元大台灣50正2和台積電", "clarify", None),
+    ("請深入分析 台積電(2330.TW)", "confirm", "2330.TW"),
+    ("請深入分析 鴻海(2317.TW)", "confirm", "2317.TW"),
+    ("請深入分析 聯發科(2454.TW)", "confirm", "2454.TW"),
 ])
 def test_full_registered_name_owns_embedded_mentions(bundled_chat_stock_index, message, kind, code):
     from src.agent.chat_object_decision import decide_chat_object
@@ -2326,7 +2346,7 @@ def test_full_registered_name_owns_embedded_mentions(bundled_chat_stock_index, m
     if code is not None:
         assert decision.target.identity.stock_code == code
     if kind == "compare":
-        assert {identity.stock_code for identity in decision.participants} == {"600584", "600900"}
+        assert {identity.stock_code for identity in decision.participants} == {"00631L.TW", "0050.TW"}
 
 
 @pytest.fixture
@@ -2338,12 +2358,12 @@ def actual_bundled_chat_api(actual_chat_api, bundled_chat_stock_index):
 
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("message,code", [
-    ("请深入分析 长电科技(600584.SH)", "600584"),
-    ("长电科技", "600584"),
-    ("请深入分析 平安银行(000001.SZ)", "000001"),
-    ("请深入分析 中信银行(601998.SH)", "601998"),
-    ("请深入分析 京东方A(000725.SZ)", "000725"),
-    ("分析长电科技(600900.SH)", None),
+    ("請深入分析 元大台灣50正2(00631L.TW)", "00631L.TW"),
+    ("元大台灣50正2", "00631L.TW"),
+    ("請深入分析 台積電(2330.TW)", "2330.TW"),
+    ("請深入分析 鴻海(2317.TW)", "2317.TW"),
+    ("請深入分析 聯發科(2454.TW)", "2454.TW"),
+    ("分析元大台灣50正2(0050.TW)", None),
 ])
 def test_actual_chat_api_full_name_overlap(actual_bundled_chat_api, stream, message, code):
     client, requests, _config = actual_bundled_chat_api
@@ -2371,15 +2391,15 @@ def test_actual_chat_api_full_name_overlap(actual_bundled_chat_api, stream, mess
 @pytest.mark.parametrize("stream", [False, True])
 def test_actual_chat_api_repeated_full_name_keeps_target(actual_bundled_chat_api, stream):
     client, requests, _config = actual_bundled_chat_api
-    for message in ["请深入分析 长电科技(600584.SH)", "长电科技", "请深入分析 长电科技(600584.SH)"]:
+    for message in ["請深入分析 元大台灣50正2(00631L.TW)", "元大台灣50正2", "請深入分析 元大台灣50正2(00631L.TW)"]:
         response = client.post("/api/v1/agent/chat" + ("/stream" if stream else ""), json={
             "session_id": "repeated-full-name", "message": message, "skills": [],
-            "context": {"stock_code": "600584"},
+            "context": {"stock_code": "00631L.TW"},
         })
         assert response.status_code == 200
         events = [json.loads(line[6:]) for line in response.text.splitlines()
                   if line.startswith("data: ")] if stream else []
         accepted = events[0] if stream else response.json()
-        assert accepted["active_stock_context"]["stock_code"] == "600584"
+        assert accepted["active_stock_context"]["stock_code"] == "00631L.TW"
         assert (events[-1] if stream else response.json())["content"] == "controlled API answer"
     assert len(requests) == 3
