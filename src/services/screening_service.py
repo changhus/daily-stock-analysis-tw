@@ -1551,7 +1551,7 @@ def _has_meaningful_hotspot_route(route: Any) -> bool:
         source = _env_text(item.get("source"))
         if not title and not description:
             continue
-        if source == "fallback" and title == "等待发酵":
+        if source == "fallback" and title in {"等待發酵", "等待发酵"}:
             continue
         return True
     return False
