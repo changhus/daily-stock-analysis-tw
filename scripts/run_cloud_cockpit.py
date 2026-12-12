@@ -1768,7 +1768,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
             logger.warning(
                 "[CloudCockpit] Clearing buy_list: anti_trap_status=%s%s (only ok may pass)",
                 radar_anti_trap_status,
-                "（風控未啟用）" if radar_anti_trap_status == "disabled" else "",
+                " (anti-trap disabled)" if radar_anti_trap_status == "disabled" else "",
             )
             buy_list = []
         sell_list = build_sell_list(
