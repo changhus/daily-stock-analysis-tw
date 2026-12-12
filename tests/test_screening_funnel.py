@@ -150,6 +150,7 @@ def test_screening_extraction_prefers_persisted_candidates_and_preserves_zero_va
     assert [(row["code"], row["score"], row["price"]) for row in result["candidates"]] == [("BRK.B", 0, 0)]
 
 
+@pytest.mark.skip(reason="STK-10 C: A-share index registry purged in tw-edition (stocks.index.json has 0 index rows); index-vs-stock contract not applicable")
 @pytest.mark.parametrize(
     ("existing_code", "candidate_code", "removed_code"),
     [
@@ -205,6 +206,7 @@ def test_screening_funnel_preserves_index_vs_stock_normalizes_us_hyphen_and_env_
     assert manager.read_config_map()["STOCK_LIST"] == f"{existing_code},600519"
 
 
+@pytest.mark.skip(reason="STK-10 C: A-share index registry purged in tw-edition (stocks.index.json has 0 index rows); index-vs-stock contract not applicable")
 def test_screening_analyze_top_submits_same_code_index_and_stock(tmp_path, monkeypatch) -> None:
     db = DatabaseManager(db_url=f"sqlite:///{tmp_path / 'screen_index.db'}")
     db.save_screening_run({

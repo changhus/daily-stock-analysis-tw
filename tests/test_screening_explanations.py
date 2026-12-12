@@ -51,7 +51,7 @@ def test_strategy_explanations_use_scorer_fallback_when_all_weights_are_zero() -
 def test_real_zero_quote_change_is_preserved_as_observed_evidence() -> None:
     candidate = {
         "rank": 1,
-        "reason": "通过价值和流动性筛选",
+        "reason": "通過價值和流動性篩選",
         "factor_scores": {"value": 90.0},
         "dsa_context": {"quote": {"change_pct": 0.0}},
         "dsa_news": [],
@@ -91,7 +91,7 @@ def test_stale_or_partial_quote_is_not_presented_as_current_observed_evidence() 
 def test_top_level_zero_without_quote_provenance_is_not_presented_as_current_evidence() -> None:
     candidate = {
         "rank": 2,
-        "reason": "本地因子入选",
+        "reason": "本地因子入選",
         "change_pct": 0.0,
         "amount": 0.0,
         "factor_scores": {},
@@ -152,7 +152,7 @@ def test_top_factors_only_use_weighted_strategy_contributors() -> None:
 def test_fallback_reason_uses_the_same_strategy_weights_as_top_factors() -> None:
     candidate = _normalize_candidate(
         {
-            "code": "600519",
+            "code": "2330",
             "factor_scores": {"topic_alignment": 99.0, "value": 70.0, "momentum": 90.0},
         },
         1,
@@ -173,8 +173,8 @@ def test_fallback_reason_uses_the_same_strategy_weights_as_top_factors() -> None
 def test_llm_reason_does_not_replace_the_observed_local_selection_fallback() -> None:
     candidate = {
         "rank": 4,
-        "reason": "模型认为催化充足",
-        "llm_thesis": "模型认为催化充足",
+        "reason": "模型認為催化充足",
+        "llm_thesis": "模型認為催化充足",
         "factor_scores": {},
         "dsa_context": {},
         "dsa_news": [],
@@ -185,7 +185,7 @@ def test_llm_reason_does_not_replace_the_observed_local_selection_fallback() -> 
 
     assert [item["quality"] for item in result["why_selected"]] == ["inferred", "observed"]
     assert result["why_selected"][1]["code"] == "selection_outcome"
-    assert result["why_selected"][1]["text"] == "已进入当前选股候选结果"
+    assert result["why_selected"][1]["text"] == "已進入當前選股候選結果"
     assert result["explanation_quality"]["why_selected"] == "partial"
 
 
@@ -244,23 +244,23 @@ def test_llm_risk_summary_stays_inferred_and_keeps_rank_fallback() -> None:
 
 def test_risk_summary_is_not_promoted_to_selection_reason_when_reason_is_missing() -> None:
     candidate = _normalize_candidate({
-        "code": "600519",
-        "risk_summary": "估值过高",
+        "code": "2330",
+        "risk_summary": "估值過高",
         "factor_scores": {},
     }, 1)
 
     result = _attach_candidate_explanations(candidate)
 
-    assert candidate["risk_summary"] == "估值过高"
+    assert candidate["risk_summary"] == "估值過高"
     assert candidate["reason"] == ""
     assert [item["code"] for item in result["why_selected"]] == ["selection_outcome"]
-    assert all("估值过高" not in item["text"] for item in result["why_selected"])
+    assert all("估值過高" not in item["text"] for item in result["why_selected"])
 
 
 def test_post_analyzer_summary_keeps_inferred_provenance() -> None:
     candidate = _normalize_candidate({
-        "code": "600519",
-        "post_analysis_summaries": {"dsa": "模型生成的后分析摘要"},
+        "code": "2330",
+        "post_analysis_summaries": {"dsa": "模型生成的後分析摘要"},
         "factor_scores": {},
     }, 1)
 
@@ -275,8 +275,8 @@ def test_post_analyzer_summary_keeps_inferred_provenance() -> None:
 
 def test_local_scorecard_summary_keeps_observed_provenance() -> None:
     candidate = _normalize_candidate({
-        "code": "600519",
-        "post_analysis_summaries": {"scorecard": "本地因子计分摘要"},
+        "code": "2330",
+        "post_analysis_summaries": {"scorecard": "本地因子計分摘要"},
         "factor_scores": {},
     }, 1)
 
@@ -290,10 +290,10 @@ def test_local_scorecard_summary_keeps_observed_provenance() -> None:
 
 def test_scorecard_using_llm_fields_keeps_inferred_provenance() -> None:
     candidate = _normalize_candidate({
-        "code": "600519",
-        "post_analysis_summaries": {"scorecard": "本地评分叠加模型风险"},
+        "code": "2330",
+        "post_analysis_summaries": {"scorecard": "本地評分疊加模型風險"},
         "llm_confidence": 0.8,
-        "llm_risks": ["模型风险"],
+        "llm_risks": ["模型風險"],
         "factor_scores": {},
     }, 1)
 
@@ -307,11 +307,11 @@ def test_scorecard_using_llm_fields_keeps_inferred_provenance() -> None:
 
 def test_explicit_reason_keeps_distinct_post_analysis_summaries() -> None:
     candidate = _normalize_candidate({
-        "code": "600519",
-        "ranking_reason": "量价和质量因子排名靠前",
+        "code": "2330",
+        "ranking_reason": "量價和品質因子排名靠前",
         "post_analysis_summaries": {
-            "scorecard": "本地因子计分摘要",
-            "dsa": "模型补充的新闻风险摘要",
+            "scorecard": "本地因子計分摘要",
+            "dsa": "模型補充的新聞風險摘要",
         },
         "factor_scores": {},
     }, 1)
@@ -323,16 +323,16 @@ def test_explicit_reason_keeps_distinct_post_analysis_summaries() -> None:
         "post_analysis_summary",
         "post_analysis_summary",
     ]
-    assert result["why_selected"][0]["text"] == "量价和质量因子排名靠前"
+    assert result["why_selected"][0]["text"] == "量價和品質因子排名靠前"
     assert result["why_selected"][1] == {
         "code": "post_analysis_summary",
-        "text": "本地因子计分摘要",
+        "text": "本地因子計分摘要",
         "source": "post_analyzer:scorecard",
         "quality": "observed",
     }
     assert result["why_selected"][2] == {
         "code": "post_analysis_summary",
-        "text": "模型补充的新闻风险摘要",
+        "text": "模型補充的新聞風險摘要",
         "source": "post_analyzer:dsa",
         "quality": "inferred",
     }
@@ -349,9 +349,9 @@ def test_reranked_pick_keeps_llm_reason_and_completed_analyzer_summary(
     monkeypatch, analyzer: str, confidence: float | None, quality: str,
 ) -> None:
     picks = [
-        Pick(rank=1, code="600519", name="Original leader", final_score=85, screen_score=85),
+        Pick(rank=1, code="2330", name="Original leader", final_score=85, screen_score=85),
         Pick(
-            rank=2, code="000001", name="Promoted pick", final_score=84, screen_score=84,
+            rank=2, code="2317", name="Promoted pick", final_score=84, screen_score=84,
             ranking_reason="LLM ranking reason", llm_confidence=confidence,
             factor_scores={"value": 90, "stability": 80},
         ),
@@ -364,13 +364,14 @@ def test_reranked_pick_keeps_llm_reason_and_completed_analyzer_summary(
             body = {
                 "summary": "DSA completed summary",
                 "report": {"summary": {
-                    "operation_advice": "买入" if json["stock_code"] == "000001" else "中性",
+                    # Upstream DSA advice values are keyed in simplified Chinese (_ADVICE_SCORE_MAP).
+                    "operation_advice": "买入" if json["stock_code"] == "2317" else "中性",
                 }},
             }
         else:
             body = {"ranked": [
                 {"code": pick["code"], "summary": "External completed summary",
-                 "score_delta": 3 if pick["code"] == "000001" else 0}
+                 "score_delta": 3 if pick["code"] == "2317" else 0}
                 for pick in json["candidates"]
             ]}
         return Mock(json=Mock(return_value=body))
@@ -386,7 +387,7 @@ def test_reranked_pick_keeps_llm_reason_and_completed_analyzer_summary(
 
     assert degradation == []
     promoted = analyzed[0]
-    assert promoted.code == "000001"
+    assert promoted.code == "2317"
     assert promoted.rank == 1
     assert promoted.final_score > 85
     assert promoted.post_analysis_status[analyzer] == "completed"
@@ -403,10 +404,10 @@ def test_reranked_pick_keeps_llm_reason_and_completed_analyzer_summary(
 
 def test_post_analysis_summary_matching_explicit_reason_is_not_duplicated() -> None:
     candidate = _normalize_candidate({
-        "code": "600519",
-        "reason": "同一条后分析摘要",
+        "code": "2330",
+        "reason": "同一條後分析摘要",
         "post_analysis_summaries": {
-            "scorecard": "同一条后分析摘要",
+            "scorecard": "同一條後分析摘要",
         },
         "factor_scores": {},
     }, 1)
@@ -414,7 +415,7 @@ def test_post_analysis_summary_matching_explicit_reason_is_not_duplicated() -> N
     result = _attach_candidate_explanations(candidate)
 
     assert [item["text"] for item in result["why_selected"]] == [
-        "同一条后分析摘要",
+        "同一條後分析摘要",
     ]
 
 
@@ -430,8 +431,8 @@ def test_summaryless_score_change_survives_normalization(
     analyzer: str, llm_inputs: dict, quality: str, wrapped: bool, delta: float,
 ) -> None:
     payload = {
-        "code": "000001",
-        "ranking_reason": "独立排名理由",
+        "code": "2317",
+        "ranking_reason": "獨立排名理由",
         "post_analysis_status": {analyzer: "completed"},
         "post_analysis_score_deltas": {analyzer: delta},
         "post_analysis_summaries": {analyzer: "   "},
@@ -447,10 +448,10 @@ def test_summaryless_score_change_survives_normalization(
                           if item["source"] == f"post_analyzer:{analyzer}"]
         assert analyzer_items == [{
             "code": "post_analysis_score_delta",
-            "text": f"{analyzer} 后分析已完成，评分调整 {delta:+g}（未提供摘要）",
+            "text": f"{analyzer} 後分析已完成，評分調整 {delta:+g}（未提供摘要）",
             "source": f"post_analyzer:{analyzer}", "quality": quality, "value": delta,
         }]
-        assert any(item["text"] == "独立排名理由" for item in result["why_selected"])
+        assert any(item["text"] == "獨立排名理由" for item in result["why_selected"])
         candidate = _normalize_candidate(result, 1)
 
 
@@ -471,7 +472,7 @@ def test_score_change_explanation_requires_completed_nonzero_delta_without_summa
     status, delta, summary, expected_codes,
 ) -> None:
     payload = {
-        "code": "000001",
+        "code": "2317",
         "post_analysis_status": {"external_http": status},
         "post_analysis_score_deltas": {"external_http": delta},
     }
@@ -484,7 +485,7 @@ def test_score_change_explanation_requires_completed_nonzero_delta_without_summa
 
 def test_risk_level_is_not_promoted_to_selection_reason() -> None:
     candidate = _normalize_candidate({
-        "code": "600519",
+        "code": "2330",
         "risk_level": "high",
         "industry": "白酒",
         "factor_scores": {},
@@ -494,7 +495,7 @@ def test_risk_level_is_not_promoted_to_selection_reason() -> None:
 
     assert candidate["reason"] == ""
     assert [item["code"] for item in result["why_selected"]] == ["selection_outcome"]
-    assert "风险" not in result["why_selected"][0]["text"]
+    assert "風險" not in result["why_selected"][0]["text"]
 
 
 def test_stale_or_undated_events_are_not_why_now_evidence() -> None:
@@ -597,15 +598,15 @@ def test_recent_relative_provider_date_is_observed_why_now_evidence() -> None:
 
 @pytest.mark.parametrize("rationale", [
     {"reason": "排序理由"},
-    {"thesis": "独立论点"},
-    {"reason": "排序理由", "thesis": "独立论点"},
+    {"thesis": "獨立論點"},
+    {"reason": "排序理由", "thesis": "獨立論點"},
     {"reason": "同一理由", "thesis": "同一理由"},
-    {"risk": "只应显示在风险区"},
+    {"risk": "只應顯示在風險區"},
 ])
 def test_accepted_ranker_rationale_survives_as_individual_inferred_items(rationale) -> None:
-    original = Pick(rank=1, code="600519", name="测试", final_score=80, screen_score=80)
+    original = Pick(rank=1, code="2330", name="測試", final_score=80, screen_score=80)
     parsed = _parse_ranking_response_detail(
-        json.dumps({"ranked": [{"code": "600519", "llm_score": 90, **rationale}]}),
+        json.dumps({"ranked": [{"code": "2330", "llm_score": 90, **rationale}]}),
         [original],
     )
     assert parsed.coverage == 1.0
@@ -614,7 +615,7 @@ def test_accepted_ranker_rationale_survives_as_individual_inferred_items(rationa
     result = _attach_candidate_explanations(candidate)
     llm_items = [item for item in result["why_selected"] if item["source"] == "llm"]
     expected = {value for key, value in rationale.items() if key in {"reason", "thesis"}}
-    assert {item["text"] for item in llm_items} == (expected or {"模型已参与排序（未提供入选理由）"})
+    assert {item["text"] for item in llm_items} == (expected or {"模型已參與排序（未提供入選理由）"})
     assert len(llm_items) == len({item["text"] for item in llm_items})
     assert all(item["quality"] == "inferred" for item in llm_items)
     assert all(item["text"] != rationale.get("risk") for item in result["why_selected"])
@@ -622,7 +623,7 @@ def test_accepted_ranker_rationale_survives_as_individual_inferred_items(rationa
 
 def test_equal_summary_text_keeps_each_analyzer_provenance() -> None:
     candidate = _normalize_candidate({
-        "code": "600519",
+        "code": "2330",
         "post_analysis_summaries": {"scorecard": "同文案", "external_http": "同文案"},
     }, 1)
     result = _attach_candidate_explanations(candidate)
@@ -636,11 +637,11 @@ def test_equal_summary_text_keeps_each_analyzer_provenance() -> None:
 
 def test_explicit_post_summary_alias_does_not_invent_observed_local_source() -> None:
     candidate = _normalize_candidate({
-        "code": "600519", "reason": "远程摘要",
-        "post_analysis_summaries": {"dsa": "远程摘要"},
+        "code": "2330", "reason": "遠程摘要",
+        "post_analysis_summaries": {"dsa": "遠程摘要"},
     }, 1)
     result = _attach_candidate_explanations(candidate)
-    matching = [item for item in result["why_selected"] if item["text"] == "远程摘要"]
+    matching = [item for item in result["why_selected"] if item["text"] == "遠程摘要"]
     assert len(matching) == 1
     assert matching[0]["source"] == "post_analyzer:dsa"
     assert matching[0]["quality"] == "inferred"
@@ -648,15 +649,15 @@ def test_explicit_post_summary_alias_does_not_invent_observed_local_source() -> 
 
 def test_raw_wrapper_uses_merged_ranking_and_scorecard_inputs() -> None:
     candidate = _normalize_candidate({
-        "code": "600519", "ranking_reason": "外层模型理由", "llm_risks": ["模型风险"],
-        "raw": {"post_analysis_summaries": {"scorecard": "本地评分叠加模型风险"}},
+        "code": "2330", "ranking_reason": "外層模型理由", "llm_risks": ["模型風險"],
+        "raw": {"post_analysis_summaries": {"scorecard": "本地評分疊加模型風險"}},
     }, 1)
     result = _attach_candidate_explanations(candidate)
-    assert any(item["text"] == "外层模型理由" and item["source"] == "llm" for item in result["why_selected"])
+    assert any(item["text"] == "外層模型理由" and item["source"] == "llm" for item in result["why_selected"])
     assert any(item["source"] == "post_analyzer:scorecard" and item["quality"] == "inferred" for item in result["why_selected"])
     fallback = _normalize_candidate({
-        "code": "600519", "llm_risks": ["模型风险"],
-        "raw": {"post_analysis_summaries": {"scorecard": "本地评分叠加模型风险"}},
+        "code": "2330", "llm_risks": ["模型風險"],
+        "raw": {"post_analysis_summaries": {"scorecard": "本地評分疊加模型風險"}},
     }, 1)
     assert fallback["reason_quality"] == "inferred"
     normalized_again = _normalize_candidate(fallback, 1)
@@ -685,7 +686,7 @@ def test_refresh_unusable_pre_enrichment_before_why_now(monkeypatch, location, m
     cached = {"news": [dict(current)], "events": [dict(current)]}
     cached[kind] = [unusable]
     context = {"enriched": True, "quote": {"price": 10}, "fundamentals": {"status": "ok"}}
-    payload = {"code": "000001", "dsa_context": context}
+    payload = {"code": "2317", "dsa_context": context}
     for category, items in cached.items():
         if location == "top_level":
             payload[f"dsa_{category}"] = items
@@ -723,7 +724,7 @@ def test_usable_pre_enrichment_skips_refresh(monkeypatch, location, text_fields)
     current = {**text_fields, "source": "provider",
                "published_date": datetime.now().date().isoformat()}
     context = {"enriched": True, "warnings": ["cached warning"]}
-    payload = {"code": "000001", "dsa_context": context}
+    payload = {"code": "2317", "dsa_context": context}
     for kind in ("news", "events"):
         if location == "top_level":
             payload[f"dsa_{kind}"] = [dict(current)]
@@ -739,7 +740,7 @@ def test_usable_pre_enrichment_skips_refresh(monkeypatch, location, text_fields)
     assert metadata["warnings"] == ["cached warning"]
     result = _attach_candidate_explanations(candidates[0])
     assert {item["code"] for item in result["why_now"]} == {"news", "event"}
-    assert {item["text"] for item in result["why_now"]} == {"消息：current evidence", "事件：current evidence"}
+    assert {item["text"] for item in result["why_now"]} == {"訊息：current evidence", "事件：current evidence"}
     assert result["explanation_quality"]["why_now"] == "ok"
 
 
@@ -747,7 +748,7 @@ def test_failed_refresh_keeps_stale_evidence_out_of_why_now(monkeypatch):
     from src.services import screening_service as service
 
     old = {"title": "stale", "source": "provider", "published_date": "2000-01-01"}
-    payload = {"code": "000001", "dsa_news": [old], "dsa_events": [old],
+    payload = {"code": "2317", "dsa_news": [old], "dsa_events": [old],
                "dsa_context": {"enriched": True, "quote": {"price": 10}, "fundamentals": {"status": "ok"}}}
     monkeypatch.setattr(service, "_get_dsa_fetcher_manager", lambda: Mock(get_stock_name=Mock(return_value="Name")))
     monkeypatch.setattr(service, "search_dsa_stock_news", Mock(side_effect=RuntimeError("offline")))
@@ -759,33 +760,33 @@ def test_failed_refresh_keeps_stale_evidence_out_of_why_now(monkeypatch):
     assert any("offline" in warning for warning in metadata["warnings"])
 
 
-@pytest.mark.parametrize("rationale", [{}, {"risk": "风险不应作为入选理由"}])
+@pytest.mark.parametrize("rationale", [{}, {"risk": "風險不應作為入選理由"}])
 @pytest.mark.parametrize("score", [None, 0, 90])
 def test_reasonless_accepted_llm_ranking_keeps_inferred_quality(monkeypatch, rationale, score):
     from src.services.screening import ranker
 
-    response = {"code": "000001", **rationale}
+    response = {"code": "2317", **rationale}
     if score is not None:
         response["llm_score"] = score
     monkeypatch.setattr(ranker, "_call_llm", lambda *args, **kwargs: json.dumps({"ranked": [
-        response, {"code": "600519", "llm_score": 0},
+        response, {"code": "2330", "llm_score": 0},
     ]}))
     ranked = rank_candidates_with_metadata(
-        [Pick(rank=1, code="600519", name="Original leader", final_score=90, screen_score=90,
+        [Pick(rank=1, code="2330", name="Original leader", final_score=90, screen_score=90,
               factor_scores={"value": 90}),
-         Pick(rank=2, code="000001", name="Promoted pick", final_score=80, screen_score=80,
+         Pick(rank=2, code="2317", name="Promoted pick", final_score=80, screen_score=80,
               factor_scores={"value": 80})],
         "", "test-key", "test-model", max_retries=0, rank_weight=1,
     )
     assert ranked.ranked
-    assert [pick.code for pick in ranked.picks] == ["000001", "600519"]
+    assert [pick.code for pick in ranked.picks] == ["2317", "2330"]
     assert [pick.rank for pick in ranked.picks] == [1, 2]
     for pick in ranked.picks:
         candidate = _normalize_candidate(pick, pick.rank, factor_weights={"value": 1})
         for _ in range(2):
             result = _attach_candidate_explanations(candidate, factor_weights={"value": 1})
             inferred = [item for item in result["why_selected"] if item["source"] == "llm"]
-            assert inferred == [{"code": "llm_ranking", "text": "模型已参与排序（未提供入选理由）",
+            assert inferred == [{"code": "llm_ranking", "text": "模型已參與排序（未提供入選理由）",
                                  "source": "llm", "quality": "inferred"}]
             assert any(item["code"] == "top_factors" and item["quality"] == "observed"
                        for item in result["why_selected"])
@@ -799,7 +800,7 @@ def test_failed_llm_ranking_does_not_invent_inferred_participation(monkeypatch):
 
     monkeypatch.setattr(ranker, "_call_llm", lambda *args, **kwargs: "invalid")
     ranked = rank_candidates_with_metadata(
-        [Pick(rank=1, code="000001", name="Name", final_score=80, screen_score=80,
+        [Pick(rank=1, code="2317", name="Name", final_score=80, screen_score=80,
               factor_scores={"value": 80})], "", "test-key", "test-model", max_retries=0,
     )
     assert not ranked.ranked

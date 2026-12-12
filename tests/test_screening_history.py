@@ -49,7 +49,7 @@ class ScreeningHistoryTestCase(unittest.TestCase):
                     "enriched": True, "quote": {"price": 10},
                     "fundamentals": {"status": "ok"},
                 }
-                candidate = {"code": "000001", "name": "Name", "dsa_context": context}
+                candidate = {"code": "2317", "name": "Name", "dsa_context": context}
                 for category, items in cached.items():
                     if location == "top_level":
                         candidate[f"dsa_{category}"] = items
@@ -71,10 +71,10 @@ class ScreeningHistoryTestCase(unittest.TestCase):
                     response = service.screen(strategy="dual_low", market="cn", max_results=1)
 
                 if kind == "news":
-                    provider.search_stock_news.assert_called_once_with("000001", "Name", max_results=3)
+                    provider.search_stock_news.assert_called_once_with("2317", "Name", max_results=3)
                     provider.search_stock_events.assert_not_called()
                 else:
-                    provider.search_stock_events.assert_called_once_with("000001", "Name")
+                    provider.search_stock_events.assert_called_once_with("2317", "Name")
                     provider.search_stock_news.assert_not_called()
                 quote_fetch.assert_not_called()
                 fundamental_fetch.assert_not_called()
@@ -83,7 +83,7 @@ class ScreeningHistoryTestCase(unittest.TestCase):
                 self.assertEqual(selected["dsa_context"]["fundamentals"], context["fundamentals"])
                 self.assertEqual(selected["explanation_quality"]["why_now"], "ok")
                 self.assertEqual(selected["why_now"], [
-                    {"code": "news", "text": "消息：Current evidence", "source": "provider", "quality": "observed"},
+                    {"code": "news", "text": "訊息：Current evidence", "source": "provider", "quality": "observed"},
                     {"code": "event", "text": "事件：Current evidence", "source": "provider", "quality": "observed"},
                 ])
                 self.assertEqual(response["dsa_enrichment"]["enriched_count"], 1)
@@ -95,17 +95,17 @@ class ScreeningHistoryTestCase(unittest.TestCase):
         for fallback in ("none", "local_factors", "scorecard"):
             with self.subTest(fallback=fallback):
                 picks = [
-                    Pick(rank=1, code="600519", name="Original leader", final_score=85, screen_score=85),
+                    Pick(rank=1, code="2330", name="Original leader", final_score=85, screen_score=85),
                     Pick(
-                        rank=2, code="000001", name="Promoted pick", final_score=84, screen_score=84,
+                        rank=2, code="2317", name="Promoted pick", final_score=84, screen_score=84,
                         factor_scores={} if fallback == "none" else {"value": 90, "stability": 80},
                     ),
                 ]
-                thesis = "模型仅通过论点解释此次排名提升"
+                thesis = "模型僅通過論點解釋此次排名提升"
                 with patch("src.services.screening.ranker._call_llm", return_value=json.dumps({
                     "ranked": [
-                        {"code": "000001", "llm_score": 99, "thesis": thesis},
-                        {"code": "600519", "llm_score": 60},
+                        {"code": "2317", "llm_score": 99, "thesis": thesis},
+                        {"code": "2330", "llm_score": 60},
                     ],
                 })):
                     ranking = rank_candidates_with_metadata(
@@ -115,7 +115,7 @@ class ScreeningHistoryTestCase(unittest.TestCase):
                 self.assertEqual(ranking.coverage, 1.0)
                 self.assertEqual(ranking.errors, [])
                 promoted = ranking.picks[0]
-                self.assertEqual(promoted.code, "000001")
+                self.assertEqual(promoted.code, "2317")
                 self.assertEqual(promoted.ranking_reason, "")
                 run_id = f"thesis-only-{fallback}"
                 if fallback == "scorecard":
@@ -172,9 +172,9 @@ class ScreeningHistoryTestCase(unittest.TestCase):
 
     def test_reranked_scorecard_summary_survives_screen_and_history(self) -> None:
         picks = [
-            Pick(rank=1, code="600519", name="Original leader", final_score=85, screen_score=85),
+            Pick(rank=1, code="2330", name="Original leader", final_score=85, screen_score=85),
             Pick(
-                rank=2, code="000001", name="Promoted pick", final_score=84, screen_score=84,
+                rank=2, code="2317", name="Promoted pick", final_score=84, screen_score=84,
                 ranking_reason="LLM ranking reason", llm_confidence=0.8,
                 factor_scores={"value": 90, "stability": 80},
             ),
@@ -185,7 +185,7 @@ class ScreeningHistoryTestCase(unittest.TestCase):
         )
         self.assertEqual(degradation, [])
         promoted = analyzed[0]
-        self.assertEqual(promoted.code, "000001")
+        self.assertEqual(promoted.code, "2317")
         self.assertGreater(promoted.final_score, 85)
         service = ScreeningService(self.config, db_manager=self.db)
         with (
@@ -231,10 +231,10 @@ class ScreeningHistoryTestCase(unittest.TestCase):
         for delta, summary_kind in product((3.0, -3.0), ("omitted", "null", "blank")):
             with self.subTest(delta=delta, summary_kind=summary_kind):
                 picks = [
-                    Pick(rank=1, code="600519", name="Original leader", final_score=85, screen_score=85),
-                    Pick(rank=2, code="000001", name="Challenger", final_score=84, screen_score=84),
+                    Pick(rank=1, code="2330", name="Original leader", final_score=85, screen_score=85),
+                    Pick(rank=2, code="2317", name="Challenger", final_score=84, screen_score=84),
                 ]
-                changed_code = "000001" if delta > 0 else "600519"
+                changed_code = "2317" if delta > 0 else "2330"
                 run_id = f"summaryless-external-{delta}-{summary_kind}"
                 remote_result = {"ranked": [
                     {"code": pick.code, "score_delta": delta if pick.code == changed_code else 0}
@@ -252,7 +252,7 @@ class ScreeningHistoryTestCase(unittest.TestCase):
                         config=ScreeningRuntimeConfig(post_analyzer_url="https://analyzer.example.invalid"),
                     )
                 self.assertEqual(degradation, [])
-                self.assertEqual(analyzed[0].code, "000001")
+                self.assertEqual(analyzed[0].code, "2317")
                 changed = next(pick for pick in analyzed if pick.code == changed_code)
                 self.assertEqual(changed.post_analysis_summaries["external_http"], "")
                 self.assertEqual(changed.post_analysis_status["external_http"], "completed")
@@ -274,14 +274,14 @@ class ScreeningHistoryTestCase(unittest.TestCase):
                     ),
                 ):
                     response = service.screen(strategy="dual_low", market="cn", max_results=2)
-                self.assertEqual(response["candidates"][0]["code"], "000001")
+                self.assertEqual(response["candidates"][0]["code"], "2317")
                 candidate = next(item for item in response["candidates"] if item["code"] == changed_code)
                 self.assertEqual(candidate["score"], changed.final_score)
                 self.assertEqual(candidate["post_analysis_status"], {"external_http": "completed"})
                 self.assertEqual(candidate["post_analysis_score_deltas"], {"external_http": delta})
                 self.assertIn({
                     "code": "post_analysis_score_delta",
-                    "text": f"external_http 后分析已完成，评分调整 {delta:+g}（未提供摘要）",
+                    "text": f"external_http 後分析已完成，評分調整 {delta:+g}（未提供摘要）",
                     "source": "post_analyzer:external_http", "quality": "inferred", "value": delta,
                 }, candidate["why_selected"])
                 unchanged = next(item for item in response["candidates"] if item["code"] != changed_code)
@@ -302,7 +302,7 @@ class ScreeningHistoryTestCase(unittest.TestCase):
             patch("src.services.screening_service._get_screening_status_snapshot", return_value=({}, True, None)),
             patch("src.services.screening_service._call_screening_screen", return_value={
                 "run_id": "refreshed-history", "candidates": [{
-                    "code": "000001", "dsa_context": {
+                    "code": "2317", "dsa_context": {
                         "enriched": True, "quote": {"price": 10}, "fundamentals": {"status": "ok"},
                         "news": {"success": True, "results": [old]},
                         "events": {"success": True, "results": [old]},
@@ -328,13 +328,13 @@ class ScreeningHistoryTestCase(unittest.TestCase):
 
         for score in (None, 0, 90):
             with self.subTest(score=score):
-                ranked_item = {"code": "000001", "risk": "风险只保留在风险区"}
+                ranked_item = {"code": "2317", "risk": "風險只保留在風險區"}
                 if score is not None:
                     ranked_item["llm_score"] = score
                 with patch("src.services.screening.ranker._call_llm",
                            return_value=json.dumps({"ranked": [ranked_item]})):
                     ranked = rank_candidates_with_metadata(
-                        [Pick(rank=1, code="000001", name="Name", final_score=80, screen_score=80,
+                        [Pick(rank=1, code="2317", name="Name", final_score=80, screen_score=80,
                               factor_scores={"value": 80})], "", "test-key", "test-model", max_retries=0,
                     )
                 self.assertTrue(ranked.ranked)
@@ -351,8 +351,8 @@ class ScreeningHistoryTestCase(unittest.TestCase):
                     response = service.screen(strategy="dual_low", market="cn", max_results=1)
                 candidate = response["candidates"][0]
                 self.assertEqual(candidate["explanation_quality"]["why_selected"], "partial")
-                self.assertEqual(candidate["risk_summary"], "风险只保留在风险区")
-                self.assertIn({"code": "llm_ranking", "text": "模型已参与排序（未提供入选理由）",
+                self.assertEqual(candidate["risk_summary"], "風險只保留在風險區")
+                self.assertIn({"code": "llm_ranking", "text": "模型已參與排序（未提供入選理由）",
                                "source": "llm", "quality": "inferred"}, candidate["why_selected"])
                 self.assertEqual(service.history_detail(run_id)["result"]["candidates"], [candidate])
 
@@ -382,7 +382,7 @@ class ScreeningHistoryTestCase(unittest.TestCase):
                     ),
                 )
                 snapshot = pd.DataFrame([{
-                    "code": "000001", "name": "Test", "price": 10,
+                    "code": "2317", "name": "Test", "price": 10,
                     "change_pct": 0, "amount": 200_000_000,
                 }])
                 runtime = ScreeningRuntimeConfig(
@@ -468,11 +468,11 @@ class ScreeningHistoryTestCase(unittest.TestCase):
             "candidates": [
                 {
                     "rank": 1,
-                    "code": "600519",
-                    "name": "贵州茅台",
+                    "code": "2330",
+                    "name": "台積電",
                     "final_score": 88.5,
-                    "ranking_reason": "低估值与流动性通过",
-                    "llm_thesis": "模型论点",
+                    "ranking_reason": "低估值與流動性通過",
+                    "llm_thesis": "模型論點",
                     "post_analysis_summaries": {"scorecard": "同文案", "external_http": "同文案"},
                 }
             ],
@@ -511,9 +511,9 @@ class ScreeningHistoryTestCase(unittest.TestCase):
             self.assertEqual(response[key], raw_result[key])
             self.assertEqual(stored["result"][key], raw_result[key])
         self.assertEqual(stored["candidate_count"], 1)
-        self.assertEqual(stored["result"]["candidates"][0]["code"], "600519")
+        self.assertEqual(stored["result"]["candidates"][0]["code"], "2330")
         explanations = response["candidates"][0]["why_selected"]
-        self.assertIn(("llm", "inferred", "模型论点"), {
+        self.assertIn(("llm", "inferred", "模型論點"), {
             (item["source"], item["quality"], item["text"]) for item in explanations
         })
         self.assertEqual({(item["source"], item["quality"]) for item in explanations if item["text"] == "同文案"}, {
@@ -545,10 +545,10 @@ class ScreeningHistoryTestCase(unittest.TestCase):
             "candidates": [
                 {
                     "rank": 1,
-                    "code": "600519",
-                    "name": "贵州茅台",
+                    "code": "2330",
+                    "name": "台積電",
                     "final_score": 88.5,
-                    "ranking_reason": "低估值与流动性通过",
+                    "ranking_reason": "低估值與流動性通過",
                 }
             ],
         }
@@ -649,18 +649,18 @@ class ScreeningHistoryTestCase(unittest.TestCase):
 
     def test_fresh_post_rank_context_includes_dsa_events(self) -> None:
         manager = Mock()
-        manager.get_stock_name.return_value = "贵州茅台"
+        manager.get_stock_name.return_value = "台積電"
         news = {
             "success": True,
-            "results": [{"title": "贵州茅台经营动态", "url": "https://example.com/news"}],
+            "results": [{"title": "台積電經營動態", "url": "https://example.com/news"}],
         }
         events = {
             "success": True,
-            "results": [{"title": "贵州茅台发布年度报告", "url": "https://example.com/event"}],
+            "results": [{"title": "台積電發佈年度報告", "url": "https://example.com/event"}],
         }
         candidate = {
-            "code": "600519",
-            "name": "贵州茅台",
+            "code": "2330",
+            "name": "台積電",
             "dsa_context": {
                 "quote": {"price": 1688.0},
                 "fundamentals": {"pe_ttm": 24.5},
@@ -674,8 +674,8 @@ class ScreeningHistoryTestCase(unittest.TestCase):
         ):
             enriched = _build_dsa_candidate_context(candidate)
 
-        event_search.assert_called_once_with("600519", "贵州茅台", max_results=3)
-        self.assertEqual(enriched["dsa_events"][0]["title"], "贵州茅台发布年度报告")
+        event_search.assert_called_once_with("2330", "台積電", max_results=3)
+        self.assertEqual(enriched["dsa_events"][0]["title"], "台積電發佈年度報告")
         self.assertEqual(enriched["dsa_context"]["events"], events)
         self.assertIn("DSA事件", enriched["dsa_analysis_summary"])
 
