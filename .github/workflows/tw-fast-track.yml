@@ -7,8 +7,11 @@ on:
       - '*.py'
       - 'src/**'
       - 'api/**'
+      - 'bot/**'
+      - 'data_provider/**'
       - 'scripts/**'
       - 'tests/**'
+      - 'requirements.txt'
       - '.github/workflows/tw-fast-track.yml'
       - '.github/requirements-ci.txt'
   pull_request:
@@ -17,8 +20,11 @@ on:
       - '*.py'
       - 'src/**'
       - 'api/**'
+      - 'bot/**'
+      - 'data_provider/**'
       - 'scripts/**'
       - 'tests/**'
+      - 'requirements.txt'
       - '.github/workflows/tw-fast-track.yml'
       - '.github/requirements-ci.txt'
   workflow_dispatch:
@@ -57,10 +63,7 @@ jobs:
           python scripts/check_bloat_guard.py
       - name: TW Core Offline Test Suite (Gate 1)
         run: |
-          shopt -s nullglob
-          TW_CORE_TESTS=(
-            tests/test_tw_*.py
-            tests/test_twse_*.py
+          EXPLICIT_CORE_TESTS=(
             tests/test_anti_trap_risk_gate.py
             tests/test_cloud_cockpit.py
             tests/test_stk09_mustbuy_alert.py
@@ -72,7 +75,25 @@ jobs:
             tests/test_portfolio_api.py
             tests/test_portfolio_service.py
             tests/test_main_portfolio.py
+            tests/test_report_language.py
             tests/test_bloat_guard.py
           )
+          for f in "${EXPLICIT_CORE_TESTS[@]}"; do
+            if [ ! -f "$f" ]; then
+              echo "ERROR: Required TW core test file missing: $f" >&2
+              exit 1
+            fi
+          done
+          shopt -s nullglob
+          GLOB_TW_TESTS=(tests/test_tw_*.py tests/test_twse_*.py)
+          if [ "${#GLOB_TW_TESTS[@]}" -lt 7 ]; then
+            echo "ERROR: Expected at least 7 TW/TWSE glob test files, found ${#GLOB_TW_TESTS[@]}" >&2
+            exit 1
+          fi
+          TW_CORE_TESTS=("${GLOB_TW_TESTS[@]}" "${EXPLICIT_CORE_TESTS[@]}")
+          if [ "${#TW_CORE_TESTS[@]}" -lt 20 ]; then
+            echo "ERROR: TW Core Fast-Track floor violated: ${#TW_CORE_TESTS[@]} < 20" >&2
+            exit 1
+          fi
           echo "Running ${#TW_CORE_TESTS[@]} TW core test files..."
           python -m pytest -m "not network" --timeout=60 -o timeout_method=thread -q "${TW_CORE_TESTS[@]}"
