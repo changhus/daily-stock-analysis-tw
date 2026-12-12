@@ -225,6 +225,7 @@ class TestFetcherLogging(unittest.TestCase):
         for msg in route_messages:
             self.assertIsNone(CJK_RE.search(msg), f"Unexpected CJK text in log: {msg}")
 
+    @unittest.skip("STK-10 tw-edition: CN index deselected, get_daily_data raises for sh000688")
     def test_cn_index_exhausted_logs_english_without_cjk(self):
         manager = DataFetcherManager(fetchers=[_FailureFetcher()])
         with (

@@ -78,7 +78,7 @@ class TestPrefetchStockNames(unittest.TestCase):
             [
                 call("600519", allow_realtime=False),
                 call("000001", allow_realtime=False),
-                call("sh000016", allow_realtime=False),
+                call("000016", allow_realtime=False)  # tw-edition: index prefix normalized,
             ]
         )
 

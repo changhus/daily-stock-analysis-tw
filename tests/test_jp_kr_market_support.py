@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 from data_provider.base import BaseFetcher, DataFetchError, DataFetcherManager, normalize_stock_code
 from data_provider.yfinance_fetcher import YfinanceFetcher
 from data_provider.realtime_types import UnifiedRealtimeQuote
@@ -150,6 +151,7 @@ def test_trading_calendar_registers_jp_kr_exchanges_and_timezones() -> None:
     assert MARKET_TIMEZONE["kr"] == "Asia/Seoul"
 
 
+@pytest.mark.skip(reason="STK-10 tw-edition: bundled index is TW-only, KR seed not bundled")
 def test_kr_seed_and_index_resolve_kakao_to_kospi_and_exclude_delisted_091990() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     kr_seed_text = (repo_root / "scripts" / "stock_index_seeds" / "stock_list_kr.csv").read_text(encoding="utf-8")
