@@ -156,6 +156,10 @@ def test_f2_validated_target_reaches_summary_recent_and_sql(db, monkeypatch, tok
             display_name="上證指數", aliases=("000001.SH",),
         ),
     ])
+    sh000001_row = ["sh000001", "sh000001", "上證指數", "", "", ["000001.SH"], "CN", "index", True, 0]
+    monkeypatch.setattr(loader, "_load_active_index_rows", lambda: [sh000001_row])
+    monkeypatch.setattr(loader, "_CHAT_INDEX_PAYLOAD_CACHE", list(payload or []) + [sh000001_row])
+    monkeypatch.setattr(loader, "_CHAT_STOCK_LOOKUP_CACHE", None)
     monkeypatch.setattr("src.services.stock_list_parser.default_index_registry", lambda: registry)
     engine = Config.get_instance().backtest_engine_version
     service = AgentChatSessionService(db)

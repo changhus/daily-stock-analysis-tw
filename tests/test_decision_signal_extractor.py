@@ -739,13 +739,13 @@ def test_extract_and_persist_index_signal_with_market_override(isolated_db) -> N
         assert listed["items"][0]["stock_code"] == "csi930955"
         assert listed["items"][0]["market"] == "cn"
 
-    by_alias = service.list_signals(stock_code="930955.CSI", market="cn")
-    assert by_alias["total"] == 1
-    assert by_alias["items"][0]["stock_code"] == "csi930955"
+        by_alias = service.list_signals(stock_code="930955.CSI", market="cn")
+        assert by_alias["total"] == 1
+        assert by_alias["items"][0]["stock_code"] == "csi930955"
 
-    latest = service.get_latest_active(stock_code="csi930955", market="cn")
-    assert latest["total"] == 1
-    assert latest["items"][0]["source_report_id"] == 955
+        latest = service.get_latest_active(stock_code="csi930955", market="cn")
+        assert latest["total"] == 1
+        assert latest["items"][0]["source_report_id"] == 955
 
 
 def test_risk_summary_preserves_long_negated_warning_and_positive_alert() -> None:

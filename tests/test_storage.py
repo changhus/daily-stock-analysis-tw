@@ -1781,6 +1781,17 @@ class TestStorage(unittest.TestCase):
             ),
         ])
 
+    @staticmethod
+    def _synthetic_active_index_rows():
+        return [
+            ["sh000001", "sh000001", "上證指數", "", "", ["000001.SH"], "CN", "index", True, 0],
+            ["sh000016", "sh000016", "上證50", "", "", ["000016.SH"], "CN", "index", True, 0],
+            ["sh000300", "sh000300", "滬深300", "", "", ["000300.SH", "sz399300", "000300.CSI"], "CN", "index", True, 0],
+            ["sh000688", "sh000688", "科創50", "", "", ["000688.SH"], "CN", "index", True, 0],
+            ["sz399001", "sz399001", "深證成指", "", "", ["399001.SZ"], "CN", "index", True, 0],
+            ["csi930955", "930955.CSI", "紅利低波100", "", "", ["930955.CSI"], "CN", "index", True, 0],
+        ]
+
     def test_canonical_id_backfill_preserves_duplicate_alias_rows(self):
         """AC 9: multiple rows sharing canonical_id + date coexist (plain index)."""
         DatabaseManager.reset_instance()
@@ -2261,6 +2272,9 @@ class TestStorage(unittest.TestCase):
             with patch(
                 "src.services.stock_list_parser.default_index_registry",
                 return_value=self._synthetic_index_registry(),
+            ), patch(
+                "src.data.stock_index_loader._load_active_index_rows",
+                return_value=self._synthetic_active_index_rows(),
             ):
                 DatabaseManager(db_url=f"sqlite:///{db_path}")
 
@@ -2303,6 +2317,9 @@ class TestStorage(unittest.TestCase):
             with patch(
                 "src.services.stock_list_parser.default_index_registry",
                 return_value=self._synthetic_index_registry(),
+            ), patch(
+                "src.data.stock_index_loader._load_active_index_rows",
+                return_value=self._synthetic_active_index_rows(),
             ):
                 DatabaseManager(db_url=f"sqlite:///{db_path}")
                 with sqlite3.connect(db_path) as conn:
@@ -2387,6 +2404,9 @@ class TestStorage(unittest.TestCase):
                 "src.services.stock_list_parser.default_index_registry",
                 return_value=self._synthetic_index_registry(),
             ), patch(
+                "src.data.stock_index_loader._load_active_index_rows",
+                return_value=self._synthetic_active_index_rows(),
+            ), patch(
                 "src.services.stock_list_parser.parse_analysis_target",
                 side_effect=racing_parse,
             ):
@@ -2429,6 +2449,9 @@ class TestStorage(unittest.TestCase):
             with patch(
                 "src.services.stock_list_parser.default_index_registry",
                 return_value=self._synthetic_index_registry(),
+            ), patch(
+                "src.data.stock_index_loader._load_active_index_rows",
+                return_value=self._synthetic_active_index_rows(),
             ):
                 DatabaseManager(db_url=f"sqlite:///{db_path}")
 
