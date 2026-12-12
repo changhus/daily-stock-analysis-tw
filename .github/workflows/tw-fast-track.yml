@@ -1,0 +1,78 @@
+name: TW Core Fast-Track Gate
+
+on:
+  push:
+    branches: [tw-edition]
+    paths:
+      - '*.py'
+      - 'src/**'
+      - 'api/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/tw-fast-track.yml'
+      - '.github/requirements-ci.txt'
+  pull_request:
+    branches: [tw-edition]
+    paths:
+      - '*.py'
+      - 'src/**'
+      - 'api/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/tw-fast-track.yml'
+      - '.github/requirements-ci.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tw-fast-track-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tw-fast-track:
+    name: TW Core Fast-Track (<=2 min)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements.txt
+            .github/requirements-ci.txt
+      - name: Install dependencies
+        run: uv pip install --system -r .github/requirements-ci.txt
+      - name: Syntax, English Logs, and Bloat Ratchet Guard
+        run: |
+          python -m compileall -q main.py server.py src api bot data_provider scripts
+          python scripts/check_english_logs.py
+          python scripts/check_bloat_guard.py
+      - name: TW Core Offline Test Suite (Gate 1)
+        run: |
+          shopt -s nullglob
+          TW_CORE_TESTS=(
+            tests/test_tw_*.py
+            tests/test_twse_*.py
+            tests/test_anti_trap_risk_gate.py
+            tests/test_cloud_cockpit.py
+            tests/test_stk09_mustbuy_alert.py
+            tests/test_stock_watchlist_api.py
+            tests/test_screening_condition_check.py
+            tests/test_screening_api.py
+            tests/test_screening_dsa_advice_map.py
+            tests/test_doctor_cli.py
+            tests/test_portfolio_api.py
+            tests/test_portfolio_service.py
+            tests/test_main_portfolio.py
+            tests/test_bloat_guard.py
+          )
+          echo "Running ${#TW_CORE_TESTS[@]} TW core test files..."
+          python -m pytest -m "not network" --timeout=60 -o timeout_method=thread -q "${TW_CORE_TESTS[@]}"
