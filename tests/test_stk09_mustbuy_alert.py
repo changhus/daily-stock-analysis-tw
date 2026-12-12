@@ -16,7 +16,7 @@ def bars(closes, vols=None, adjusted=True, overrides=None):
     for i, c in enumerate(closes):
         b = {"date": (D0 + datetime.timedelta(days=i)).isoformat(),
              "o": c, "h": c * 1.005, "l": c * 0.995, "c": c,
-             "v": (vols[i] if vols else 1000)}
+             "v": (vols[i] if vols else 200000)}
         if adjusted:
             b["adj_c"] = c
         if overrides and i in overrides:
@@ -28,8 +28,8 @@ def bars(closes, vols=None, adjusted=True, overrides=None):
 def a_series(extra=None, adjusted=True, last_override=None):
     closes = [130.0] * 222 + [115.0 - 0.517 * i for i in range(30)]
     closes[-1] = 100.0
-    vols = [1000] * 252
-    vols[-1] = 3000
+    vols = [200000] * 252
+    vols[-1] = 600000
     ov = {251: {"o": 99.5, "h": 100.4, "l": 99.4, "c": 100.0},
           250: {"h": 101.0}}
     if last_override:
@@ -42,8 +42,8 @@ def a_series(extra=None, adjusted=True, last_override=None):
 
 def b_series(gap=False, adjusted=True):
     closes = [100.0 + (i % 2) * 0.2 for i in range(40)] + [101, 102.5, 104.5, 107, 110, 114]
-    vols = [1000] * len(closes)
-    vols[-1] = 3500
+    vols = [200000] * len(closes)
+    vols[-1] = 700000
     ov = {}
     if gap:
         ov[len(closes) - 1] = {"o": 121.0, "h": 122.0, "l": 120.5, "c": 121.5}
@@ -69,7 +69,7 @@ class TestMustbuyAlert(unittest.TestCase):
         self.assertTrue(r["display"])
 
     def test_a_confirmed_next_day_not_breaking_low(self):
-        nxt = bars([100.8], [1000], overrides={0: {"o": 100.2, "h": 101.2, "l": 99.6}})
+        nxt = bars([100.8], [200000], overrides={0: {"o": 100.2, "h": 101.2, "l": 99.6}})
         nxt[0]["date"] = (D0 + datetime.timedelta(days=252)).isoformat()
         r = compute_mustbuy_alert(a_series(extra=nxt), anti_trap_status="ok")
         a = alert(r, "A")
@@ -77,7 +77,7 @@ class TestMustbuyAlert(unittest.TestCase):
         self.assertEqual(a["level"], "confirmed")
 
     def test_a_cancelled_when_next_day_breaks_trigger_low(self):
-        nxt = bars([98.0], [1000], overrides={0: {"o": 99.0, "h": 99.2, "l": 97.5}})
+        nxt = bars([98.0], [200000], overrides={0: {"o": 99.0, "h": 99.2, "l": 97.5}})
         nxt[0]["date"] = (D0 + datetime.timedelta(days=252)).isoformat()
         r = compute_mustbuy_alert(a_series(extra=nxt), anti_trap_status="ok")
         a = alert(r, "A")
@@ -167,6 +167,49 @@ class TestMustbuyAlert(unittest.TestCase):
         del bs2[47]["adj_c"]
         r2 = compute_mustbuy_alert(bs2, anti_trap_status="ok")
         self.assertEqual(r2["price_basis"], "unadjusted")
+
+
+class TestLiquidityGate(unittest.TestCase):
+    def test_default_threshold_is_pusen_value(self):
+        from src.services.mustbuy_alert_service import DEFAULT_PARAMS
+        self.assertEqual(DEFAULT_PARAMS["liquidity_min_turnover_20d"], 10_000_000.0)
+        self.assertEqual(DEFAULT_PARAMS["liquidity_window"], 20)
+
+    def test_illiquid_a_blocked_by_default(self):
+        bs = a_series()
+        for b in bs:
+            b["v"] = b["v"] // 200  # ~100k TWD/day turnover
+        r = compute_mustbuy_alert(bs, anti_trap_status="ok")
+        self.assertFalse(alert(r, "A")["triggered"])
+        self.assertFalse(r["metrics"]["liquidity_ok"])
+        self.assertLess(r["metrics"]["turnover_avg_20d"], 10_000_000)
+
+    def test_liquid_a_passes_and_reports_avg(self):
+        r = compute_mustbuy_alert(a_series(), anti_trap_status="ok")
+        self.assertTrue(alert(r, "A")["triggered"])
+        self.assertTrue(r["metrics"]["liquidity_ok"])
+        self.assertGreaterEqual(r["metrics"]["turnover_avg_20d"], 10_000_000)
+
+    def test_illiquid_b_blocked(self):
+        bs = b_series()
+        for b in bs:
+            b["v"] = b["v"] // 200
+        r = compute_mustbuy_alert(bs, anti_trap_status="ok")
+        self.assertFalse(alert(r, "B")["triggered"])
+
+    def test_gate_disabled_with_zero(self):
+        bs = a_series()
+        for b in bs:
+            b["v"] = b["v"] // 200
+        r = compute_mustbuy_alert(bs, anti_trap_status="ok",
+                                  params={"liquidity_min_turnover_20d": 0})
+        self.assertTrue(alert(r, "A")["triggered"])
+
+    def test_insufficient_bars_fail_closed(self):
+        from src.services.mustbuy_alert_service import _avg_turnover, _liquidity_ok, DEFAULT_PARAMS
+        bs = [{"c": 100.0, "v": 10**9, "turnover_twd": None}] * 19
+        self.assertIsNone(_avg_turnover(bs, 18, 20, 1.0))
+        self.assertFalse(_liquidity_ok(bs, 18, dict(DEFAULT_PARAMS)))
 
 
 if __name__ == "__main__":

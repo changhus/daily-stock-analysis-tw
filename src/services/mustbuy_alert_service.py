@@ -35,9 +35,16 @@ DEFAULT_PARAMS: Dict[str, float] = {
     "bollinger_k": 2.0,
     "bandwidth_days": 3,
     "low_window": 252,
-    # Turnover floor (TWD). 0 = disabled until the roundtable sets a
-    # value (Pusen required the parameter, no number was ruled).
+    # Legacy single-day turnover floor (TWD), 0 = disabled. Superseded
+    # as the default gate by liquidity_min_turnover_20d below; kept so
+    # existing callers passing it keep their semantics.
     "min_turnover_twd": 0.0,
+    # Liquidity gate (Pusen ruled 2026-12-12): mean daily turnover over
+    # the last liquidity_window trading days (trigger day included)
+    # must reach this TWD amount. Insufficient bars / zero-volume
+    # history fail closed. 0 = disabled.
+    "liquidity_min_turnover_20d": 10_000_000.0,
+    "liquidity_window": 20,
     # Shares per volume unit: DSA bars carry shares (1), Radar lots (1000).
     "volume_unit_shares": 1.0,
     # Gap-up (跳空型) open vs prior close, percent.
@@ -88,6 +95,23 @@ def _turnover(bar: Dict[str, Any], unit_shares: float) -> float:
     if bar.get("turnover_twd"):
         return float(bar["turnover_twd"])
     return bar["c"] * bar["v"] * unit_shares
+
+
+def _avg_turnover(bars, idx, window, unit_shares):
+    """Mean turnover over bars[idx-window+1..idx]; None if insufficient."""
+    if window <= 0 or idx + 1 < window:
+        return None
+    vals = [_turnover(b, unit_shares) for b in bars[idx + 1 - window:idx + 1]]
+    return sum(vals) / len(vals)
+
+
+def _liquidity_ok(bars, idx, p) -> bool:
+    floor = p["liquidity_min_turnover_20d"]
+    if floor <= 0:
+        return True
+    avg = _avg_turnover(bars, idx, int(p["liquidity_window"]),
+                        p["volume_unit_shares"])
+    return avg is not None and avg >= floor
 
 
 def _bollinger(series: List[float], window: int, k: float) -> List[Optional[Dict[str, float]]]:
@@ -175,6 +199,8 @@ def compute_mustbuy_alert(
     bw_change_pct = ((bw_now - bw_prev) / bw_prev * 100.0
                      if bw_now is not None and bw_prev else None)
     turnover = _turnover(last, p["volume_unit_shares"])
+    avg20 = _avg_turnover(clean, idx, int(p["liquidity_window"]),
+                          p["volume_unit_shares"])
     metrics = {
         "date": last["date"], "close": round(last["c"], 4),
         "low_252": round(low_252, 4) if low_252 else None,
@@ -185,6 +211,8 @@ def compute_mustbuy_alert(
         "bandwidth": round(bw_now, 4) if bw_now is not None else None,
         "bandwidth_change_pct": round(bw_change_pct, 2) if bw_change_pct is not None else None,
         "turnover_twd": round(turnover, 0),
+        "turnover_avg_20d": (round(avg20, 0) if avg20 is not None else None),
+        "liquidity_ok": _liquidity_ok(clean, idx, p),
     }
     base["metrics"] = metrics
     cap_observing = not adjusted  # 未還原降觀察級
@@ -204,7 +232,8 @@ def compute_mustbuy_alert(
         return (low_i > 0 and (series[i] - low_i) / low_i * 100.0 <= floor_pct
                 and series[i] < ma_i
                 and vr_i is not None and vr_i >= vol_ratio_min
-                and _turnover(clean[i], p["volume_unit_shares"]) >= p["min_turnover_twd"])
+                and _turnover(clean[i], p["volume_unit_shares"]) >= p["min_turnover_twd"]
+                and _liquidity_ok(clean, i, p))
 
     def _a_shape(i: int) -> bool:
         b, pb = clean[i], clean[i - 1] if i > 0 else None
@@ -257,7 +286,7 @@ def compute_mustbuy_alert(
                            for i in range(1, bw_days))
         mid_slope_up = bb_tail[-1]["mid"] > bb_tail[0]["mid"]
         above_mid = series[-1] > bb_tail[-1]["mid"]
-        vol_ok = vr >= vol_ratio_min
+        vol_ok = vr >= vol_ratio_min and _liquidity_ok(clean, idx, p)
         gap = bool(prev and prev["c"] > 0
                    and (last["o"] / prev["c"] - 1.0) * 100.0 >= p["gap_pct"])
         if bw_rising and upper_rising and mid_slope_up and vol_ok and not above_mid:
