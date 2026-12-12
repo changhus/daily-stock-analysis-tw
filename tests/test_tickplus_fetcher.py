@@ -8,6 +8,35 @@ from data_provider.base import BaseFetcher, DataFetchError, DataFetcherManager
 from data_provider.realtime_types import RealtimeSource
 from data_provider.tickplus_fetcher import TickPlusFetcher
 from src.config import Config
+from src.services.stock_list_parser import (
+    IndexEntry,
+    IndexRegistry,
+    parse_analysis_target as _real_parse_analysis_target,
+)
+
+
+def _parse_with_synthetic_registry(code, registry=None):
+    """STK-10 Pack2: tw-edition registers no CN indices by default,
+    so index-identity contracts inject a synthetic registry (Zone A pattern)."""
+    synthetic = IndexRegistry([
+        IndexEntry(
+            bare_code="000001", exchange="SH", canonical_id="sh000001",
+            display_name="上證指數", aliases=("000001.SH",),
+        ),
+    ])
+    return _real_parse_analysis_target(code, registry=registry or synthetic)
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_index_routing():
+    with patch(
+        "data_provider.tickplus_fetcher.parse_analysis_target",
+        _parse_with_synthetic_registry,
+    ), patch(
+        "data_provider.base.parse_analysis_target",
+        _parse_with_synthetic_registry,
+    ):
+        yield
 
 ROW = dict(t='2026-11-12 15:00:00', code='600519', o=100, c=110, h=112, l=99, v=12.5, a=125000, pc=100)
 

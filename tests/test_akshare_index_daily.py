@@ -8,6 +8,36 @@ import pytest
 
 from data_provider.akshare_fetcher import AkshareFetcher
 from data_provider.base import DataFetchError, RateLimitError, STANDARD_COLUMNS
+from src.services.stock_list_parser import (
+    IndexEntry,
+    IndexRegistry,
+    parse_analysis_target as _real_parse_analysis_target,
+)
+
+
+def _parse_with_synthetic_registry(code, registry=None):
+    """STK-10 Pack2: tw-edition registers no CN indices by default,
+    so index-daily contracts inject a synthetic registry (Zone A pattern)."""
+    synthetic = IndexRegistry([
+        IndexEntry(
+            bare_code="000016", exchange="SH", canonical_id="sh000016",
+            display_name="上證50", aliases=("000016.SH",),
+        ),
+        IndexEntry(
+            bare_code="399001", exchange="SZ", canonical_id="sz399001",
+            display_name="深證成指", aliases=("399001.SZ",),
+        ),
+    ])
+    return _real_parse_analysis_target(code, registry=registry or synthetic)
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_index_routing():
+    with patch(
+        "data_provider.akshare_fetcher.parse_analysis_target",
+        _parse_with_synthetic_registry,
+    ):
+        yield
 
 
 def _make_fetcher() -> AkshareFetcher:

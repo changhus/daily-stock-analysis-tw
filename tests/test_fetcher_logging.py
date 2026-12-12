@@ -13,6 +13,23 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from data_provider.base import BaseFetcher, DataFetchError, DataFetcherManager
 from data_provider.efinance_fetcher import EfinanceFetcher
 from scripts.check_english_logs import CJK_RE
+from src.services.stock_list_parser import (
+    IndexEntry,
+    IndexRegistry,
+    parse_analysis_target as _real_parse_analysis_target,
+)
+
+
+def _parse_with_synthetic_registry(code, registry=None):
+    """STK-10 Pack2: tw-edition registers no CN indices by default,
+    so CN-index log contracts inject a synthetic registry (Zone A pattern)."""
+    synthetic = IndexRegistry([
+        IndexEntry(
+            bare_code="000688", exchange="SH", canonical_id="sh000688",
+            display_name="科創50", aliases=("000688.SH",),
+        ),
+    ])
+    return _real_parse_analysis_target(code, registry=registry or synthetic)
 
 
 def _sample_df() -> pd.DataFrame:
@@ -225,10 +242,13 @@ class TestFetcherLogging(unittest.TestCase):
         for msg in route_messages:
             self.assertIsNone(CJK_RE.search(msg), f"Unexpected CJK text in log: {msg}")
 
-    @unittest.skip("STK-10 tw-edition: CN index deselected, get_daily_data raises for sh000688")
     def test_cn_index_exhausted_logs_english_without_cjk(self):
         manager = DataFetcherManager(fetchers=[_FailureFetcher()])
         with (
+            patch(
+                "data_provider.base.parse_analysis_target",
+                _parse_with_synthetic_registry,
+            ),
             patch("data_provider.base.record_provider_run") as record_run,
             self.assertLogs("data_provider.base", level="WARNING") as captured,
         ):

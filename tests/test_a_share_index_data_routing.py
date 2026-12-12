@@ -14,9 +14,49 @@ from data_provider.base import (
 from src.services.stock_list_parser import (
     AnalysisTarget,
     IndexEntry,
+    IndexRegistry,
     ParseStatus,
-    parse_analysis_target,
+    parse_analysis_target as _real_parse_analysis_target,
 )
+
+
+def _synthetic_index_registry() -> IndexRegistry:
+    """STK-10 Pack2: tw-edition registers no CN indices by default
+    (bundled stocks.index.json is TW stock/ETF only), so A-share index
+    routing contracts inject this synthetic registry at the parser
+    entry points (same pattern as Zone A)."""
+    return IndexRegistry([
+        IndexEntry(
+            bare_code="000016", exchange="SH", canonical_id="sh000016",
+            display_name="上證50", aliases=("000016.SH",),
+        ),
+        IndexEntry(
+            bare_code="399001", exchange="SZ", canonical_id="sz399001",
+            display_name="深證成指", aliases=("399001.SZ",),
+        ),
+        IndexEntry(
+            bare_code="000688", exchange="SH", canonical_id="sh000688",
+            display_name="科創50", aliases=("000688.SH",),
+        ),
+        IndexEntry(
+            bare_code="930955", exchange="CSI", canonical_id="csi930955",
+            display_name="紅利低波100", aliases=("930955.CSI",),
+        ),
+    ])
+
+
+def parse_analysis_target(code, registry=None):
+    return _real_parse_analysis_target(
+        code, registry=registry or _synthetic_index_registry()
+    )
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_index_routing():
+    with patch(
+        "data_provider.base.parse_analysis_target", parse_analysis_target
+    ):
+        yield
 
 
 def _daily_frame() -> pd.DataFrame:
@@ -445,8 +485,8 @@ def test_index_name_uses_registry_name_and_canonical_cache_without_network() -> 
 
     name = manager.get_stock_name("sh000016", allow_realtime=False)
 
-    assert name == "上证50"
-    assert manager._stock_name_cache == {"sh000016": "上证50"}
+    assert name == "上證50"
+    assert manager._stock_name_cache == {"sh000016": "上證50"}
     assert tencent.name_calls == []
     assert akshare.name_calls == []
     assert tickflow.name_calls == []
@@ -620,10 +660,10 @@ def test_index_and_same_bare_stock_names_use_isolated_cache_keys() -> None:
         index_name = manager.get_stock_name("sh000016", allow_realtime=False)
 
     assert stock_name == "深康佳A"
-    assert index_name == "上证50"
+    assert index_name == "上證50"
     assert manager._stock_name_cache == {
         "000016": "深康佳A",
-        "sh000016": "上证50",
+        "sh000016": "上證50",
     }
 
 
