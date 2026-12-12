@@ -1376,7 +1376,7 @@ class TestNotificationServiceReportGeneration(unittest.TestCase):
 
         out = service.generate_brief_report([result], report_date="2026-02-01")
 
-        self.assertIn("市场状态：A股 · 盘中", out)
+        self.assertIn("市場狀態：A股 · 盤中", out)
         self.assertNotIn("阶段：intraday", out)
         self.assertNotIn("触发来源：portfolio", out)
         self.assertNotIn("盘中数据提示", out)
@@ -1413,8 +1413,8 @@ class TestNotificationServiceReportGeneration(unittest.TestCase):
 
         out = service.generate_dashboard_report([result], report_date="2026-02-01")
 
-        self.assertIn("市场状态：A股 · 盘后", out)
-        self.assertEqual(out.count("市场状态："), 1)
+        self.assertIn("市場狀態：A股 · 盤後", out)
+        self.assertEqual(out.count("市場狀態："), 1)
         self.assertNotIn("阶段：postmarket", out)
         self.assertNotIn("触发来源：cli", out)
         self.assertNotIn("数据质量: good", out)
@@ -1763,7 +1763,7 @@ class TestNotificationServiceReportGeneration(unittest.TestCase):
         # 财务摘要
         self.assertIn("财务摘要", out)
         self.assertIn("2024-09-30", out)
-        self.assertIn("12360.00 亿元", out)
+        self.assertIn("12360.00 億元", out)
         self.assertIn("22.45%", out)
         self.assertIn("15.23%", out)
         self.assertIn("91.55%", out)
@@ -1922,10 +1922,10 @@ class TestNotificationServiceReportGeneration(unittest.TestCase):
         out = service.generate_single_stock_report(result)
 
         self.assertIn("财务摘要", out)
-        self.assertIn("亿美元", out)
-        self.assertNotIn("12360.00 亿元", out)
+        self.assertIn("億美元", out)
+        self.assertNotIn("12360.00 億元", out)
         # Sample expected formatted values
-        self.assertIn("1110.00 亿美元", out)
+        self.assertIn("1110.00 億美元", out)
         self.assertIn("141.47%", out)
         # Dividend per share also picks up currency suffix
         self.assertIn("1.0500 美元", out)
@@ -2140,7 +2140,7 @@ class TestNotificationServiceReportGeneration(unittest.TestCase):
         out = service.generate_single_stock_report(result)
 
         # Income statement still rendered in CNY (financialCurrency).
-        self.assertIn("10200.00 亿元", out)
+        self.assertIn("10200.00 億元", out)
         # Dividend per share follows the dividend currency, NOT the financial currency.
         self.assertIn("1.9581 港元", out)
         self.assertNotIn("1.9581 元 ", out)

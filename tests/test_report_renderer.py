@@ -263,7 +263,7 @@ class TestReportRenderer(unittest.TestCase):
         out = render("brief", [r])
 
         self.assertIsNotNone(out)
-        self.assertIn("市场状态：A股 · 盘中", out)
+        self.assertIn("市場狀態：A股 · 盤中", out)
         self.assertNotIn("阶段：intraday", out)
         self.assertNotIn("盘中数据提示", out)
         self.assertNotIn("数据质量: limited", out)
@@ -298,8 +298,8 @@ class TestReportRenderer(unittest.TestCase):
         out = render("markdown", [cn, us], summary_only=True)
 
         self.assertIsNotNone(out)
-        self.assertIn("市场状态：A股 · 盘后", out)
-        self.assertNotIn("市场状态：美股 · 盘前", out)
+        self.assertIn("市場狀態：A股 · 盤後", out)
+        self.assertNotIn("市場狀態：美股 · 盤前", out)
 
     def test_render_markdown_footer_uses_consistent_separator(self) -> None:
         r = _make_result(model_used="gemini/gemini-2.5-flash")
