@@ -140,7 +140,7 @@ class TestValidateStructuredStockList:
         warning = next(i for i in issues if i.field == "STOCK_GROUP_N")
         assert warning.severity == "warning"
         assert "000001" in warning.message
-        assert "邮件路由" in warning.message
+        assert "郵件路由" in warning.message
         assert "STOCK_LIST" in warning.message
 
     def test_stock_email_groups_subset_of_stock_list_has_no_warning(self):
@@ -279,7 +279,7 @@ class TestValidateStructuredLLM:
         error = next(i for i in issues if i.field == "AGENT_GENERATION_BACKEND")
         assert error.severity == "error"
         assert "auto、litellm" in error.message
-        assert "不支持 Agent 工具调用" in error.message
+        assert "不支援 Agent 工具呼叫" in error.message
         assert "hermes" in error.message
 
     @pytest.mark.parametrize("generation_backend", LOCAL_CLI_BACKENDS)
