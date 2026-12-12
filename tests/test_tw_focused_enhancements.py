@@ -905,7 +905,11 @@ def test_dual_engine_normalization_and_scoring_rules():
         },
     }
     norm_audit = normalize_radar_import_json(audit_raw)
-    assert norm_audit["trade_date"] == "2026-11-29"
+    # STK-04 DSA-08/X-18: trade_date is never fabricated from generated_at;
+    # a legacy audit payload without an explicit trade_date stays unknown
+    # (None) and is excluded from T+N evaluation instead of silently
+    # adopting the generation/import day.
+    assert norm_audit["trade_date"] is None
     assert [p["stock_code"] for p in norm_audit["picks"]] == ["6488.TWO", "2454.TW"]
     assert "9999.TW" in norm_audit["disposal_codes"]
 

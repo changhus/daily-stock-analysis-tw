@@ -35,6 +35,16 @@ SELL_BAD_SCORE = 40.0
 BUY_MIN_TURNOVER_M = 50.0  # NT$ millions, matches radar screener min_turnover_m
 BUY_MIN_RISK_REWARD = 1.5  # matches scoring_weights min_risk_reward_ratio
 
+# STK-04 fail-open matrix (ChuShi 2026-12-12 ruling A): only an explicit
+# anti_trap_status == "ok" may enter the buy list. Missing / unknown /
+# partial / disabled / unavailable are all excluded (fail-closed).
+_KNOWN_AT_SEVERITIES = frozenset({"none", "warn", "block"})
+
+
+def _normalize_at_status(value: Any) -> str:
+    status = str(value or "").strip().lower()
+    return status if status in {"ok", "partial", "unavailable", "disabled", "unknown"} else "unknown"
+
 
 def _safe_float(value: Any) -> Optional[float]:
     if value is None or isinstance(value, bool):
@@ -97,6 +107,7 @@ def build_buy_list(
     market_ok = (low_zone.get("status") in ("capitulation_day", "panic_zone"))
     market_label = str(low_zone.get("status_label") or "低位區狀態不明")
     buy_list: List[Dict[str, Any]] = []
+    excluded_at_status = 0
     for item in items:
         code = str(item.get("stock_code") or "").upper()
         if not code:
@@ -112,13 +123,32 @@ def build_buy_list(
         else:
             eff_at_tags = list(at_raw_buy.get("flags") or [])
         at_sev_buy = str(item.get("anti_trap_severity") or at_raw_buy.get("severity") or "none").strip().lower()
-        at_status_buy = str(item.get("anti_trap_status") or at_raw_buy.get("anti_trap_status") or "ok").strip().lower()
+        # Matrix rows 1-3: missing status is unknown, never ok.
+        _raw_status_buy = item.get("anti_trap_status")
+        if _raw_status_buy is None:
+            _raw_status_buy = at_raw_buy.get("anti_trap_status")
+        at_status_buy = _normalize_at_status(_raw_status_buy)
+        if at_status_buy != "ok":
+            excluded_at_status += 1
+            logger.info(
+                "[BuySell] %s excluded from buy_list: anti_trap_status=%s (only ok may pass)",
+                code,
+                at_status_buy,
+            )
+            continue
+        # Matrix row 4: unknown severity is fail-closed, never silent.
+        if at_sev_buy not in _KNOWN_AT_SEVERITIES:
+            logger.warning(
+                "[BuySell] %s excluded from buy_list: unknown anti-trap severity %r",
+                code,
+                at_sev_buy,
+            )
+            continue
         if (
             str(item.get("dt_risk_verdict") or "") == "BLOCK"
             or item.get("is_disposal")
             or ("REGULATORY_ALERT" in eff_at_tags)
             or at_sev_buy == "block"
-            or at_status_buy == "unavailable"
         ):
             continue
         reasons: List[str] = []
@@ -190,13 +220,19 @@ def build_buy_list(
                 "risk_reward": risk_reward,
                 "reasons": reasons,
                 "risk_tags": eff_at_tags,
-                "anti_trap_severity": str(item.get("anti_trap_severity") or at_raw_buy.get("severity") or "none"),
+                "anti_trap_status": at_status_buy,
+                "anti_trap_severity": at_sev_buy,
                 "anti_trap_badges": list(item.get("anti_trap_badges") or at_raw_buy.get("badges") or []),
                 "pledge_month": pledge_month_buy,
             }
         )
     buy_list.sort(key=lambda entry: (-entry["score"], -entry["risk_reward"]))
-    logger.info("[BuySell] buy_list=%d (market=%s)", len(buy_list), low_zone.get("status"))
+    logger.info(
+        "[BuySell] buy_list=%d (market=%s, excluded_anti_trap_status=%d)",
+        len(buy_list),
+        low_zone.get("status"),
+        excluded_at_status,
+    )
     return buy_list
 
 
@@ -240,9 +276,13 @@ def build_sell_list(
             triggers.append("風控 BLOCK（紅旗）")
         if item.get("is_disposal"):
             triggers.append("處置股警示")
-        if str(item.get("anti_trap_severity") or "") == "block":
+        _at_sev_sell = str(item.get("anti_trap_severity") or "none").strip().lower()
+        if _at_sev_sell == "block":
             at_sum = str(item.get("anti_trap_summary") or "").strip()
             triggers.append(f"反養套殺高危警戒（{at_sum[:48]}）" if at_sum else "反養套殺高危警戒（BLOCK）")
+        elif _at_sev_sell not in _KNOWN_AT_SEVERITIES:
+            logger.warning("[BuySell] %s unknown anti-trap severity %r (sell list)", code, _at_sev_sell)
+            triggers.append(f"未知風控等級（unknown severity={_at_sev_sell}），保守警示")
         stop = _item_stop(item)
         target = _item_target(item)
         if price is not None and stop is not None and price <= stop:

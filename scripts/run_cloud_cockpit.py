@@ -74,6 +74,51 @@ DEFAULT_GEMINI_FALLBACK_MODELS: tuple[str, ...] = ("gemini/gemini-2.0-flash",)
 DEFAULT_RADAR_PAGES_URL = "https://changhus.github.io/tw-stock-radar/"
 
 
+def _safe_int(value: Any, default: int = 0) -> int:
+    """STK-04 DSA-21: parse ints without crashing on '2次'/'1.0'/inf/None."""
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        num = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        text = str(value).strip().replace(",", "")
+        sign = -1 if text.startswith("-") else 1
+        digits = ""
+        for ch in text.lstrip("+-"):
+            if ch.isdigit() or (ch == "." and "." not in digits):
+                digits += ch
+            else:
+                break
+        try:
+            num = sign * float(digits) if digits not in ("", ".") else float("nan")
+        except ValueError:
+            return default
+    return int(round(num)) if num == num and abs(num) != float("inf") else default
+
+
+def _normalize_at_status(value: Any, source_status: Any = None) -> str:
+    """STK-04 fail-open matrix: only explicit ok passes; missing/unknown/
+    partial/disabled/unavailable floor at WARN + buy-list exclusion.
+    manual_brokers/D2 source failure aggregates into overall (row 4)."""
+    status = str(value or "").strip().lower()
+    if status not in {"ok", "partial", "unavailable", "disabled", "unknown"}:
+        status = "unknown"
+    if status == "ok" and isinstance(source_status, dict):
+        bad = [
+            str(name)
+            for name, val in source_status.items()
+            if str((val.get("status") if isinstance(val, dict) else val) or "").strip().lower()
+            in {"partial", "unavailable", "disabled", "unknown", "failed", "failure", "error", "missing", "stale"}
+        ]
+        if bad:
+            logger.warning(
+                "[CloudCockpit] anti_trap overall ok but sources degraded %s; downgrading to partial",
+                ",".join(sorted(bad)),
+            )
+            status = "partial"
+    return status
+
+
 def _first_non_empty(*values: Optional[str]) -> str:
     for v in values:
         text = str(v or "").strip()
@@ -535,7 +580,8 @@ def apply_daytrader_primary_layer(
         # Backfill fresher Yahoo daily price/change/MA5/sparkline if missing
         if daily.get("close") is not None and item.get("price") is None:
             item["price"] = daily["close"]
-        if daily.get("change_pct") is not None and (item.get("change_pct") is None or item.get("change_pct") == 0):
+        # DSA-13: 0.0 is a legitimate flat day; only fill when missing.
+        if daily.get("change_pct") is not None and item.get("change_pct") is None:
             item["change_pct"] = daily["change_pct"]
         if daily.get("sparkline") and len(daily["sparkline"]) >= 2:
             item["sparkline"] = list(daily["sparkline"])
@@ -644,6 +690,7 @@ def apply_daytrader_primary_layer(
                 "notice_count_5d",
                 "notice_count_10d",
                 "anti_trap",
+                "anti_trap_status",
                 "anti_trap_flags",
                 "anti_trap_severity",
                 "anti_trap_summary",
@@ -1279,7 +1326,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
     radar_wl_chips_by_code: Dict[str, Dict[str, Any]] = {}
     radar_wl_ai_notes: Dict[str, Dict[str, Any]] = {}
     radar_anti_trap_by_code: Dict[str, Dict[str, Any]] = {}
-    radar_anti_trap_status: str = "ok"
+    radar_anti_trap_status: str = "unknown"  # STK-04 matrix row 1: missing snapshot != ok
     radar_anti_trap_source_status: Dict[str, Any] = {}
     try:
         from src.services.radar_compare_service import extract_shared_watchlist
@@ -1299,11 +1346,11 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
             )
             if snap_row is not None and snap_row.payload_json:
                 snap_payload = json.loads(snap_row.payload_json)
-                radar_anti_trap_status = str(snap_payload.get("anti_trap_status") or "ok").strip().lower()
-                if radar_anti_trap_status not in {"ok", "partial", "unavailable"}:
-                    radar_anti_trap_status = "unavailable"
                 if isinstance(snap_payload.get("anti_trap_source_status"), dict):
                     radar_anti_trap_source_status = dict(snap_payload["anti_trap_source_status"])
+                radar_anti_trap_status = _normalize_at_status(
+                    snap_payload.get("anti_trap_status"), radar_anti_trap_source_status
+                )
                 radar_watchlist_groups = [
                     str(g).strip() for g in (snap_payload.get("watchlist_groups") or []) if str(g).strip()
                 ]
@@ -1348,8 +1395,8 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
                 "reasons": item.get("radar_reasons") or [],
                 "is_disposal": bool(item.get("is_disposal")),
                 "is_notice": bool(item.get("is_notice")),
-                "notice_count_5d": int(item.get("notice_count_5d") or 0),
-                "notice_count_10d": int(item.get("notice_count_10d") or 0),
+                "notice_count_5d": _safe_int(item.get("notice_count_5d")),
+                "notice_count_10d": _safe_int(item.get("notice_count_10d")),
                 "anti_trap": item.get("anti_trap") if isinstance(item.get("anti_trap"), dict) else None,
             }
             radar_picks_list.append(pick_summary)
@@ -1394,12 +1441,12 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         dt_pre_context[sc] = {
             "is_disposal": bool(rp.get("is_disposal")) or bool((at_ctx or {}).get("is_disposal")),
             "is_notice": bool(rp.get("is_notice")),
-            "notice_count_5d": max(int(rp.get("notice_count_5d") or 0), int((at_ctx or {}).get("notice_count_5d") or 0)),
+            "notice_count_5d": max(_safe_int(rp.get("notice_count_5d")), _safe_int((at_ctx or {}).get("notice_count_5d"))),
             "notice_count_10d": max(
-                int(rp.get("notice_count_10d") or 0),
-                int((at_ctx or {}).get("notice_count_10d") or 0),
-                int(rp.get("notice_count_5d") or 0),
-                int((at_ctx or {}).get("notice_count_5d") or 0),
+                _safe_int(rp.get("notice_count_10d")),
+                _safe_int((at_ctx or {}).get("notice_count_10d")),
+                _safe_int(rp.get("notice_count_5d")),
+                _safe_int((at_ctx or {}).get("notice_count_5d")),
             ),
             "anti_trap": at_ctx,
             "anti_trap_status": radar_anti_trap_status,
@@ -1486,7 +1533,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
         if r_ser:
             if item.get("price") is None and r_ser.get("close") is not None:
                 item["price"] = r_ser.get("close")
-            if (item.get("change_pct") is None or item.get("change_pct") == 0) and r_ser.get("pct_change") not in (None, 0):
+            if item.get("change_pct") is None and r_ser.get("pct_change") is not None:
                 item["change_pct"] = r_ser.get("pct_change")
             if item.get("bias_ma5") is None and r_ser.get("bias_ma5") is not None:
                 item["bias_ma5"] = r_ser.get("bias_ma5")
@@ -1503,7 +1550,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
             if not item.get("chips_windows") and r_ser.get("chips_windows"):
                 item["chips_windows"] = dict(r_ser["chips_windows"])
             if not item.get("chips_days") and r_ser.get("chips_days"):
-                item["chips_days"] = int(r_ser["chips_days"])
+                item["chips_days"] = _safe_int(r_ser["chips_days"])
             if not item.get("chips_latest_date") and r_ser.get("chips_latest_date"):
                 item["chips_latest_date"] = str(r_ser["chips_latest_date"])
             if not item.get("intraday_5m") and r_ser.get("intraday_5m"):
@@ -1527,7 +1574,7 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
             if not item.get("chips_windows") and wl_ch.get("chips_windows"):
                 item["chips_windows"] = dict(wl_ch["chips_windows"])
             if not item.get("chips_days") and wl_ch.get("chips_days"):
-                item["chips_days"] = int(wl_ch["chips_days"])
+                item["chips_days"] = _safe_int(wl_ch["chips_days"])
             if not item.get("chips_latest_date") and wl_ch.get("latest_date"):
                 item["chips_latest_date"] = str(wl_ch["latest_date"])
             if item.get("chips_1d") is None and wl_ch.get("latest_date"):
@@ -1559,9 +1606,9 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
             if isinstance(at_wl.get("anti_pump_dump"), dict):
                 item["anti_pump_dump"] = dict(at_wl["anti_pump_dump"])
             if item.get("notice_count_5d") is None:
-                item["notice_count_5d"] = int(at_wl.get("notice_count_5d") or 0)
+                item["notice_count_5d"] = _safe_int(at_wl.get("notice_count_5d"))
             if item.get("notice_count_10d") is None:
-                item["notice_count_10d"] = int(at_wl.get("notice_count_10d") or at_wl.get("notice_count_5d") or 0)
+                item["notice_count_10d"] = _safe_int(at_wl.get("notice_count_10d")) or _safe_int(at_wl.get("notice_count_5d"))
             if at_wl.get("is_disposal"):
                 item["is_disposal"] = True
 
@@ -1582,8 +1629,8 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
             extra_ctx[sc_e] = {
                 "is_disposal": bool(it.get("is_disposal")),
                 "is_notice": bool(it.get("is_notice")),
-                "notice_count_5d": int(it.get("notice_count_5d") or 0),
-                "notice_count_10d": int(it.get("notice_count_10d") or it.get("notice_count_5d") or 0),
+                "notice_count_5d": _safe_int(it.get("notice_count_5d")),
+                "notice_count_10d": _safe_int(it.get("notice_count_10d")) or _safe_int(it.get("notice_count_5d")),
                 "anti_trap": at_e,
                 "anti_trap_status": radar_anti_trap_status,
                 "radar_score": it.get("radar_score"),
@@ -1708,9 +1755,18 @@ def run_cloud_cockpit(args: argparse.Namespace) -> Dict[str, Any]:
             if _code and _code not in _all_candidates:
                 _all_candidates[_code] = _item
         _candidates = list(_all_candidates.values())
+        # STK-04 matrix rows 1-3: stamp the authoritative snapshot status
+        # onto every candidate so build_buy_list's only-ok rule applies
+        # uniformly (watchlist items may not carry a per-item status).
+        for _cand in _candidates:
+            _cand["anti_trap_status"] = radar_anti_trap_status
         buy_list = build_buy_list(_candidates, san_dao_liu_by_code=san_dao_liu_by_code, low_zone=low_zone)
-        if radar_anti_trap_status == "unavailable":
-            logger.warning("[CloudCockpit] Clearing buy_list because Radar anti_trap_status is unavailable")
+        if radar_anti_trap_status != "ok":
+            logger.warning(
+                "[CloudCockpit] Clearing buy_list: anti_trap_status=%s%s (only ok may pass)",
+                radar_anti_trap_status,
+                "（風控未啟用）" if radar_anti_trap_status == "disabled" else "",
+            )
             buy_list = []
         sell_list = build_sell_list(
             _candidates,

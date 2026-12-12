@@ -81,6 +81,7 @@ class TestStk03RiskGateAndLists(unittest.TestCase):
             exit_plan=_CLEAN_EXIT,
             timemachine=_CLEAN_TM,
             anti_trap={"severity": "none", "risk_tags": [], "flags": ["HIGH_MARGIN_RISK"]},
+            anti_trap_status="ok",
         )
         self.assertEqual(gate["verdict"], "PASS")
         self.assertEqual(gate["anti_trap_flags"], [])
@@ -109,6 +110,7 @@ class TestStk03RiskGateAndLists(unittest.TestCase):
             "radar_turnover_m": 200.0,
             "dt_risk_verdict": "PASS",
             "is_disposal": False,
+            "anti_trap_status": "ok",
             "anti_trap_severity": anti_trap_severity,
             "anti_trap_flags": [] if anti_trap_flags is None else anti_trap_flags,
             "dt_plan": {"stop": stop, "target": target, "target_r": plan_target_r},

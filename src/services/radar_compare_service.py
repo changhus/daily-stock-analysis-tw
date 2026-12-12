@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import StringIO
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -271,14 +272,133 @@ def _safe_float(value: Any) -> Optional[float]:
         if not text or text in {"-", "--", "–", "N/A", "null", "None"}:
             return None
         num = float(text)
-        return num if num == num else None
+        return num if math.isfinite(num) else None
     except (TypeError, ValueError):
         return None
 
 
 def _safe_int(value: Any, default: int = 0) -> int:
+    """STK-04 DSA-21: never crash on '2次' / '1.0' / inf / None.
+
+    A leading numeric prefix is honoured ('2次' -> 2) so a unit-suffixed
+    notice count still trips the regulatory gate (fail-visible).
+    """
     num = _safe_float(value)
-    return int(round(num)) if num is not None else default
+    if num is not None:
+        return int(round(num))
+    if isinstance(value, str):
+        text = value.strip().replace(",", "")
+        sign = -1 if text.startswith("-") else 1
+        digits = ""
+        for ch in text.lstrip("+-"):
+            if ch.isdigit() or (ch == "." and "." not in digits):
+                digits += ch
+            else:
+                break
+        parsed = _safe_float(digits) if digits not in ("", ".") else None
+        if parsed is not None:
+            return sign * int(round(parsed))
+    return default
+
+
+# STK-04 fail-open matrix (ChuShi 2026-12-12 ruling A): only an explicit
+# "ok" means anti-trap data ran clean; missing/unknown/partial/disabled/
+# unavailable floor at WARN and are excluded from the buy list.
+_AT_STATUSES = frozenset({"ok", "partial", "unavailable", "disabled", "unknown"})
+_AT_SOURCE_BAD = frozenset(
+    {"partial", "unavailable", "disabled", "unknown", "failed", "failure", "error", "missing", "stale"}
+)
+
+
+def _normalize_at_status(value: Any) -> str:
+    status = str(value or "").strip().lower()
+    return status if status in _AT_STATUSES else "unknown"
+
+
+def _degraded_at_sources(source_status: Any) -> List[str]:
+    """Matrix row 4: manual_brokers / D2 / any source failure must be
+    reflected in the overall status, never hidden behind an overall ok."""
+    bad: List[str] = []
+    if not isinstance(source_status, dict):
+        return bad
+    for name, val in source_status.items():
+        raw = val.get("status") if isinstance(val, dict) else val
+        if str(raw or "").strip().lower() in _AT_SOURCE_BAD:
+            bad.append(str(name))
+    return bad
+
+
+def _resolve_at_status(raw_status: Any, source_status: Any) -> str:
+    """Overall status with source-failure aggregation (fail-closed)."""
+    status = _normalize_at_status(raw_status)
+    bad = _degraded_at_sources(source_status)
+    if bad and status == "ok":
+        logger.warning(
+            "[RadarCompare] anti_trap overall ok but sources degraded %s; downgrading to partial",
+            ",".join(sorted(bad)),
+        )
+        return "partial"
+    return status
+
+
+def _parse_trade_date_value(value: Any) -> Optional[str]:
+    """Parse an explicit trade_date (YYYY-MM-DD / YYYY/MM/DD / YYYYMMDD).
+
+    Returns None when absent/unparseable; callers must not fabricate a
+    date (DSA-08) -- unknown trade_date stays unknown and is excluded
+    from T+N evaluation by the existing unparseable-date skip.
+    """
+    text = str(value or "").strip()[:10]
+    for fmt_text in (text, text.replace("/", "-")):
+        try:
+            return date.fromisoformat(fmt_text).isoformat()
+        except ValueError:
+            pass
+    compact = re.sub(r"\D", "", str(value or ""))
+    if len(compact) == 8:
+        try:
+            return date(int(compact[:4]), int(compact[4:6]), int(compact[6:8])).isoformat()
+        except ValueError:
+            return None
+    return None
+
+
+def _extract_date_from_text(text: Any) -> Optional[str]:
+    """Extract YYYY-MM-DD / YYYYMMDD from a filename-like string (DSA-08)."""
+    raw = str(text or "")
+    m = re.search(r"(20\d{2})[-_/](\d{1,2})[-_/](\d{1,2})", raw)
+    if m:
+        try:
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+        except ValueError:
+            return None
+    m = re.search(r"(20\d{2})(\d{2})(\d{2})", raw)
+    if m:
+        try:
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+        except ValueError:
+            return None
+    return None
+
+
+def _merge_sparkline_price(
+    sparkline: List[float],
+    price: Optional[float],
+    *,
+    quote_date: str = "",
+    last_bar_date: str = "",
+) -> List[float]:
+    """DSA-13: append live price only for a strictly newer session date;
+    same-session price replaces the tail (no duplicated today point)."""
+    if price is None:
+        return sparkline
+    if not sparkline:
+        return [round(price, 2)]
+    if quote_date and last_bar_date and quote_date > last_bar_date:
+        if abs(sparkline[-1] - price) > 1e-4:
+            return (sparkline + [round(price, 2)])[-7:]
+        return sparkline
+    return sparkline[:-1] + [round(price, 2)]
 
 
 def _canonical_tw_code(raw_code: Any, market_hint: Any = None) -> Optional[str]:
@@ -327,7 +447,7 @@ def _normalize_pick(raw: Dict[str, Any], rank: int, disposal_set: set[str], noti
     name = str(raw.get("name") or "").strip() or get_index_stock_name(stock_code) or base
     score = _safe_float(raw.get("score"))
     return {
-        "rank": int(raw.get("rank") or rank),
+        "rank": _safe_int(raw.get("rank"), rank) or rank,
         "stock_code": stock_code,
         "code": base,
         "name": name,
@@ -354,7 +474,7 @@ def _normalize_pick(raw: Dict[str, Any], rank: int, disposal_set: set[str], noti
         "total_1d_lots": _safe_int(raw.get("total_1d_lots")),
         "chips_latest_date": str(raw.get("chips_latest_date") or "").strip(),
         "chips_windows": dict(raw.get("chips_windows") or {}) if isinstance(raw.get("chips_windows"), dict) else {},
-        "chips_days": int(raw.get("chips_days") or 0),
+        "chips_days": _safe_int(raw.get("chips_days")),
         "chips_daily_60d": list(raw.get("chips_daily_60d") or []) if isinstance(raw.get("chips_daily_60d"), list) else [],
         "is_cyclical": bool(raw.get("is_cyclical", False)),
         "is_inst_liquid": bool(raw.get("is_inst_liquid", False)),
@@ -367,8 +487,8 @@ def _normalize_pick(raw: Dict[str, Any], rank: int, disposal_set: set[str], noti
         "risk_tags": list(raw.get("risk_tags") or []) if isinstance(raw.get("risk_tags"), list) else [],
         "risk_data_date": str(raw.get("risk_data_date") or "").strip() or None,
         "data_freshness": dict(raw.get("data_freshness") or {}) if isinstance(raw.get("data_freshness"), dict) else {},
-        "notice_count_5d": int(raw.get("notice_count_5d") or 0),
-        "notice_count_10d": int(raw.get("notice_count_10d") or 0),
+        "notice_count_5d": _safe_int(raw.get("notice_count_5d")),
+        "notice_count_10d": _safe_int(raw.get("notice_count_10d")),
         "notice_reasons": list(raw.get("notice_reasons") or []) if isinstance(raw.get("notice_reasons"), list) else [],
         "margin_utilization_rate": _safe_float(raw.get("margin_utilization_rate")),
         "margin_5d_change": _safe_float(raw.get("margin_5d_change")),
@@ -396,7 +516,17 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
         raise ValueError("Invalid JSON object for Radar import")
 
     # Format 1: Native radar_dsa_bridge.v1
-    if data.get("schema_version") == "radar_dsa_bridge.v1" or isinstance(data.get("picks"), list):
+    # STK-04 X-18: an unknown/missing schema_version is degraded to
+    # anti_trap_status=unknown (WARN + buy-list exclusion), never silently
+    # accepted just because `picks` is a list.
+    _schema_version = str(data.get("schema_version") or "").strip()
+    _schema_known = _schema_version == "radar_dsa_bridge.v1"
+    if _schema_known or isinstance(data.get("picks"), list):
+        if not _schema_known:
+            logger.warning(
+                "[RadarCompare] Unknown/missing schema_version %r; degrading anti_trap_status to unknown",
+                _schema_version or None,
+            )
         disposal_codes = [
             c for c in (_canonical_tw_code(x) for x in (data.get("disposal_codes") or [])) if c
         ]
@@ -432,7 +562,8 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
                     ind_map[str(ind_name)] = norm_ind
 
         generated_at = str(data.get("generated_at") or datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds"))
-        trade_date = str(data.get("trade_date") or generated_at[:10])[:10]
+        # DSA-08/X-18: never fabricate trade_date from generated_at/import day.
+        trade_date = _parse_trade_date_value(data.get("trade_date"))
         # STK-02 X-01: accept both HTML bridge `radar_watchlist` and typed JSON bridge `watchlist`
         raw_watchlist = list(data.get("radar_watchlist") or data.get("watchlist") or [])
         wl_groups = [str(g).strip() for g in (data.get("watchlist_groups") or []) if str(g).strip()]
@@ -462,14 +593,25 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
                 if sc_norm and sc_norm not in anti_trap_map:
                     anti_trap_map[sc_norm] = dict(s_val["anti_trap"])
 
-        at_status_norm = str(data.get("anti_trap_status") or "ok").strip().lower()
-        if at_status_norm not in {"ok", "partial", "unavailable"}:
-            at_status_norm = "unavailable"
         at_source_status_norm = (
             dict(data.get("anti_trap_source_status") or {})
             if isinstance(data.get("anti_trap_source_status"), dict)
             else {}
         )
+        # Matrix rows 1-4: missing status -> unknown; disabled preserved;
+        # manual_brokers/D2 source failure aggregates into overall.
+        at_status_norm = (
+            _resolve_at_status(data.get("anti_trap_status"), at_source_status_norm)
+            if _schema_known
+            else "unknown"
+        )
+        _notes = [str(n) for n in (data.get("notes") or [])]
+        if not _schema_known:
+            _notes.append(
+                f"未知 schema_version（{_schema_version or '缺失'}）：風控狀態降級 unknown，買進清單排除"
+            )
+        if trade_date is None:
+            _notes.append("trade_date 缺失或無法解析：標記 unknown，不進 T+N 評估")
 
         return {
             "schema_version": "radar_dsa_bridge.v1",
@@ -484,7 +626,7 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
             "industry_top_picks": ind_map,
             "disposal_codes": sorted(set(disposal_codes)),
             "notice_codes": sorted(set(notice_codes)),
-            "notes": [str(n) for n in (data.get("notes") or [])],
+            "notes": _notes,
             "watchlist_groups": wl_groups,
             "radar_watchlist": raw_watchlist,
             "radar_series_by_code": series_by_code,
@@ -551,7 +693,25 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
             or data.get("generated_at")
             or datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds")
         )
-        trade_date = generated_at[:10]
+        # DSA-08/X-18: trade_date only from explicit fields, never generated_at.
+        trade_date = (
+            _parse_trade_date_value(data.get("trade_date"))
+            or _parse_trade_date_value(screener.get("trade_date"))
+            or _parse_trade_date_value(screener.get("date"))
+        )
+        _f2_source_status = (
+            dict(data.get("anti_trap_source_status") or screener.get("anti_trap_source_status") or {})
+            if isinstance(data.get("anti_trap_source_status") or screener.get("anti_trap_source_status"), dict)
+            else {}
+        )
+        # Matrix row 1: audit JSON without an explicit status is unknown.
+        _f2_at_status = _resolve_at_status(
+            data.get("anti_trap_status") or screener.get("anti_trap_status"),
+            _f2_source_status,
+        )
+        _f2_notes = [str(n) for n in (screener.get("notes") or [])]
+        if trade_date is None:
+            _f2_notes.append("trade_date 缺失或無法解析：標記 unknown，不進 T+N 評估")
         return {
             "schema_version": "radar_dsa_bridge.v1",
             "source": source_name,
@@ -565,7 +725,7 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
             "industry_top_picks": ind_map,
             "disposal_codes": disposal_codes,
             "notice_codes": notice_codes,
-            "notes": [str(n) for n in (screener.get("notes") or [])],
+            "notes": _f2_notes,
             # Format 2 (audit JSON) carries no watchlist; keep the keys so
             # callers can rely on the same contract as Format 1.
             "watchlist_groups": [],
@@ -574,6 +734,8 @@ def normalize_radar_import_json(data: Dict[str, Any], *, source_name: str = "tw_
                 p["stock_code"]: p["anti_trap"] for p in picks if isinstance(p.get("anti_trap"), dict)
             },
             "radar_series_by_code": {},
+            "anti_trap_status": _f2_at_status,
+            "anti_trap_source_status": _f2_source_status,
             "frozen_dsa_baselines": {},
         }
 
@@ -588,6 +750,9 @@ def normalize_radar_import_csv(csv_text: str, *, source_name: str = "tw_stock_ra
     reader = csv.DictReader(StringIO(cleaned))
     picks: List[Dict[str, Any]] = []
     seen = set()
+    # DSA-08: trade_date only from an explicit CSV column or the source
+    # filename; never fabricated as the import day.
+    csv_trade_date: Optional[str] = _extract_date_from_text(source_name)
     for idx, row in enumerate(reader, 1):
         raw_code = (
             row.get("股票代號")
@@ -600,7 +765,22 @@ def normalize_radar_import_csv(csv_text: str, *, source_name: str = "tw_stock_ra
         if not stock_code or stock_code in seen:
             continue
         seen.add(stock_code)
+        if csv_trade_date is None:
+            csv_trade_date = (
+                _parse_trade_date_value(row.get("交易日期"))
+                or _parse_trade_date_value(row.get("trade_date"))
+                or _parse_trade_date_value(row.get("日期"))
+                or _parse_trade_date_value(row.get("date"))
+            )
         reasons_raw = str(row.get("初篩理由") or row.get("reasons") or "").strip()
+        # DSA-08: 日成交額(億) is in NT$100M; turnover_m is NT$M -> x100.
+        # A plain turnover_m column is already NT$M and passes through.
+        _turnover_yi = _safe_float(row.get("日成交額(億)"))
+        _turnover_m = (
+            round(_turnover_yi * 100.0, 2)
+            if _turnover_yi is not None
+            else _safe_float(row.get("turnover_m"))
+        )
         reasons = [r.strip() for r in reasons_raw.replace(";", "；").split("；") if r.strip()]
         norm = _normalize_pick(
             {
@@ -612,7 +792,7 @@ def normalize_radar_import_csv(csv_text: str, *, source_name: str = "tw_stock_ra
                 "score": row.get("雷達分數") or row.get("score") or 0,
                 "close": row.get("收盤") or row.get("close"),
                 "pct_change": row.get("漲跌幅(%)") or row.get("pct_change"),
-                "turnover_m": row.get("日成交額(億)") or row.get("turnover_m"),
+                "turnover_m": _turnover_m,
                 "pe_ratio": row.get("PE") or row.get("pe_ratio"),
                 "pb_ratio": row.get("PB") or row.get("pb_ratio"),
                 "dividend_yield_pct": row.get("殖利率(%)") or row.get("dividend_yield_pct"),
@@ -631,12 +811,16 @@ def normalize_radar_import_csv(csv_text: str, *, source_name: str = "tw_stock_ra
     if not picks:
         raise ValueError("No valid Taiwan stock rows parsed from CSV")
 
-    today = datetime.now(_TAIPEI_TZ).strftime("%Y-%m-%d")
+    _csv_notes = ["CSV 匯入無風控資料（anti_trap_status=unknown）：gate 最低 WARN、買進清單排除"]
+    if csv_trade_date is None:
+        _csv_notes.append("CSV trade_date 無法解析：標記 unknown，不進 T+N 評估")
     return {
         "schema_version": "radar_dsa_bridge.v1",
         "source": source_name,
         "generated_at": datetime.now(_TAIPEI_TZ).isoformat(timespec="seconds"),
-        "trade_date": today,
+        # DSA-08: None = unknown; save_radar_snapshot stores a sentinel
+        # column value instead of fabricating the import day.
+        "trade_date": csv_trade_date,
         "scope": "all",
         "universe_scanned": 0,
         "passed_liquidity": len(picks),
@@ -645,7 +829,14 @@ def normalize_radar_import_csv(csv_text: str, *, source_name: str = "tw_stock_ra
         "industry_top_picks": {},
         "disposal_codes": [],
         "notice_codes": [],
-        "notes": [],
+        "notes": _csv_notes,
+        "watchlist_groups": [],
+        "radar_watchlist": [],
+        "radar_series_by_code": {},
+        "anti_trap_by_code": {},
+        # X-18 / matrix row 1: CSV carries no anti-trap data at all.
+        "anti_trap_status": "unknown",
+        "anti_trap_source_status": {},
         "frozen_dsa_baselines": {},
     }
 
@@ -677,7 +868,11 @@ def save_radar_snapshot(payload: Dict[str, Any], *, source_label: Optional[str] 
     _ensure_snapshot_table()
     _freeze_current_dsa_baselines(payload)
 
-    trade_date = str(payload.get("trade_date") or datetime.now(_TAIPEI_TZ).strftime("%Y-%m-%d"))[:10]
+    # DSA-08: an unknown trade_date is stored as the unparseable sentinel
+    # "0000-00-00" (freshness gate flags it stale, T+N skips it, and it
+    # sorts oldest so it never hijacks the active snapshot) -- never
+    # fabricated as the import day. Payload trade_date stays None.
+    trade_date = _parse_trade_date_value(payload.get("trade_date")) or "0000-00-00"
     scope = str(payload.get("scope") or "all")[:64]
     source_name = str(source_label or payload.get("source") or "tw_stock_radar")[:128]
     picks = payload.get("picks") or []
@@ -706,9 +901,9 @@ def save_radar_snapshot(payload: Dict[str, Any], *, source_label: Optional[str] 
                 payload["frozen_dsa_baselines"] = merged_baselines
             except Exception:
                 pass
-            existing.universe_scanned = int(payload.get("universe_scanned") or 0)
-            existing.passed_liquidity = int(payload.get("passed_liquidity") or 0)
-            existing.red_flag_excluded = int(payload.get("red_flag_excluded") or 0)
+            existing.universe_scanned = _safe_int(payload.get("universe_scanned"))
+            existing.passed_liquidity = _safe_int(payload.get("passed_liquidity"))
+            existing.red_flag_excluded = _safe_int(payload.get("red_flag_excluded"))
             existing.pick_count = len(picks)
             existing.payload_json = json.dumps(payload, ensure_ascii=False)
             existing.created_at = datetime.now()
@@ -720,9 +915,9 @@ def save_radar_snapshot(payload: Dict[str, Any], *, source_label: Optional[str] 
                 trade_date=trade_date,
                 source_name=source_name,
                 scope=scope,
-                universe_scanned=int(payload.get("universe_scanned") or 0),
-                passed_liquidity=int(payload.get("passed_liquidity") or 0),
-                red_flag_excluded=int(payload.get("red_flag_excluded") or 0),
+                universe_scanned=_safe_int(payload.get("universe_scanned")),
+                passed_liquidity=_safe_int(payload.get("passed_liquidity")),
+                red_flag_excluded=_safe_int(payload.get("red_flag_excluded")),
                 pick_count=len(picks),
                 payload_json=json.dumps(payload, ensure_ascii=False),
             )
@@ -742,7 +937,7 @@ def save_radar_snapshot(payload: Dict[str, Any], *, source_label: Optional[str] 
         "source_name": source_name,
         "scope": scope,
         "pick_count": len(picks),
-        "universe_scanned": int(payload.get("universe_scanned") or 0),
+        "universe_scanned": _safe_int(payload.get("universe_scanned")),
         "disposal_count": len(payload.get("disposal_codes") or []),
         "notice_count": len(payload.get("notice_codes") or []),
     }
@@ -1324,22 +1519,31 @@ def build_dual_engine_comparison(
 
         price = _safe_float(quote.get("price"))
         change_pct = _safe_float(quote.get("change_pct"))
+        # DSA-13: change_pct == 0.0 is a legitimate flat day; only a
+        # missing (None) value may fall back to an older source.
         if price is None and r_series:
             price = _safe_float(r_series.get("close"))
-            change_pct = _safe_float(r_series.get("pct_change"))
-        elif (change_pct is None or abs(change_pct) < 1e-6) and r_series and _safe_float(r_series.get("pct_change")) not in (None, 0.0):
+            if change_pct is None:
+                change_pct = _safe_float(r_series.get("pct_change"))
+        elif change_pct is None and r_series:
             change_pct = _safe_float(r_series.get("pct_change"))
         if price is None and r_pick is not None:
             price = _safe_float(r_pick.get("close"))
-            change_pct = _safe_float(r_pick.get("pct_change"))
+            if change_pct is None:
+                change_pct = _safe_float(r_pick.get("pct_change"))
         if price is None and latest_bar is not None and latest_bar.close is not None:
             price = round(float(latest_bar.close), 2)
-            change_pct = _safe_float(latest_bar.pct_chg)
+            if change_pct is None:
+                change_pct = _safe_float(latest_bar.pct_chg)
 
-        if price is not None and sparkline and abs(sparkline[-1] - price) > 1e-4:
-            sparkline = (sparkline + [round(price, 2)])[-7:]
-        elif price is not None and not sparkline:
-            sparkline = [round(price, 2)]
+        sparkline = _merge_sparkline_price(
+            sparkline,
+            price,
+            quote_date=str(quote.get("date") or "").strip()[:10],
+            last_bar_date=(
+                str(getattr(latest_bar, "date", "") or "")[:10] if latest_bar is not None else ""
+            ),
+        )
 
         bias_ma5 = hist.get("report_bias_ma5")
         if price is not None and ma5 is not None and ma5 > 0:
@@ -1364,13 +1568,13 @@ def build_dual_engine_comparison(
             or (r_series.get("anti_trap") if (isinstance(r_series, dict) and isinstance(r_series.get("anti_trap"), dict)) else None)
         )
         notice_count_5d = max(
-            int(r_pick.get("notice_count_5d") or 0) if r_pick else 0,
-            int(at_raw.get("notice_count_5d") or 0) if isinstance(at_raw, dict) else 0,
+            _safe_int(r_pick.get("notice_count_5d")) if r_pick else 0,
+            _safe_int(at_raw.get("notice_count_5d")) if isinstance(at_raw, dict) else 0,
         )
         notice_count_10d = max(
             notice_count_5d,
-            int(r_pick.get("notice_count_10d") or 0) if r_pick else 0,
-            int(at_raw.get("notice_count_10d") or 0) if isinstance(at_raw, dict) else 0,
+            _safe_int(r_pick.get("notice_count_10d")) if r_pick else 0,
+            _safe_int(at_raw.get("notice_count_10d")) if isinstance(at_raw, dict) else 0,
         )
 
         radar_score = _safe_float(r_pick.get("score")) if r_pick else None
@@ -1513,6 +1717,9 @@ def build_dual_engine_comparison(
             "notice_count_5d": notice_count_5d,
             "notice_count_10d": notice_count_10d,
             "anti_trap": at_raw,
+            "anti_trap_status": _resolve_at_status(
+                payload.get("anti_trap_status"), payload.get("anti_trap_source_status")
+            ),
             "anti_trap_flags": resolved_at_flags,
             "anti_trap_severity": resolved_at_sev,
             "anti_trap_summary": str(at_raw.get("summary") or "") if isinstance(at_raw, dict) else "",
@@ -1521,7 +1728,7 @@ def build_dual_engine_comparison(
             "anti_pump_dump": dict(at_raw.get("anti_pump_dump") or {}) if isinstance(at_raw, dict) and isinstance(at_raw.get("anti_pump_dump"), dict) else None,
             # Radar fields
             "in_radar": r_pick is not None,
-            "radar_rank": int(r_pick.get("rank") or 0) if r_pick else None,
+            "radar_rank": _safe_int(r_pick.get("rank")) if r_pick else None,
             "radar_score": radar_score,
             "radar_recommendation": str(r_pick.get("recommendation") or "") if r_pick else None,
             "radar_industry": str(r_pick.get("industry") or "") if r_pick else None,
@@ -1542,7 +1749,7 @@ def build_dual_engine_comparison(
                 "total": _safe_int(r_pick.get("total_1d_lots")),
             } if r_pick and (r_pick.get("chips_latest_date") or r_pick.get("foreign_1d_lots") is not None) else None,
             "chips_windows": dict(r_pick.get("chips_windows") or {}) if r_pick else {},
-            "chips_days": int(r_pick.get("chips_days") or 0) if r_pick else 0,
+            "chips_days": _safe_int(r_pick.get("chips_days")) if r_pick else 0,
             "chips_daily_60d": list(r_pick.get("chips_daily_60d") or []) if r_pick else [],
             "radar_turnover_m": _safe_float(r_pick.get("turnover_m")) if r_pick else None,
             "radar_risk_level": str(r_pick.get("risk_level") or "") if r_pick else None,
@@ -1633,11 +1840,11 @@ def build_dual_engine_comparison(
             "red_flag_excluded": snap_row.red_flag_excluded,
             "disposal_count": len(disposal_codes),
             "notice_count": len(notice_codes),
-            "anti_trap_status": str(payload.get("anti_trap_status") or "ok"),
+            "anti_trap_status": _resolve_at_status(payload.get("anti_trap_status"), payload.get("anti_trap_source_status")),
             "anti_trap_source_status": dict(payload.get("anti_trap_source_status") or {}) if isinstance(payload.get("anti_trap_source_status"), dict) else {},
             "created_at": snap_row.created_at.isoformat(timespec="seconds") if snap_row.created_at else None,
         },
-        "anti_trap_status": str(payload.get("anti_trap_status") or "ok"),
+        "anti_trap_status": _resolve_at_status(payload.get("anti_trap_status"), payload.get("anti_trap_source_status")),
         "anti_trap_source_status": dict(payload.get("anti_trap_source_status") or {}) if isinstance(payload.get("anti_trap_source_status"), dict) else {},
         "radar_weight": round(max(0.0, min(1.0, float(radar_weight))), 2),
         "available_industries": available_industries,
