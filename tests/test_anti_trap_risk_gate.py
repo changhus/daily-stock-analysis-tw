@@ -129,6 +129,7 @@ class TestAntiTrapV2RiskGateAndContract(unittest.TestCase):
                 "take_profit": 390.0,
                 "risk_reward_ratio": 2.3,
                 "dt_risk_verdict": "WARN",
+                "anti_trap_status": "ok",
                 "anti_trap": at_6782,
             },
         ]

@@ -26,8 +26,12 @@ def _buy_candidate(**overrides):
         "stock_code": "2330.TW", "base_code": "2330", "stock_name": "台積電",
         "price": 110.0, "dt_final_score": 75.0, "dt_ma20": 105.0, "dt_ma60": 100.0,
         "radar_turnover_m": 1200.0,
-        "dt_plan": {"entry": 108.0, "stop": 100.0, "target": 122.0, "target_r": 2.0},
+        # STK-04: target 130 makes live RR=(130-110)/(110-100)=2.0, matching
+        # target_r/assertion (122 gave live RR 1.2 < 1.5 and failed at HEAD).
+        "dt_plan": {"entry": 108.0, "stop": 100.0, "target": 130.0, "target_r": 2.0},
         "risk_reward_ratio": 2.0,
+        # STK-04 matrix row 1: only explicit ok may enter the buy list.
+        "anti_trap_status": "ok",
     }
     item.update(overrides)
     return item

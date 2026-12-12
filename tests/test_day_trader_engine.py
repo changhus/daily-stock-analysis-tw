@@ -43,9 +43,9 @@ def _make_daily_bars(closes: list[float], *, start: date = date(2026, 7, 1)) -> 
     return bars
 
 
-def _make_intraday_sessions(num_sessions: int = 22, *, base_price: float = 100.0, trigger_orb_last: bool = True) -> list[dict]:
+def _make_intraday_sessions(num_sessions: int = 22, *, base_price: float = 100.0, trigger_orb_last: bool = True, start: date = date(2026, 10, 1)) -> list[dict]:
     bars = []
-    cur = date(2026, 10, 1)
+    cur = start
     made = 0
     while made < num_sessions:
         while cur.weekday() >= 5:
@@ -120,7 +120,9 @@ class TestDayTraderEngineTW(unittest.TestCase):
         # Healthy staircase uptrend with realistic pullbacks (RSI ~62) and 20d breakout on final bar
         closes = [100.0 + i * 0.25 + (1.2 if i % 3 != 0 else -1.0) for i in range(45)] + [110.2, 109.8, 110.5, 111.0, 113.2]
         daily_bars = _make_daily_bars(closes)
-        intra_bars = _make_intraday_sessions(22, base_price=111.0, trigger_orb_last=True)
+        # DSA-05: latest 5m session must equal daily last_date (2026-09-08);
+        # 22 sessions from 2026-08-10 end exactly on that date.
+        intra_bars = _make_intraday_sessions(22, base_price=111.0, trigger_orb_last=True, start=date(2026, 8, 10))
 
         daily = scan_daily_setups(daily_bars)
         self.assertIn("breakout_20d", daily["setups"])
@@ -133,6 +135,7 @@ class TestDayTraderEngineTW(unittest.TestCase):
             radar_score=84.0,
             replays=2000,
             seed=19,
+            anti_trap_status="ok",
         )
         self.assertTrue(res["orb"]["triggered"])
         self.assertEqual(res["entry"]["status"], "triggered")

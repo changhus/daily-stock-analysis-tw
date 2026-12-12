@@ -159,6 +159,43 @@ def _safe_float(val: Any) -> Optional[float]:
         return None
 
 
+def _safe_int(val: Any, default: int = 0) -> int:
+    """STK-04 DSA-21: parse ints without crashing on '2次' / '1.0' / inf / None.
+
+    A leading numeric prefix is honoured ('2次' -> 2) so a notice count
+    written with a unit suffix still trips the regulatory gate instead of
+    silently degrading to 0 (fail-visible, never fail-open).
+    """
+    num = _safe_float(val)
+    if num is not None:
+        return int(round(num))
+    if isinstance(val, str):
+        text = val.strip().replace(",", "")
+        sign = -1 if text.startswith("-") else 1
+        digits = ""
+        for ch in text.lstrip("+-"):
+            if ch.isdigit() or (ch == "." and "." not in digits):
+                digits += ch
+            else:
+                break
+        parsed = _safe_float(digits) if digits not in ("", ".") else None
+        if parsed is not None:
+            return sign * int(round(parsed))
+    return default
+
+
+# STK-04 / Pusen P0 residuals #1-#3: only an explicit "ok" means the
+# anti-trap risk data actually ran clean. Missing / unknown / partial /
+# disabled / unavailable must never be treated as ok (fail-closed).
+ANTI_TRAP_STATUSES = frozenset({"ok", "partial", "unavailable", "disabled", "unknown"})
+
+
+def normalize_anti_trap_status(val: Any) -> str:
+    """Normalize an anti_trap_status value; anything unrecognized -> 'unknown'."""
+    status = str(val or "").strip().lower()
+    return status if status in ANTI_TRAP_STATUSES else "unknown"
+
+
 def _percentile(sorted_vals: Sequence[float], q: float) -> float:
     if not sorted_vals:
         return 0.0
@@ -267,6 +304,10 @@ def wilder_rsi(closes: Sequence[float], period: int = 14) -> Optional[float]:
         lo = max(0.0, -diff)
         avg_g = (avg_g * (period - 1) + g) / period
         avg_l = (avg_l * (period - 1) + lo) / period
+    # STK-04 DSA-15: a perfectly flat series (no gains AND no losses,
+    # e.g. halted / illiquid) is neutral RSI 50, not overbought 100.
+    if avg_l <= 1e-12 and avg_g <= 1e-12:
+        return 50.0
     if avg_l <= 1e-12:
         return 100.0
     rs = avg_g / avg_l
@@ -286,8 +327,10 @@ def compute_atr(bars: Sequence[Dict[str, Any]], period: int = 14) -> Optional[fl
         trs.append(tr)
     if not trs:
         return None
+    # STK-04 DSA-15: fewer true ranges than the period is not an ATR14;
+    # return None (callers fall back) instead of a mislabelled mean.
     if len(trs) < period:
-        return round(sum(trs) / len(trs), 3)
+        return None
     atr = sum(trs[:period]) / period
     for tr in trs[period:]:
         atr = (atr * (period - 1) + tr) / period
@@ -552,8 +595,19 @@ def scan_intraday_orb(
     days_5m: Dict[str, Dict[int, Dict[str, Any]]],
     *,
     or_minutes: int = 15,
+    reference_date: Optional[str] = None,
+    is_etf: bool = False,
 ) -> Dict[str, Any]:
-    """Evaluate Taiwan 15-minute Opening-Range Breakout (09:00-09:15) on the latest session."""
+    """Evaluate Taiwan 15-minute Opening-Range Breakout (09:00-09:15) on the latest session.
+
+    STK-04 DSA-05 freshness/invalidation rules:
+    - When ``reference_date`` is given (daily last_date offline, today
+      Taipei live), the latest 5m session must be that exact date;
+      an older session is stale and can never report ``triggered``
+      (no Friday ORB posing as a Monday entry).
+    - A breakout that has since fallen back to/below or_high is
+      invalidated: ``triggered`` False with ``invalidated`` True.
+    """
     if not days_5m:
         return {"available": False, "triggered": False}
     n_range = max(1, or_minutes // TW_BAR_MIN)
@@ -565,30 +619,14 @@ def scan_intraday_orb(
     or_bars = [day_slots[i] for i in range(n_range)]
     or_high = max(b["h"] for b in or_bars)
     or_low = min(b["l"] for b in or_bars)
-    or_mid = round_tw_price((or_high + or_low) / 2.0, direction="down")
+    # STK-04 DSA-14: ETF tick schedule for the OR-mid stop anchor.
+    or_mid = round_tw_price((or_high + or_low) / 2.0, direction="down", is_etf=is_etf)
 
     ordered_slots = sorted(s for s in day_slots if s >= n_range)
-    for k in ordered_slots:
-        bar = day_slots[k]
-        if bar["c"] > or_high:
-            close_min = TW_OPEN_MIN + (k + 1) * TW_BAR_MIN
-            return {
-                "available": True,
-                "date": latest_date,
-                "triggered": True,
-                "or_minutes": or_minutes,
-                "or_high": round(or_high, 2),
-                "or_low": round(or_low, 2),
-                "or_mid": or_mid,
-                "trigger_bar": k,
-                "trigger_time": _clock_hhmm(close_min),
-                "trigger_price": round(bar["c"], 2),
-                "pct_over": round(((bar["c"] / or_high) - 1.0) * 100.0, 2) if or_high > 0 else 0.0,
-            }
-
     last_slot = ordered_slots[-1] if ordered_slots else (n_range - 1)
     last_close = day_slots[last_slot]["c"]
-    return {
+
+    base: Dict[str, Any] = {
         "available": True,
         "date": latest_date,
         "triggered": False,
@@ -596,9 +634,46 @@ def scan_intraday_orb(
         "or_high": round(or_high, 2),
         "or_low": round(or_low, 2),
         "or_mid": or_mid,
+        "last_price": round(last_close, 2),
+        "stale": False,
+        "invalidated": False,
+    }
+
+    if reference_date is not None and str(reference_date)[:10] != latest_date:
+        logger.warning(
+            "[DayTrader] Stale ORB session %s != reference %s; not triggered",
+            latest_date,
+            reference_date,
+        )
+        return {
+            **base,
+            "available": False,
+            "stale": True,
+            "reference_date": str(reference_date)[:10],
+            "trigger_bar": last_slot,
+            "trigger_time": _clock_hhmm(TW_OPEN_MIN + (last_slot + 1) * TW_BAR_MIN),
+        }
+
+    for k in ordered_slots:
+        bar = day_slots[k]
+        if bar["c"] > or_high:
+            close_min = TW_OPEN_MIN + (k + 1) * TW_BAR_MIN
+            # DSA-05: breakout must still hold at the latest close.
+            still_above = last_close > or_high
+            return {
+                **base,
+                "triggered": still_above,
+                "invalidated": not still_above,
+                "trigger_bar": k,
+                "trigger_time": _clock_hhmm(close_min),
+                "trigger_price": round(bar["c"], 2),
+                "pct_over": round(((last_close / or_high) - 1.0) * 100.0, 2) if or_high > 0 else 0.0,
+            }
+
+    return {
+        **base,
         "trigger_bar": last_slot,
         "trigger_time": _clock_hhmm(TW_OPEN_MIN + (last_slot + 1) * TW_BAR_MIN),
-        "last_price": round(last_close, 2),
     }
 
 
@@ -612,6 +687,7 @@ def evaluate_entry_and_exit_plan(
     *,
     is_disposal: bool = False,
     target_r: float = 1.5,
+    is_etf: bool = False,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Determine Entry Timer status and disciplined Pre-Trade Exit Plan (Taiwan ticks)."""
     price = _safe_float(daily.get("close")) or _safe_float(orb.get("trigger_price")) or _safe_float(orb.get("last_price"))
@@ -663,9 +739,13 @@ def evaluate_entry_and_exit_plan(
             entry_reason = "型態整理中，等待量價突破確認"
 
     # Structural Stop-Loss & Target Planner (long side, Taiwan tick-rounded)
+    # STK-04 DSA-05: a still-valid ORB entry is priced at the latest close,
+    # never the stale historical trigger_price. DSA-14: ETF tick schedule.
+    _orb_entry_px = _safe_float(orb.get("last_price")) or _safe_float(orb.get("trigger_price"))
     entry_px = round_tw_price(
-        float(orb["trigger_price"]) if (primary_setup == "orb" and orb.get("triggered") and orb.get("trigger_price")) else price,
+        float(_orb_entry_px) if (primary_setup == "orb" and orb.get("triggered") and _orb_entry_px) else price,
         direction="nearest",
+        is_etf=is_etf,
     )
 
     # Candidate stops: OR-mid (for ORB), 1.5x ATR, 5d swing low, capped within [1.5%, 7.5%] for swing / [0.5%, 4.5%] for ORB
@@ -674,7 +754,7 @@ def evaluate_entry_and_exit_plan(
         stop_rule = "or_mid"
         min_stop = entry_px * 0.955
         max_stop = entry_px * 0.995
-        stop_px = round_tw_price(min(max_stop, max(min_stop, raw_stop)), direction="down")
+        stop_px = round_tw_price(min(max_stop, max(min_stop, raw_stop)), direction="down", is_etf=is_etf)
         plan_horizon = "intraday_orb"
         effective_r = 1.5
     else:
@@ -688,17 +768,17 @@ def evaluate_entry_and_exit_plan(
         # Pick the highest structural stop within sane bounds [2.0%, 7.5%] risk
         best_rule, best_val = max(candidates, key=lambda kv: kv[1])
         clamped = min(entry_px * 0.98, max(entry_px * 0.925, best_val))
-        stop_px = round_tw_price(clamped, direction="down")
+        stop_px = round_tw_price(clamped, direction="down", is_etf=is_etf)
         stop_rule = best_rule
         plan_horizon = "swing_10d"
         effective_r = target_r
 
     if stop_px >= entry_px:
-        stop_px = round_tw_price(entry_px * 0.97, direction="down")
+        stop_px = round_tw_price(entry_px * 0.97, direction="down", is_etf=is_etf)
 
     risk_per_share = round(entry_px - stop_px, 2)
     risk_pct = round((risk_per_share / entry_px) * 100.0, 2) if entry_px > 0 else 0.0
-    target_px = round_tw_price(entry_px + effective_r * risk_per_share, direction="up")
+    target_px = round_tw_price(entry_px + effective_r * risk_per_share, direction="up", is_etf=is_etf)
     actual_rr = round((target_px - entry_px) / risk_per_share, 2) if risk_per_share > 0 else 0.0
 
     entry_info = {
@@ -785,6 +865,7 @@ def run_intraday_timemachine(
     replays: int = 10000,
     seed: int = 19,
     window: int = 2,
+    is_etf: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Run 10,000 Taiwan 5-minute session replays (09:00-13:20) + 60-day ORB history replay."""
     if not days_5m or not (stop < entry < target):
@@ -893,11 +974,11 @@ def run_intraday_timemachine(
         if kk is None:
             continue
         e = bars[kk]["c"]
-        s = round_tw_price((oh + ol) / 2.0, direction="down")
+        s = round_tw_price((oh + ol) / 2.0, direction="down", is_etf=is_etf)
         rk = e - s
         if rk <= 0:
             continue
-        t = round_tw_price(e + r_target * rk, direction="up")
+        t = round_tw_price(e + r_target * rk, direction="up", is_etf=is_etf)
         oc = None
         for b in bars[kk + 1 : last_slot + 1]:
             if b["l"] <= s:
@@ -1109,7 +1190,7 @@ def evaluate_risk_gate(
     notice_count_5d: int = 0,
     notice_count_10d: int = 0,
     anti_trap: Optional[Dict[str, Any]] = None,
-    anti_trap_status: str = "ok",
+    anti_trap_status: Optional[str] = None,
     inst_streak_days: Optional[int] = None,
     min_rr: float = 1.0,
 ) -> Dict[str, Any]:
@@ -1140,12 +1221,24 @@ def evaluate_risk_gate(
     ).strip()
     dt_suffix = f"（資料：{risk_dt}）" if risk_dt else ""
     pm_suffix = f"（質押：{pledge_dt}）" if pledge_dt else "（月資料）"
-    eff_notice_5d = max(int(notice_count_5d or 0), int(at_dict.get("notice_count_5d") or 0))
-    eff_notice_10d = max(eff_notice_5d, int(notice_count_10d or 0), int(at_dict.get("notice_count_10d") or 0))
+    eff_notice_5d = max(_safe_int(notice_count_5d), _safe_int(at_dict.get("notice_count_5d")))
+    eff_notice_10d = max(eff_notice_5d, _safe_int(notice_count_10d), _safe_int(at_dict.get("notice_count_10d")))
     eff_disposal = bool(is_disposal) or bool(at_dict.get("is_disposal"))
-    eff_at_status = str(anti_trap_status or at_dict.get("anti_trap_status") or "ok").strip().lower()
-    if eff_at_status == "unavailable":
-        warns.append(f"風控資料缺失（Radar 反養套殺關鍵來源不可用，禁止靜默 PASS）{dt_suffix}")
+    # STK-04 fail-open matrix rows 1-3 (ChuShi 2026-12-12 ruling A):
+    # missing/unknown/partial/disabled/unavailable all floor at WARN;
+    # only an explicit "ok" may PASS. Never default a missing status to ok.
+    _raw_at_status = anti_trap_status if anti_trap_status is not None else at_dict.get("anti_trap_status")
+    eff_at_status = normalize_anti_trap_status(_raw_at_status)
+    if eff_at_status != "ok":
+        _status_warn = {
+            "unavailable": "風控資料缺失（Radar 反養套殺關鍵來源不可用，禁止靜默 PASS）",
+            "partial": "風控資料不完整（anti_trap_status=partial，處置/注意可能漏抓，禁止靜默 PASS）",
+            "disabled": "風控未啟用（anti_trap_status=disabled，反養套殺已停用，禁止靜默 PASS）",
+            "unknown": "風控狀態未知（anti_trap_status 缺失或未知值，禁止靜默 PASS）",
+        }[eff_at_status]
+        if eff_at_status == "unknown" and str(_raw_at_status or "").strip().lower() not in ("", "unknown"):
+            logger.warning("[DayTrader] Unknown anti_trap_status value: %r", _raw_at_status)
+        warns.append(f"{_status_warn}{dt_suffix}")
 
     # Spec v2.0 §5 + §0.3 (STK-03 DSA-01): ONLY REGULATORY_ALERT / disposal / notice>=2 has veto power -> BLOCK.
     # REGULATORY_NOTICE_WARN (single notice) MUST NEVER BLOCK (max WARN).
@@ -1261,6 +1354,11 @@ def evaluate_risk_gate(
         blocks.append(f"反養套殺高危警戒（severity=block，未附已知標籤亦禁止放行）{dt_suffix}")
     elif at_sev == "warn" and not blocks and not warns:
         warns.append(f"反養套殺風控警示（severity=warn，禁止靜默放行）{dt_suffix}")
+    elif at_sev not in ("none", "warn", "block"):
+        # STK-04 matrix row 4: unknown severity (e.g. "critical" / typo)
+        # is fail-closed WARN + log, never a silent PASS.
+        logger.warning("[DayTrader] Unknown anti-trap severity value: %r", at_sev)
+        warns.append(f"未知風控等級（unknown severity={at_sev}），保守降級警示{dt_suffix}")
 
     if not exit_plan.get("valid"):
         blocks.append("缺少有效的進出場與停損價位")
@@ -1322,6 +1420,7 @@ def evaluate_risk_gate(
         "warn_reasons": warns,
         "anti_trap_flags": at_flags,
         "anti_trap_severity": at_sev,
+        "anti_trap_status": eff_at_status,
     }
 
 
@@ -1466,7 +1565,7 @@ def analyze_stock_from_bars(
     notice_count_5d: int = 0,
     notice_count_10d: int = 0,
     anti_trap: Optional[Dict[str, Any]] = None,
-    anti_trap_status: str = "ok",
+    anti_trap_status: Optional[str] = None,
     inst_streak_days: Optional[int] = None,
     dsa_score: Optional[float] = None,
     radar_score: Optional[float] = None,
@@ -1474,14 +1573,28 @@ def analyze_stock_from_bars(
     seed: int = 19,
     budget_twd: float = 500000.0,
     max_loss_twd: float = 5000.0,
+    reference_date: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Run complete offline-pure Day-Trader-Skill analysis on pre-fetched bars."""
+    """Run complete offline-pure Day-Trader-Skill analysis on pre-fetched bars.
+
+    ``anti_trap_status=None`` (missing) is fail-closed unknown in the
+    risk gate, never ok. ``reference_date`` anchors ORB freshness
+    (DSA-05): defaults to the daily last_date; live callers pass today
+    (Taipei) so a prior session's ORB cannot pose as today's entry.
+    """
+    # STK-04 DSA-14: ETF tick schedule threaded from the code itself.
+    is_etf = is_tw_etf_code(stock_code)
     daily = scan_daily_setups(daily_bars)
     timeframes, chart_bars = compute_multi_timeframe_metrics(daily_bars)
     days_5m = split_tw_5m_sessions(intraday_bars) if intraday_bars else {}
-    orb = scan_intraday_orb(days_5m, or_minutes=15) if days_5m else {"available": False, "triggered": False}
+    _orb_ref = reference_date or daily.get("last_date") or "__missing_daily_date__"
+    orb = (
+        scan_intraday_orb(days_5m, or_minutes=15, reference_date=_orb_ref, is_etf=is_etf)
+        if days_5m
+        else {"available": False, "triggered": False}
+    )
 
-    entry_info, exit_plan = evaluate_entry_and_exit_plan(daily, orb, is_disposal=is_disposal)
+    entry_info, exit_plan = evaluate_entry_and_exit_plan(daily, orb, is_disposal=is_disposal, is_etf=is_etf)
 
     tm_intraday: Optional[Dict[str, Any]] = None
     tm_swing: Optional[Dict[str, Any]] = None
@@ -1498,6 +1611,7 @@ def analyze_stock_from_bars(
                 entry_slot=int(orb.get("trigger_bar") or 3),
                 replays=replays,
                 seed=seed,
+                is_etf=is_etf,
             )
         tm_swing = run_swing_timemachine(
             daily_bars,
@@ -1511,8 +1625,8 @@ def analyze_stock_from_bars(
         # Also compute intraday 5m Time Machine when 5m data is available even on swing plans
         if tm_intraday is None and days_5m:
             # Use ORB midpoint or tight intraday 1.5% stop for 5m intraday perspective
-            intra_stop = round_tw_price(e_px * 0.985, direction="down")
-            intra_target = round_tw_price(e_px + 1.5 * (e_px - intra_stop), direction="up")
+            intra_stop = round_tw_price(e_px * 0.985, direction="down", is_etf=is_etf)
+            intra_target = round_tw_price(e_px + 1.5 * (e_px - intra_stop), direction="up", is_etf=is_etf)
             if intra_stop < e_px < intra_target:
                 tm_intraday = run_intraday_timemachine(
                     days_5m,
@@ -1522,6 +1636,7 @@ def analyze_stock_from_bars(
                     entry_slot=3,
                     replays=min(5000, replays),
                     seed=seed,
+                    is_etf=is_etf,
                 )
 
     primary_tm = tm_intraday if (exit_plan.get("horizon") == "intraday_orb" and tm_intraday) else (tm_swing or tm_intraday)
@@ -1585,7 +1700,7 @@ def analyze_stock_live(
     notice_count_5d: int = 0,
     notice_count_10d: int = 0,
     anti_trap: Optional[Dict[str, Any]] = None,
-    anti_trap_status: str = "ok",
+    anti_trap_status: Optional[str] = None,
     inst_streak_days: Optional[int] = None,
     dsa_score: Optional[float] = None,
     radar_score: Optional[float] = None,
@@ -1617,6 +1732,8 @@ def analyze_stock_live(
         radar_score=radar_score,
         replays=replays,
         seed=seed,
+        # DSA-05: live ORB must be today's Taipei session.
+        reference_date=datetime.now(_TAIPEI_TZ).date().isoformat(),
     )
 
 
@@ -1658,10 +1775,10 @@ def run_day_trader_batch(
             sym,
             is_disposal=bool(ctx.get("is_disposal", False)),
             is_notice=bool(ctx.get("is_notice", False)),
-            notice_count_5d=int(ctx.get("notice_count_5d") or 0),
-            notice_count_10d=int(ctx.get("notice_count_10d") or 0),
+            notice_count_5d=_safe_int(ctx.get("notice_count_5d")),
+            notice_count_10d=_safe_int(ctx.get("notice_count_10d")),
             anti_trap=ctx.get("anti_trap") if isinstance(ctx.get("anti_trap"), dict) else None,
-            anti_trap_status=str(ctx.get("anti_trap_status") or "ok"),
+            anti_trap_status=ctx.get("anti_trap_status"),
             inst_streak_days=ctx.get("inst_streak_days"),
             dsa_score=_safe_float(ctx.get("dsa_score")),
             radar_score=_safe_float(ctx.get("radar_score")),
