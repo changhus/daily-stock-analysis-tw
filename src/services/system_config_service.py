@@ -188,6 +188,12 @@ _SETUP_PRIMARY_MODEL_REASONS_EN = {
     "主模型未出现在当前启用渠道模型列表中": "The primary model is not in the model list of any enabled channel.",
     "主模型缺少可用渠道或匹配的 API Key": "The primary model has no usable channel or matching API key.",
     "尚未检测到主模型配置": "No primary model configured yet.",
+    # STK-10: traditional-Chinese reason strings (product output is zh-TW);
+    # simplified keys above kept for compatibility.
+    "主模型未出現在當前 LiteLLM YAML model_list 中": "The primary model is not in the current LiteLLM YAML model_list.",
+    "主模型未出現在當前啟用管道模型清單中": "The primary model is not in the model list of any enabled channel.",
+    "主模型缺少可用管道或匹配的 API Key": "The primary model has no usable channel or matching API key.",
+    "尚未檢測到主模型配置": "No primary model configured yet.",
 }
 
 

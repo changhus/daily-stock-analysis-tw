@@ -15,7 +15,18 @@ from unittest.mock import patch
 from bot.commands.analyze import AnalyzeCommand
 from bot.dispatcher import CommandDispatcher
 from bot.models import BotMessage, BotResponse, ChatType
-from src.services.stock_list_parser import ParseStatus
+from src.services.stock_list_parser import IndexEntry, IndexRegistry, ParseStatus
+
+# STK-10: bundled registry has no index rows (TW-only catalogue); inject a
+# synthetic registry so index-alias contracts stay covered. Canonical TW
+# index is TAIEX.TW (臺灣加權指數); parser namespaces remain sh/sz/csi
+# until the .TW expansion batch lands.
+_SYNTHETIC_REGISTRY = IndexRegistry((
+    IndexEntry(bare_code="000016", exchange="SH", canonical_id="sh000016", display_name="上證50"),
+    IndexEntry(bare_code="000300", exchange="SH", canonical_id="sh000300", display_name="滬深300"),
+    IndexEntry(bare_code="399001", exchange="SZ", canonical_id="sz399001", display_name="深證成指"),
+    IndexEntry(bare_code="930955", exchange="CSI", canonical_id="csi930955", display_name="紅利低波100", aliases=("930955.CSI",)),
+))
 
 
 class _StubTaskService:
@@ -65,7 +76,10 @@ class TestAnalyzeCommandDispatcherGate(unittest.TestCase):
         command = AnalyzeCommand()
         dispatcher.register(command)
         stub = _StubTaskService()
-        with patch("src.services.task_service.get_task_service", return_value=stub):
+        with patch(
+            "bot.commands.analyze.default_index_registry",
+            return_value=_SYNTHETIC_REGISTRY,
+        ), patch("src.services.task_service.get_task_service", return_value=stub):
             response = dispatcher.dispatch(_make_message(content))
         return response, stub
 
@@ -166,42 +180,41 @@ class TestAnalyzeCommandDispatcherGate(unittest.TestCase):
         with patch(
             "src.services.name_to_code_resolver.resolve_name_to_code"
         ) as mock_resolve:
-            response, stub = self._dispatch("/analyze 上证50")
+            response, stub = self._dispatch("/analyze 上證50")
         self.assertIn("分析任务已提交", response.text)
         call = stub.calls[0]
         self.assertEqual(call["code"], "sh000016")
         target = call["analysis_target"]
         self.assertEqual(target.asset_type, ParseStatus.INDEX)
         self.assertEqual(target.canonical_id, "sh000016")
-        self.assertEqual(target.raw_input, "上证50")
+        self.assertEqual(target.raw_input, "上證50")
         mock_resolve.assert_not_called()
 
     def test_stock_code_keeps_legacy_code_and_no_target(self):
-        response, stub = self._dispatch("/analyze 600519")
+        response, stub = self._dispatch("/analyze 2330.TW")
         self.assertIn("分析任务已提交", response.text)
         call = stub.calls[0]
-        self.assertEqual(call["code"], "600519")
+        self.assertEqual(call["code"], "2330.TW")
         self.assertIsNone(call["analysis_target"])
 
     def test_stock_name_fallback_keeps_legacy_code(self):
         """Deterministic: the AkShare/network online map is stubbed empty so
         the real top-level ``resolve_name_to_code`` runs its local tables
-        only and still resolves 贵州茅台 to its legacy code."""
+        only and still resolves 台積電 to its legacy code."""
         response, stub = None, None
         with patch(
             "src.services.name_to_code_resolver._get_akshare_name_to_code",
             return_value={},
         ):
-            response, stub = self._dispatch("/analyze 贵州茅台")
+            response, stub = self._dispatch("/analyze 台積電")
         self.assertIn("分析任务已提交", response.text)
         call = stub.calls[0]
-        self.assertEqual(call["code"], "600519")
+        self.assertEqual(call["code"], "2330.TW")
         self.assertIsNone(call["analysis_target"])
 
-    def test_hk_and_us_stock_keep_legacy_code(self):
-        # ``hk00700`` is uppercased to ``HK00700`` by the legacy resolver —
-        # the same behavior the pre-PR command already had.
-        for content, expected in (("/analyze hk00700", "HK00700"), ("/analyze AAPL", "AAPL")):
+    def test_us_stock_keeps_legacy_code(self):
+        # STK-10: HK individual stocks deselected (index only retained).
+        for content, expected in (("/analyze AAPL", "AAPL"),):
             response, stub = self._dispatch(content)
             self.assertIn("分析任务已提交", response.text)
             call = stub.calls[0]
@@ -311,7 +324,10 @@ class TestAnalyzeCommandDispatcherGate(unittest.TestCase):
         dispatcher = CommandDispatcher()
         dispatcher.register(AnalyzeCommand())
         stub = _StubTaskService(fail=True)
-        with patch("src.services.task_service.get_task_service", return_value=stub):
+        with patch(
+            "bot.commands.analyze.default_index_registry",
+            return_value=_SYNTHETIC_REGISTRY,
+        ), patch("src.services.task_service.get_task_service", return_value=stub):
             response = dispatcher.dispatch(_make_message("/analyze sh000016"))
         self.assertIn("提交分析任务失败", response.text)
         self.assertEqual(response.extra, {})
@@ -329,13 +345,13 @@ class TestAnalyzeCommandAmbiguousName(unittest.TestCase):
                 bare_code="000300",
                 exchange="SH",
                 canonical_id="sh000300",
-                display_name="沪深300",
+                display_name="滬深300",
             ),
             IndexEntry(
                 bare_code="000999",
                 exchange="SH",
                 canonical_id="sh000999",
-                display_name="沪深300",
+                display_name="滬深300",
             ),
         ))
         dispatcher = CommandDispatcher()
@@ -348,7 +364,7 @@ class TestAnalyzeCommandAmbiguousName(unittest.TestCase):
         ) as mock_resolve, patch(
             "src.services.task_service.get_task_service", return_value=stub
         ):
-            response = dispatcher.dispatch(_make_message("/analyze 沪深300"))
+            response = dispatcher.dispatch(_make_message("/analyze 滬深300"))
         self.assertIn("歧义", response.text)
         self.assertEqual(stub.calls, [])
         mock_resolve.assert_not_called()

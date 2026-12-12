@@ -216,6 +216,8 @@ class AnalyzeCommand(BotCommand):
         upper = raw.upper()
         if (
             re.fullmatch(r"\d{6}", upper)
+            # STK-10: TW-listed codes (2330.TW / 00631L.TW / .TWO OTC).
+            or re.fullmatch(r"\d{4,6}[A-Z]?\.TWO?", upper)
             or re.fullmatch(r"HK\d{5}", upper)
             or re.fullmatch(r"[A-Z]{1,5}(?:\.[A-Z]{1,2})?", upper)
         ):
