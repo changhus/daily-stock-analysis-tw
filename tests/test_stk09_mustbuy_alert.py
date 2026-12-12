@@ -153,5 +153,21 @@ class TestMustbuyAlert(unittest.TestCase):
         self.assertEqual(r["label"], "必買警示")
 
 
+    def test_adj_c_missing_outside_window_no_crash(self):
+        # >252 bars, adj_c only inside the window: older bars lacking
+        # adj_c must not put None into the series (Bollinger history).
+        bs = bars([100.0] * 300)
+        for b in bs[:47]:
+            del b["adj_c"]
+        r = compute_mustbuy_alert(bs, anti_trap_status="ok")
+        self.assertEqual(r["price_basis"], "adjusted")
+        # adj_c missing at the window edge (idx-1 re-check bar) must
+        # downgrade to unadjusted, not mix bases.
+        bs2 = bars([100.0] * 300)
+        del bs2[47]["adj_c"]
+        r2 = compute_mustbuy_alert(bs2, anti_trap_status="ok")
+        self.assertEqual(r2["price_basis"], "unadjusted")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -150,10 +150,16 @@ def compute_mustbuy_alert(
                      "metrics": {}, "display": []})
         return base
 
-    window = clean[-low_win:]
+    # low_win+1: the idx-1 trigger re-check slices one bar before the
+    # window, so that bar must also carry adj_c for an adjusted basis.
+    window = clean[-(low_win + 1):]
     adjusted = len(window) >= ma_win and all(
         b["adj_c"] is not None and b["adj_c"] > 0 for b in window)
-    series = [(b["adj_c"] if adjusted else b["c"]) for b in clean]
+    # Bars older than the window may lack adj_c; they only feed early
+    # Bollinger history that is never read, so fall back to close there
+    # instead of letting None into the series.
+    series = [(b["adj_c"] if adjusted and b["adj_c"] is not None
+               and b["adj_c"] > 0 else b["c"]) for b in clean]
     base["price_basis"] = "adjusted" if adjusted else "unadjusted"
     last, prev = clean[-1], clean[-2] if len(clean) > 1 else None
     idx = len(clean) - 1
