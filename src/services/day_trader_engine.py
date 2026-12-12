@@ -1560,8 +1560,20 @@ def analyze_stock_from_bars(
         inst_streak_days=inst_streak_days,
     )
 
+    # STK-09: 強勢警示（未回測）A/B, side-by-side with anti_trap, never overriding it.
+    try:
+        from src.services.mustbuy_alert_service import compute_mustbuy_alert
+    except Exception:  # direct-module import fallback
+        from mustbuy_alert_service import compute_mustbuy_alert  # type: ignore
+    _at = anti_trap if isinstance(anti_trap, dict) else {}
+    mustbuy_alert = compute_mustbuy_alert(
+        daily_bars,
+        anti_trap_status=anti_trap_status,
+        anti_trap_severity=_at.get("severity") or _at.get("anti_trap_severity"),
+    )
     return {
         "stock_code": stock_code.upper(),
+        "mustbuy_alert": mustbuy_alert,
         "daily": daily,
         "timeframes": timeframes,
         "chart_bars": chart_bars,
