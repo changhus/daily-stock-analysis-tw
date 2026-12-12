@@ -113,42 +113,54 @@ class McpReadOnlySurfaceTestCase(unittest.TestCase):
         self.assertEqual(blocked["error"], "tool_not_allowed")
 
     def test_mcp_resolve_stock_and_start_analysis_defaults_no_notify(self) -> None:
+        from src.services.stock_list_parser import IndexEntry, IndexRegistry
+
+        synthetic_registry = IndexRegistry([
+            IndexEntry(
+                bare_code="000016", exchange="SH", canonical_id="sh000016",
+                display_name="上證50", aliases=("000016.SH",),
+            ),
+        ])
         cfg = Config(stock_list=["600519"])
         surface = McpReadOnlySurface(config=cfg)
 
-        idx = surface.call_tool("resolve_stock", {"query": "sh000016"})
-        self.assertTrue(idx["ok"])
-        self.assertEqual(idx["asset_type"], "index")
+        with patch(
+            "src.services.stock_list_parser.default_index_registry",
+            return_value=synthetic_registry,
+        ):
+            idx = surface.call_tool("resolve_stock", {"query": "sh000016"})
+            self.assertTrue(idx["ok"])
+            self.assertEqual(idx["asset_type"], "index")
 
-        bad_type = surface.call_tool(
-            "start_stock_analysis",
-            {"stock_code": "600519", "report_type": "invalid_mode"},
-        )
-        self.assertFalse(bad_type["ok"])
-        self.assertEqual(bad_type["error"], "invalid_arguments")
+            bad_type = surface.call_tool(
+                "start_stock_analysis",
+                {"stock_code": "600519", "report_type": "invalid_mode"},
+            )
+            self.assertFalse(bad_type["ok"])
+            self.assertEqual(bad_type["error"], "invalid_arguments")
 
-        fake_task = SimpleNamespace(
-            task_id="task-mcp-1",
-            stock_code="600519",
-            status=SimpleNamespace(value="pending"),
-        )
-        fake_queue = MagicMock()
-        fake_queue.submit_tasks_batch.return_value = ([fake_task], [])
-        with patch("src.services.task_queue.get_task_queue", return_value=fake_queue):
-            started = surface.call_tool("start_stock_analysis", {"stock_code": "600519"})
+            fake_task = SimpleNamespace(
+                task_id="task-mcp-1",
+                stock_code="600519",
+                status=SimpleNamespace(value="pending"),
+            )
+            fake_queue = MagicMock()
+            fake_queue.submit_tasks_batch.return_value = ([fake_task], [])
+            with patch("src.services.task_queue.get_task_queue", return_value=fake_queue):
+                started = surface.call_tool("start_stock_analysis", {"stock_code": "600519"})
 
-        self.assertTrue(started["ok"])
-        self.assertFalse(started["notify"])
-        self.assertEqual(started["task_id"], "task-mcp-1")
-        self.assertFalse(fake_queue.submit_tasks_batch.call_args.kwargs["notify"])
+            self.assertTrue(started["ok"])
+            self.assertFalse(started["notify"])
+            self.assertEqual(started["task_id"], "task-mcp-1")
+            self.assertFalse(fake_queue.submit_tasks_batch.call_args.kwargs["notify"])
 
-        index_queue = MagicMock()
-        index_queue.submit_tasks_batch.return_value = ([fake_task], [])
-        with patch("src.services.task_queue.get_task_queue", return_value=index_queue):
-            surface.call_tool("start_stock_analysis", {"stock_code": "sh000016"})
-        target = index_queue.submit_tasks_batch.call_args.kwargs["analysis_targets"][0]
-        self.assertEqual(target.asset_type, "index")
-        self.assertEqual(target.canonical_id, "sh000016")
+            index_queue = MagicMock()
+            index_queue.submit_tasks_batch.return_value = ([fake_task], [])
+            with patch("src.services.task_queue.get_task_queue", return_value=index_queue):
+                surface.call_tool("start_stock_analysis", {"stock_code": "sh000016"})
+            target = index_queue.submit_tasks_batch.call_args.kwargs["analysis_targets"][0]
+            self.assertEqual(target.asset_type, "index")
+            self.assertEqual(target.canonical_id, "sh000016")
 
     def test_mcp_start_analysis_handles_duplicate_and_rejected_submissions(self) -> None:
         cfg = Config(stock_list=["600519"])

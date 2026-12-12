@@ -352,10 +352,10 @@ class MarketReviewLocalizationTestCase(unittest.TestCase):
                 notifier, send_notification=False, override_region="jp,kr"
             )
 
-        self.assertIn("# 日股大盘复盘\n\nJP body", result)
-        self.assertIn("# 韩股大盘复盘\n\nKR body", result)
-        self.assertNotIn("A股大盘复盘", result)
-        self.assertNotIn("美股大盘复盘", result)
+        self.assertIn("# 日股大盤復盤\n\nJP body", result)
+        self.assertIn("# 韓股大盤復盤\n\nKR body", result)
+        self.assertNotIn("A股大盤復盤", result)
+        self.assertNotIn("美股大盤復盤", result)
 
     def test_run_market_review_comma_joined_subset_cn_us(self) -> None:
         """Regression: compute_effective_region("both", {"cn","us"}) -> "cn,us"
@@ -385,8 +385,8 @@ class MarketReviewLocalizationTestCase(unittest.TestCase):
                 notifier, send_notification=False, override_region="cn,us"
             )
 
-        self.assertIn("# A股大盘复盘\n\nCN body", result)
-        self.assertIn("# 美股大盘复盘\n\nUS body", result)
+        self.assertIn("# A股大盤復盤\n\nCN body", result)
+        self.assertIn("# 美股大盤復盤\n\nUS body", result)
         self.assertNotIn("港股", result)
         self.assertNotIn("HK", result)
 
@@ -418,8 +418,8 @@ class MarketReviewLocalizationTestCase(unittest.TestCase):
                 notifier, send_notification=False, override_region="cn,hk"
             )
 
-        self.assertIn("# A股大盘复盘\n\nCN body", result)
-        self.assertIn("# 港股大盘复盘\n\nHK body", result)
+        self.assertIn("# A股大盤復盤\n\nCN body", result)
+        self.assertIn("# 港股大盤復盤\n\nHK body", result)
         self.assertNotIn("美股", result)
         self.assertNotIn("US Market", result)
 
@@ -479,8 +479,8 @@ class MarketReviewLocalizationTestCase(unittest.TestCase):
                 send_notification=False,
             )
 
-        self.assertIn("# 日股大盘复盘\n\nJP body", result)
-        self.assertIn("# 韩股大盘复盘\n\nKR body", result)
+        self.assertIn("# 日股大盤復盤\n\nJP body", result)
+        self.assertIn("# 韓股大盤復盤\n\nKR body", result)
         self.assertEqual(persist_history.call_args.kwargs["market_light_snapshots"], {})
         payload = persist_history.call_args.kwargs["market_review_payload"]
         self.assertNotIn("market_light", payload["markets"]["jp"])
@@ -716,7 +716,7 @@ class MarketReviewLocalizationTestCase(unittest.TestCase):
             {
                 "language": "zh",
                 "markdown_report": (
-                    "# A股大盘复盘\n\n"
+                    "# A股大盤復盤\n\n"
                     f"## {duplicate_title}\n\n"
                     "### 板块表现\n\n"
                     "#### 行业板块领涨 Top 5\n"
@@ -724,13 +724,13 @@ class MarketReviewLocalizationTestCase(unittest.TestCase):
                     "|------|------|--------|\n"
                     "| 1 | AI算力 | +3.25% |\n\n"
                     "---\n\n"
-                    "> 以下为下一市场大盘复盘\n\n"
-                    "# 港股大盘复盘\n\n"
+                    "> 以下為下一市場大盤復盤\n\n"
+                    "# 港股大盤復盤\n\n"
                     f"## {duplicate_title}\n\n"
                     "港股正文。\n\n"
                     "---\n\n"
-                    "> 以下为下一市场大盘复盘\n\n"
-                    "# 美股大盘复盘\n\n"
+                    "> 以下為下一市場大盤復盤\n\n"
+                    "# 美股大盤復盤\n\n"
                     f"## {duplicate_title}\n\n"
                     "美股正文。"
                 ),
@@ -845,7 +845,7 @@ class MarketReviewLocalizationTestCase(unittest.TestCase):
                     self.assertIsNotNone(row)
                     self.assertEqual(row.id, saved)
                     self.assertEqual(row.code, market_review_module.MARKET_REVIEW_HISTORY_CODE)
-                    self.assertEqual(row.name, "大盘复盘")
+                    self.assertEqual(row.name, "大盤復盤")
                     self.assertEqual(row.report_type, market_review_module.MARKET_REVIEW_REPORT_TYPE)
                     self.assertEqual(row.news_content, "## 今日大盘\n\n复盘正文")
                     self.assertIn("# 🎯 大盘复盘", row.raw_result)
