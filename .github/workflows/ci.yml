@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, tw-edition]
   pull_request:
-    branches: [main]
+    branches: [main, tw-edition]
   merge_group:
 
 permissions:
