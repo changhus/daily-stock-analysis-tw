@@ -1760,7 +1760,6 @@ def render_cloud_cockpit_html(
   var LS_BUDGET_KEY = "dsa_cloud_dt_budget_v1";
   var LS_MAXLOSS_KEY = "dsa_cloud_dt_maxloss_v1";
   var LS_PINNED_KEY = "dsa_cloud_pinned_v1";
-  var LS_TF_KEY = "dsa_cloud_tf_v1";
   var LS_VIEW_KEY = "dsa_cloud_view_mode_v2";
   var LIVE_QUOTE_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/";
   var LIVE_HISTORY_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/charting/history";
@@ -1784,7 +1783,7 @@ def render_cloud_cockpit_html(
     }}
   }};
   var DETAIL_BLOCK_LABELS = {{
-    kline_plan: "📈 60日K線 ＋ 交易計畫 ＋ 風控閘門",
+    kline_plan: "📈 K線（連動期間）＋ 交易計畫 ＋ 風控閘門",
     groq_fund: "🤖 Groq AI 輔助 ＋ 📊 基本面與技術體質",
     chips_bars: "📊 近60日三大法人＋自營 每日柱狀圖",
     intraday_chips: "⏱️ 當日5分K分時走勢 ｜ 🏛️ 60日法人逐日明細",
@@ -1829,7 +1828,7 @@ def render_cloud_cockpit_html(
     st.textContent =
       ".kpi-grid {{ grid-template-columns: repeat(" + Number(uiLayout.kpiCols || 5) + ", minmax(0, 1fr)) !important; }}\\n" +
       ".split-wrap.room {{ grid-template-columns: " + Number(uiLayout.leftWidth || 320) + "px minmax(0, 1fr) !important; }}\\n" +
-      "#detail-pane svg[aria-label='60日K線'], #detail-pane .detail-kline-svg {{ max-height: " + kH + "px; width: 100%; height: auto; }}\\n" +
+      "#detail-pane .detail-kline-svg {{ max-height: " + kH + "px; width: 100%; height: auto; }}\\n" +
       colHideCss;
   }}
 
@@ -1922,15 +1921,13 @@ def render_cloud_cockpit_html(
 
   var savedBudget = 500000;
   var savedMaxLoss = 5000;
-  var savedTf = "1d";
+  var savedTf = "7d";
   var savedViewMode = "room";
   try {{
     var sb = Number(localStorage.getItem(LS_BUDGET_KEY));
     if (Number.isFinite(sb) && sb >= 10000) savedBudget = sb;
     var sm = Number(localStorage.getItem(LS_MAXLOSS_KEY));
     if (Number.isFinite(sm) && sm >= 500) savedMaxLoss = sm;
-    var stf = localStorage.getItem(LS_TF_KEY);
-    if (stf && TF_LABEL_MAP[stf]) savedTf = stf;
     var svm = localStorage.getItem(LS_VIEW_KEY);
     if (svm === "table" || svm === "room" || svm === "wall") savedViewMode = svm;
     var sp = JSON.parse(localStorage.getItem(LS_PINNED_KEY) || "[]");
@@ -2994,7 +2991,7 @@ def render_cloud_cockpit_html(
       change_pct: chg,
       bias_ma5: bias5,
       sparkline: closes.slice(-10).map(function(v) {{ return Number(v.toFixed(2)); }}),
-      dt_chart_bars: bars.slice(-130),
+      dt_chart_bars: bars.slice(-155),
       dt_timeframes: tfs,
       dt_rsi14: rsi14,
       dt_atr14: Number(atr14.toFixed(2)),
@@ -3199,10 +3196,10 @@ def render_cloud_cockpit_html(
   }}
 
   function getTfObj(it, tfKey) {{
-    var key = tfKey || state.tfKey || "1d";
+    var key = tfKey || state.tfKey || "7d";
     var tfs = it && it.dt_timeframes;
     if (tfs && tfs[key]) return tfs[key];
-    // Dynamically compute exact trading-day horizon from 130-day dt_chart_bars if available
+    // Dynamically compute exact trading-day horizon from dt_chart_bars if available
     if (it && Array.isArray(it.dt_chart_bars) && it.dt_chart_bars.length >= 2 && TF_DAYS_MAP[key]) {{
       var dyn = computeTfFromChartBars(it.dt_chart_bars, TF_DAYS_MAP[key], TF_LABEL_MAP[key] || key);
       if (dyn) {{
@@ -3842,10 +3839,10 @@ def render_cloud_cockpit_html(
   function bindTimeframeBar() {{
     document.querySelectorAll("[data-tf]").forEach(function(b) {{
       b.addEventListener("click", function() {{
-        state.tfKey = b.getAttribute("data-tf") || "1d";
-        try {{ localStorage.setItem(LS_TF_KEY, state.tfKey); }} catch (e) {{}}
+        state.tfKey = b.getAttribute("data-tf") || "7d";
         renderToolbar();
         renderContent();
+        renderDetailPane(true);
       }});
     }});
     var poBtn = document.getElementById("btn-pinned-only");
@@ -4688,10 +4685,26 @@ def render_cloud_cockpit_html(
     return best;
   }}
 
+  /* K-line window follows state.tfKey: day keys show latest N bars; month
+     keys back off by calendar months (MM-DD year inferred from trade_date). */
+  function tfWindow(raw) {{
+    var key = state.tfKey || "7d", opt = null;
+    TF_OPTIONS.forEach(function(o) {{ if (o.key === key) opt = o; }});
+    if (!opt || !raw.length) return {{ bars: raw, start: 0, label: "7日" }};
+    var start;
+    if (key.slice(-1) === "m") {{
+      var months = parseFloat(key), y = parseInt(String(DATA.trade_date || "").slice(0, 4), 10) || new Date().getFullYear(), dates = [], prevM = null;
+      for (var i = raw.length - 1; i >= 0; i--) {{ var m = parseInt(String(raw[i][0]).slice(0, 2), 10); if (prevM !== null && m > prevM) y--; prevM = m; dates[i] = new Date(y, m - 1, parseInt(String(raw[i][0]).slice(3, 5), 10)); }}
+      var cut = new Date(dates[raw.length - 1]); cut.setMonth(cut.getMonth() - Math.floor(months)); cut.setDate(cut.getDate() - Math.round((months % 1) * 30));
+      start = raw.length - 1; while (start > 0 && dates[start - 1] > cut) start--;
+    }} else start = Math.max(0, raw.length - opt.days);
+    return {{ bars: raw.slice(start), start: start, label: opt.label }};
+  }}
+
   function renderDetailKlineSvg(it) {{
     var rawBars = Array.isArray(it.dt_chart_bars) ? it.dt_chart_bars : [];
-    var bars = rawBars.slice(-60);
-    if (bars.length < 3) return '<div class="empty-state" style="padding:20px;">尚無 60 日 K 線走勢資料</div>';
+    var win = tfWindow(rawBars), bars = win.bars;
+    if (bars.length < 1) return '<div class="empty-state" style="padding:20px;">尚無 ' + win.label + ' K 線走勢資料</div>';
     var W = 560, H = 210, padL = 8, padR = 52, padT = 10, padB = 38;
     var plotW = W - padL - padR, plotH = H - padT - padB;
     var plan = it.dt_plan || {{}};
@@ -4707,7 +4720,7 @@ def render_cloud_cockpit_html(
     function xOf(i) {{ return padL + (i + 0.5) * (plotW / bars.length); }}
     function yOf(v) {{ return padT + ((hi - v) / span) * plotH; }}
 
-    var cw = Math.max(2.5, Math.min(7, (plotW / bars.length) * 0.65));
+    var cw = Math.max(2.5, Math.min(28, (plotW / bars.length) * 0.65));
     var candles = bars.map(function(b, i) {{
       var x = xOf(i), o = b[1], h = b[2], l = b[3], c = b[4], v = b[5];
       var col = c >= o ? "#ef4444" : "#22c55e";
@@ -4720,13 +4733,15 @@ def render_cloud_cockpit_html(
     }}).join("");
 
     function maPolyline(period, color) {{
+      /* MA over full history, clipped to the visible window. */
       var pts = [];
-      for (var i = period - 1; i < bars.length; i++) {{
+      for (var i = Math.max(win.start, period - 1); i < rawBars.length; i++) {{
         var s = 0;
-        for (var j = i - period + 1; j <= i; j++) s += bars[j][4];
-        pts.push(xOf(i).toFixed(1) + "," + yOf(s / period).toFixed(1));
+        for (var j = i - period + 1; j <= i; j++) s += rawBars[j][4];
+        pts.push([xOf(i - win.start), yOf(s / period)]);
       }}
-      return pts.length >= 2 ? '<polyline fill="none" stroke="' + color + '" stroke-width="1.3" points="' + pts.join(" ") + '"/>' : "";
+      if (pts.length === 1) return '<circle cx="' + pts[0][0].toFixed(1) + '" cy="' + pts[0][1].toFixed(1) + '" r="2.2" fill="' + color + '"/>';
+      return pts.length >= 2 ? '<polyline fill="none" stroke="' + color + '" stroke-width="1.3" points="' + pts.map(function(q) {{ return q[0].toFixed(1) + "," + q[1].toFixed(1); }}).join(" ") + '"/>' : "";
     }}
 
     var svgC = svgThemeColors();
@@ -4745,7 +4760,7 @@ def render_cloud_cockpit_html(
     var yLast = yOf(lastB[4]);
     levels += '<text x="' + (W - padR + 4) + '" y="' + (yLast + 3).toFixed(1) + '" fill="' + svgC.accent + '" font-size="9" font-weight="700">' + fmtPrice(lastB[4]) + '</text>';
 
-    var dStart = bars[0][0], dMid = bars[Math.floor(bars.length / 2)][0], dEnd = lastB[0];
+    var dStart = bars[0][0], dMid = bars.length >= 3 ? bars[Math.floor(bars.length / 2)][0] : "", dEnd = bars.length >= 2 ? lastB[0] : "";
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block;">' +
       candles +
       maPolyline(5, "#f59e0b") +
@@ -5005,7 +5020,7 @@ def render_cloud_cockpit_html(
     }}
 
     var klinePanelHtml = '<div class="detail-panel">' +
-      '<div class="detail-panel-title"><span>📈 60 日 K 線走勢（黃 MA5 · 藍 MA20 · 紅目標 · 綠停損）</span><span class="muted" style="font-size:0.72rem;">' + escHtml(it.dt_entry_reason || "") + '</span></div>' +
+      '<div class="detail-panel-title"><span>📈 ' + escHtml(TF_LABEL_MAP[state.tfKey] || "7日") + ' K 線走勢（黃 MA5 · 藍 MA20 · 紅目標 · 綠停損）</span><span class="muted" style="font-size:0.72rem;">' + escHtml(it.dt_entry_reason || "") + '</span></div>' +
       renderDetailKlineSvg(it).replace("<svg ", '<svg class="detail-kline-svg" ') +
       renderPlanAndSizeRow(it, ePx, sPx, tPx) +
       riskListHtml +
@@ -5300,8 +5315,8 @@ def render_cloud_cockpit_html(
      the wall always shows the 20-day K-line. Click a card → room mode
      with that stock's detail (handled in the content click delegate). */
   function renderWallMiniKlineSvg(it) {{
-    var bars = Array.isArray(it.dt_chart_bars) ? it.dt_chart_bars.slice(-20) : [];
-    if (bars.length < 3) return '<span class="dim">–</span>';
+    var bars = tfWindow(Array.isArray(it.dt_chart_bars) ? it.dt_chart_bars : []).bars;
+    if (bars.length < 1) return '<span class="dim">–</span>';
     var W = 120, H = 36, pad = 2;
     var hi = -Infinity, lo = Infinity;
     bars.forEach(function(b) {{

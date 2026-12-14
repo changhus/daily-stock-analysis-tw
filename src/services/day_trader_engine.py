@@ -435,7 +435,7 @@ def compute_multi_timeframe_metrics(daily_bars: Sequence[Dict[str, Any]]) -> Tup
             "vol_lots": avg_vol_lots,
         }
 
-    # Compact 130-trading-day daily OHLCV bars for interactive Detail Modal chart & dynamic client-side horizons
+    # Compact 155-trading-day daily OHLCV bars (6 calendar months + MA20 headroom) for interactive Detail Modal chart & dynamic client-side horizons
     chart_bars = [
         [
             b["date"][5:],  # MM-DD
@@ -445,7 +445,7 @@ def compute_multi_timeframe_metrics(daily_bars: Sequence[Dict[str, Any]]) -> Tup
             round(float(b["c"]), 2),
             int(round(float(b.get("v") or 0) / 1000.0)),
         ]
-        for b in bars[-130:]
+        for b in bars[-155:]
     ]
     return tf_map, chart_bars
 

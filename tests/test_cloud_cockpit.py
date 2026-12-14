@@ -33,6 +33,7 @@ from src.services.cloud_cockpit_renderer import (
     validate_published_pages,
     write_cloud_cockpit_pages,
 )
+from src.services.day_trader_engine import compute_multi_timeframe_metrics
 from src.services.radar_html_bridge import (
     extract_js_json_var,
     parse_radar_html_to_bridge_raw,
@@ -591,6 +592,26 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertNotIn("openStockDetail", html_text)
         self.assertNotIn("closeStockDetail", html_text)
         self.assertNotIn("btn-close-detail", html_text)
+
+    def test_kline_window_follows_timeframe_bar(self) -> None:
+        comparison, watchlist, run_meta = self._sample_data()
+        html_text = render_cloud_cockpit_html(comparison=comparison, watchlist=watchlist, run_meta=run_meta)
+        # Detail + wall K-lines share the top timeframe state; page opens at 7d
+        # regardless of any stale localStorage value.
+        self.assertIn("function tfWindow(raw)", html_text)
+        self.assertIn('var savedTf = "7d";', html_text)
+        self.assertNotIn("dsa_cloud_tf_v1", html_text)
+        self.assertNotIn("rawBars.slice(-60)", html_text)
+        self.assertNotIn("dt_chart_bars.slice(-20)", html_text)
+        self.assertIn("renderDetailPane(true);", html_text.split("function bindTimeframeBar()")[1][:400])
+        self.assertIn("bars.slice(-155)", html_text)  # CNYES watchlist refill
+        # Backend keeps 155 bars: 6 calendar months plus MA20 headroom.
+        bars = [
+            {"date": f"2026-{(i // 28) + 1:02d}-{(i % 28) + 1:02d}", "o": 100 + i, "h": 101 + i, "l": 99 + i, "c": 100 + i, "v": 1000000}
+            for i in range(200)
+        ]
+        _, chart_bars = compute_multi_timeframe_metrics(bars)
+        self.assertEqual(len(chart_bars), 155)
 
     def test_room_mode_split_pane(self) -> None:
         comparison, watchlist, run_meta = self._sample_data()
