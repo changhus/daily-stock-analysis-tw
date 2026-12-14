@@ -1749,44 +1749,22 @@ def render_cloud_cockpit_html(
 <script>
 (function() {{
   var DATA = {payload_json};
-  var LS_DISPLAY_KEY = "dsa_cloud_display_mode_v1";
-  var LS_THEME_KEY = "dsa_cloud_theme_v1";
-  var LS_WL_ADDED_KEY = "dsa_cloud_wl_added_v1";
-  var LS_WL_REMOVED_KEY = "dsa_cloud_wl_removed_v1";
-  var LS_WL_GROUPS_KEY = "dsa_cloud_wl_groups_v1";
-  var LS_WL_CUSTOM_GROUPS_KEY = "dsa_cloud_wl_custom_groups_v1";
-  var LS_WL_GROUP_ORDER_KEY = "dsa_cloud_wl_group_order_v1";
-  var LS_UI_LAYOUT_KEY = "dsa_cloud_ui_layout_v1";
-  var LS_BUDGET_KEY = "dsa_cloud_dt_budget_v1";
-  var LS_MAXLOSS_KEY = "dsa_cloud_dt_maxloss_v1";
-  var LS_PINNED_KEY = "dsa_cloud_pinned_v1";
-  var LS_VIEW_KEY = "dsa_cloud_view_mode_v2";
+  var LS_DISPLAY_KEY = "dsa_cloud_display_mode_v1", LS_THEME_KEY = "dsa_cloud_theme_v1", LS_WL_ADDED_KEY = "dsa_cloud_wl_added_v1";
+  var LS_WL_REMOVED_KEY = "dsa_cloud_wl_removed_v1", LS_WL_GROUPS_KEY = "dsa_cloud_wl_groups_v1", LS_WL_CUSTOM_GROUPS_KEY = "dsa_cloud_wl_custom_groups_v1";
+  var LS_WL_GROUP_ORDER_KEY = "dsa_cloud_wl_group_order_v1", LS_UI_LAYOUT_KEY = "dsa_cloud_ui_layout_v1", LS_BUDGET_KEY = "dsa_cloud_dt_budget_v1";
+  var LS_MAXLOSS_KEY = "dsa_cloud_dt_maxloss_v1", LS_PINNED_KEY = "dsa_cloud_pinned_v1", LS_VIEW_KEY = "dsa_cloud_view_mode_v2";
   var LIVE_QUOTE_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/";
   var LIVE_HISTORY_API_BASE = "https://ws.api.cnyes.com/ws/api/v1/charting/history";
   var INITIAL_CLOUD_WL = Array.isArray(DATA.watchlist_items) ? DATA.watchlist_items.slice() : [];
   var DEFAULT_UI_LAYOUT = {{
-    showKpi: true,
-    showMa: true,
-    showTfBar: true,
-    showBudget: true,
-    kpiCols: 5,
-    density: "normal",
-    leftWidth: 320,
-    klineScale: 100,
-    tableCols: {{
-      price: true, ret: true, kline: true, macd: true, score: true,
-      tm: true, bias: true, trapped: true, pe: true, risk: true, rr: true, ops: true
-    }},
+    showKpi: true, showMa: true, showTfBar: true, showBudget: true, kpiCols: 5, density: "normal", leftWidth: 320, klineScale: 100,
+    tableCols: {{ price: true, ret: true, kline: true, macd: true, score: true, tm: true, bias: true, trapped: true, pe: true, risk: true, rr: true, ops: true }},
     detailOrder: ["kline_plan", "groq_fund", "chips_bars", "intraday_chips", "sandaoliu"],
-    detailShow: {{
-      kline_plan: true, groq_fund: true, chips_bars: true, intraday_chips: true, sandaoliu: true
-    }}
+    detailShow: {{ kline_plan: true, groq_fund: true, chips_bars: true, intraday_chips: true, sandaoliu: true }}
   }};
   var DETAIL_BLOCK_LABELS = {{
-    kline_plan: "📈 K線（連動期間）＋ 交易計畫 ＋ 風控閘門",
-    groq_fund: "🤖 Groq AI 輔助 ＋ 📊 基本面與技術體質",
-    chips_bars: "📊 近60日三大法人＋自營 每日柱狀圖",
-    intraday_chips: "⏱️ 當日5分K分時走勢 ｜ 🏛️ 60日法人逐日明細",
+    kline_plan: "📈 K線（連動期間）＋ 交易計畫 ＋ 風控閘門", groq_fund: "🤖 Groq AI 輔助 ＋ 📊 基本面與技術體質",
+    chips_bars: "📊 近60日三大法人＋自營 每日柱狀圖", intraday_chips: "⏱️ 當日5分K分時走勢 ｜ 🏛️ 60日法人逐日明細",
     sandaoliu: "⚔️ 60分K 三刀流（張飛20 / 關羽60 / 劉備240）"
   }};
   var TABLE_COL_LABELS = [
@@ -1890,30 +1868,12 @@ def render_cloud_cockpit_html(
   var pinnedCodes = [];
 
   var TF_OPTIONS = [
-    {{ key: "1d", label: "1日", days: 1 }},
-    {{ key: "2d", label: "2日", days: 2 }},
-    {{ key: "3d", label: "3日", days: 3 }},
-    {{ key: "4d", label: "4日", days: 4 }},
-    {{ key: "5d", label: "5日", days: 5 }},
-    {{ key: "7d", label: "7日", days: 7 }},
-    {{ key: "10d", label: "10日", days: 10, sepAfter: true }},
-    {{ key: "11d", label: "11日", days: 11 }},
-    {{ key: "12d", label: "12日", days: 12 }},
-    {{ key: "13d", label: "13日", days: 13 }},
-    {{ key: "14d", label: "14日", days: 14 }},
-    {{ key: "15d", label: "15日", days: 15 }},
-    {{ key: "16d", label: "16日", days: 16 }},
-    {{ key: "18d", label: "18日", days: 18 }},
-    {{ key: "1m", label: "1月", days: 20 }},
-    {{ key: "21d", label: "21日", days: 21 }},
-    {{ key: "23d", label: "23日", days: 23 }},
-    {{ key: "24d", label: "24日", days: 24, sepAfter: true }},
-    {{ key: "1.5m", label: "1.5月", days: 30 }},
-    {{ key: "2m", label: "2月", days: 40 }},
-    {{ key: "2.5m", label: "2.5月", days: 50 }},
-    {{ key: "3m", label: "3月", days: 60 }},
-    {{ key: "4m", label: "4月", days: 80 }},
-    {{ key: "6m", label: "6月", days: 120 }}
+    {{ key: "1d", label: "1日", days: 1 }}, {{ key: "2d", label: "2日", days: 2 }}, {{ key: "3d", label: "3日", days: 3 }}, {{ key: "4d", label: "4日", days: 4 }},
+    {{ key: "5d", label: "5日", days: 5 }}, {{ key: "7d", label: "7日", days: 7 }}, {{ key: "10d", label: "10日", days: 10, sepAfter: true }}, {{ key: "11d", label: "11日", days: 11 }},
+    {{ key: "12d", label: "12日", days: 12 }}, {{ key: "13d", label: "13日", days: 13 }}, {{ key: "14d", label: "14日", days: 14 }}, {{ key: "15d", label: "15日", days: 15 }},
+    {{ key: "16d", label: "16日", days: 16 }}, {{ key: "18d", label: "18日", days: 18 }}, {{ key: "1m", label: "1月", days: 20 }}, {{ key: "21d", label: "21日", days: 21 }},
+    {{ key: "23d", label: "23日", days: 23 }}, {{ key: "24d", label: "24日", days: 24, sepAfter: true }}, {{ key: "1.5m", label: "1.5月", days: 30 }}, {{ key: "2m", label: "2月", days: 40 }},
+    {{ key: "2.5m", label: "2.5月", days: 50 }}, {{ key: "3m", label: "3月", days: 60 }}, {{ key: "4m", label: "4月", days: 80 }}, {{ key: "6m", label: "6月", days: 120 }}
   ];
   var TF_LABEL_MAP = {{}};
   var TF_DAYS_MAP = {{}};
@@ -4695,7 +4655,8 @@ def render_cloud_cockpit_html(
     if (key.slice(-1) === "m") {{
       var months = parseFloat(key), y = parseInt(String(DATA.trade_date || "").slice(0, 4), 10) || new Date().getFullYear(), dates = [], prevM = null;
       for (var i = raw.length - 1; i >= 0; i--) {{ var m = parseInt(String(raw[i][0]).slice(0, 2), 10); if (prevM !== null && m > prevM) y--; prevM = m; dates[i] = new Date(y, m - 1, parseInt(String(raw[i][0]).slice(3, 5), 10)); }}
-      var cut = new Date(dates[raw.length - 1]); cut.setMonth(cut.getMonth() - Math.floor(months)); cut.setDate(cut.getDate() - Math.round((months % 1) * 30));
+      var cut = new Date(dates[raw.length - 1]), tm = cut.getMonth() - Math.floor(months);
+      cut.setDate(Math.min(cut.getDate(), new Date(cut.getFullYear(), tm + 1, 0).getDate())); cut.setMonth(tm); cut.setDate(cut.getDate() - Math.round((months % 1) * 30));
       start = raw.length - 1; while (start > 0 && dates[start - 1] > cut) start--;
     }} else start = Math.max(0, raw.length - opt.days);
     return {{ bars: raw.slice(start), start: start, label: opt.label }};
@@ -4714,6 +4675,7 @@ def render_cloud_cockpit_html(
       if (b[3] < lo) lo = b[3];
       if (b[5] > maxV) maxV = b[5];
     }});
+    [5, 20].forEach(function(period) {{ for (var i = Math.max(win.start, period - 1); i < rawBars.length; i++) {{ var ms = 0; for (var j = i - period + 1; j <= i; j++) ms += rawBars[j][4]; var mv = ms / period; if (mv > hi) hi = mv; if (mv < lo) lo = mv; }} }});
     if (plan.target && plan.target > hi) hi = plan.target;
     if (plan.stop && plan.stop < lo) lo = plan.stop;
     var span = (hi - lo) || 1;

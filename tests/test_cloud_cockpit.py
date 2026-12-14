@@ -605,6 +605,9 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertNotIn("dt_chart_bars.slice(-20)", html_text)
         self.assertIn("renderDetailPane(true);", html_text.split("function bindTimeframeBar()")[1][:400])
         self.assertIn("bars.slice(-155)", html_text)  # CNYES watchlist refill
+        # Antigravity review fixes: month-end setMonth clamp + MA in hi/lo.
+        self.assertIn("new Date(cut.getFullYear(), tm + 1, 0).getDate()", html_text)
+        self.assertIn("[5, 20].forEach(function(period)", html_text)
         # Backend keeps 155 bars: 6 calendar months plus MA20 headroom.
         bars = [
             {"date": f"2026-{(i // 28) + 1:02d}-{(i % 28) + 1:02d}", "o": 100 + i, "h": 101 + i, "l": 99 + i, "c": 100 + i, "v": 1000000}
