@@ -1304,6 +1304,24 @@ def render_cloud_cockpit_html(
      uses 6px 4px / 0.73rem as precedent. */
   .split-wrap.table table {{ font-size: 0.72rem; }}
   .split-wrap.table th, .split-wrap.table td {{ padding: 6px 4px; }}
+  /* STK-12 (ChuShi grill Q1-Q12, 2026-12-14): quant-table type scale.
+     Tabs/badges/main numbers/rank keep; warning 16, header 14,
+     name/code 16/14, sub-lines & general numbers 14, mini K/MACD x1.6.
+     No horizontal scroll: columns compress, headers/badges wrap. */
+  .risk-alert {{ font-size: 16px; }}
+  .split-wrap.table table {{ table-layout: auto; width: 100%; }}
+  .split-wrap.table th {{ font-size: 14px !important; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }}
+  .split-wrap.table td {{ font-size: 14px; }}
+  .split-wrap.table td .cell-sub {{ font-size: 14px; }}
+  .split-wrap.table td strong {{ font-size: 14px; }}
+  .split-wrap.table .cell-stack strong[style] {{ font-size: 16px !important; }}
+  .split-wrap.table td[data-col="price"] strong, .split-wrap.table td[data-col="score"] strong {{ font-size: 14px !important; }}
+  .split-wrap.table .stock-code {{ font-size: 14px !important; }}
+  .split-wrap.table .badge {{ font-size: 12px !important; white-space: normal; }}
+  .split-wrap.table .mini-btn {{ font-size: 12px; }}
+  .split-wrap.table td[data-col="kline"] svg {{ width: 29px; height: 42px; }}
+  .split-wrap.table td[data-col="macd"] svg {{ width: 38px; height: 42px; }}
+  .split-wrap.table td.num, .split-wrap.table td .mono {{ white-space: nowrap; }}
   .wall-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); gap: 12px; }}
   .wall-card {{
     background: var(--surface);
