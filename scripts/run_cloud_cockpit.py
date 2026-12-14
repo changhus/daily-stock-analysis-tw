@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Cloud runner for Taiwan DSA Watchlist Cockpit & Dual-Engine Consensus Top 35.
 
-Designed for GitHub Actions (Mon-Fri 11:30 intraday & 16:45 post-market) and local runs:
+Designed for GitHub Actions (Mon-Fri 11:30 intraday & 17:45 post-market) and local runs:
 1. Configures cloud LLM routing: Groq primary (multi-model pool) + Gemini fallback
    (explicitly disables local Strata loopback 127.0.0.1:8080; degrades cleanly to
    deterministic quantitative scoring if no API keys are provided).
@@ -334,7 +334,7 @@ def resolve_run_label(explicit_label: str = "auto", now_tpe: Optional[datetime] 
     if 10 * 60 + 30 <= mins <= 13 * 60 + 45:
         return "盤中即時 11:30"
     if mins >= 15 * 60:
-        return "盤後完整 16:45"
+        return "盤後完整 17:45"
     return "雲端排程更新"
 
 
@@ -1945,7 +1945,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--run-label",
         default="auto",
-        help="Session badge displayed on the report header (auto / 盤中即時 11:30 / 盤後完整 16:45).",
+        help="Session badge displayed on the report header (auto / 盤中即時 11:30 / 盤後完整 17:45).",
     )
     return parser
 

@@ -16,6 +16,7 @@ change returns ``None`` (or partial fields) and never raises into the caller.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import logging
 import re
 import threading
@@ -27,6 +28,19 @@ import requests
 from data_provider.realtime_types import CircuitBreaker
 
 logger = logging.getLogger(__name__)
+
+_TAIPEI_TZ = timezone(timedelta(hours=8))
+_INST_RELEASE_HOUR_TPE = 17
+
+
+def _inst_release_cutoff_epoch(now_ts: Optional[float] = None) -> Optional[float]:
+    """Return today's 17:00 Asia/Taipei epoch on Mon-Fri at/after 17:00, else None."""
+    now_tpe = datetime.fromtimestamp(time.time() if now_ts is None else now_ts, tz=_TAIPEI_TZ)
+    if now_tpe.weekday() < 5 and now_tpe.hour >= _INST_RELEASE_HOUR_TPE:
+        return datetime(
+            now_tpe.year, now_tpe.month, now_tpe.day, _INST_RELEASE_HOUR_TPE, 0, 0, tzinfo=_TAIPEI_TZ
+        ).timestamp()
+    return None
 
 _FMTQIK_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK"
 _BFI82U_URL = "https://www.twse.com.tw/rwd/zh/fund/BFI82U"
@@ -93,8 +107,11 @@ class TwMarketStatsFetcher:
 
     def get_market_stats(self) -> Optional[Dict[str, Any]]:
         """Return latest TWSE market stats dict, or None on total failure (fail-open)."""
+        now_ts = time.time()
+        cutoff_ts = _inst_release_cutoff_epoch(now_ts)
         with self._lock:
-            if self._cache is not None and (time.time() - self._cache_at) < self._cache_ttl:
+            pre_release_stale = cutoff_ts is not None and self._cache_at < cutoff_ts
+            if self._cache is not None and (now_ts - self._cache_at) < self._cache_ttl and not pre_release_stale:
                 return dict(self._cache)
 
         if not self._breaker.is_available("twse_market_stats"):

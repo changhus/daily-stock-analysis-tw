@@ -148,10 +148,10 @@ class TestCloudRunnerConfig(unittest.TestCase):
 
     def test_session_label_and_quiet_hours(self) -> None:
         t_intraday = datetime(2026, 12, 5, 11, 30, tzinfo=_TAIPEI_TZ)
-        t_post = datetime(2026, 12, 5, 16, 45, tzinfo=_TAIPEI_TZ)
+        t_post = datetime(2026, 12, 5, 17, 45, tzinfo=_TAIPEI_TZ)
         t_night = datetime(2026, 12, 5, 22, 15, tzinfo=_TAIPEI_TZ)
         self.assertEqual(resolve_run_label("auto", now_tpe=t_intraday), "盤中即時 11:30")
-        self.assertEqual(resolve_run_label("auto", now_tpe=t_post), "盤後完整 16:45")
+        self.assertEqual(resolve_run_label("auto", now_tpe=t_post), "盤後完整 17:45")
         self.assertTrue(is_within_taipei_notify_window(t_intraday))
         self.assertTrue(is_within_taipei_notify_window(t_post))
         self.assertFalse(is_within_taipei_notify_window(t_night))

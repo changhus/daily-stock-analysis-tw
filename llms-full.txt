@@ -83,7 +83,7 @@
 
 ## Generation and publishing
 
-- Schedule: GitHub Actions, Mon–Fri Taipei 11:30 intraday (`30 3 * * 1-5` UTC) and 16:45 post-market (`45 8 * * 1-5` UTC), plus push-triggered runs on cockpit paths and manual `workflow_dispatch`.
+- Schedule: GitHub Actions, Mon–Fri Taipei 11:30 intraday (`30 3 * * 1-5` UTC) and 17:45 post-market (`45 9 * * 1-5` UTC, after 17:00 institutional release & Radar 17:17 run), plus push-triggered runs on cockpit paths and manual `workflow_dispatch`.
 - Flow: `scripts/run_cloud_cockpit.py --output-dir outputs/pages` → `write_cloud_cockpit_pages()` writes `index.html`, `cloud_cockpit_latest.json`, archive HTML, `.nojekyll` → `_publish_pages_llms_txt()` copies repo-root `llms.txt` / `llms-full.txt` into `outputs/pages/` → `upload-pages-artifact` + `deploy-pages` publishes the directory to `https://changhus.github.io/daily-stock-analysis-tw/`.
 - Workflow file: [.github/workflows/tw-cloud-cockpit.yml](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/.github/workflows/tw-cloud-cockpit.yml).
 - Tests: `python -m pytest -m "not network"` (deterministic offline tests, incl. `tests/test_cloud_cockpit.py`); `python -m py_compile` for changed files; `python scripts/check_english_logs.py` for log language.

@@ -27,7 +27,29 @@ import urllib.request
 logger = logging.getLogger(__name__)
 
 _TAIPEI_TZ = timezone(timedelta(hours=8))
+_INST_RELEASE_HOUR_TPE = 17
 _USER_AGENT = "Mozilla/5.0 (compatible; DSA-Cloud-Cockpit/2.0)"
+
+
+def _taipei_now() -> datetime:
+    return datetime.now(_TAIPEI_TZ)
+
+
+def _expect_today_inst_release(now_tpe: Optional[datetime] = None) -> bool:
+    """Return True on Taiwan trading weekdays at/after 17:00 Asia/Taipei."""
+    now = now_tpe or _taipei_now()
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=_TAIPEI_TZ)
+    else:
+        now = now.astimezone(_TAIPEI_TZ)
+    if now.weekday() >= 5 or now.hour < _INST_RELEASE_HOUR_TPE:
+        return False
+    try:
+        from src.core.trading_calendar import is_market_open
+
+        return bool(is_market_open("tw", now.date()))
+    except Exception:
+        return True
 TWSE_T86_URL = "https://www.twse.com.tw/rwd/zh/fund/T86"
 TPEX_RWD_CHIPS_URL = "https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade"
 FINMIND_DATA_URL = "https://api.finmindtrade.com/api/v4/data"
@@ -280,24 +302,31 @@ def backfill_chips_60d_for_items(
     max_workers: int = 4,
     timeout: float = 10.0,
 ) -> int:
-    """Backfill 60-day institutional + dealer daily rows for items missing chips_daily_60d."""
+    """Backfill 60-day institutional + dealer daily rows and overlay post-17:00 official chips."""
+    now_tpe = _taipei_now()
+    today_iso = now_tpe.date().isoformat()
+    expect_today = _expect_today_inst_release(now_tpe)
+
     missing: Dict[str, Tuple[str, str]] = {}
+    stale_today: Dict[str, Tuple[str, str, List[List[Any]], str]] = {}
     for it in items:
         sc = str(it.get("stock_code") or "").upper()
         if not sc:
             continue
-        existing = it.get("chips_daily_60d")
-        if isinstance(existing, list) and len(existing) >= 20:
-            continue
         base = sc.rsplit(".", 1)[0]
         mkt = "TWO" if sc.endswith(".TWO") else "TW"
+        existing = it.get("chips_daily_60d")
+        if isinstance(existing, list) and len(existing) >= 20:
+            latest_dt = str(it.get("chips_latest_date") or (existing[-1][0] if existing[-1] else "")).strip()[:10]
+            if expect_today and latest_dt < today_iso and sc not in stale_today:
+                stale_today[sc] = (base, mkt, list(existing), latest_dt)
+            continue
         missing[sc] = (base, mkt)
 
-    if not missing:
+    if not missing and not stale_today:
         return 0
 
     cache_data: Dict[str, Any] = {}
-    today_iso = datetime.now(_TAIPEI_TZ).date().isoformat()
     if cache_path and cache_path.is_file():
         try:
             loaded = json.loads(cache_path.read_text(encoding="utf-8"))
@@ -306,12 +335,28 @@ def backfill_chips_60d_for_items(
         except Exception:
             cache_data = {}
 
-    need_tw = any(m == "TW" for _, m in missing.values())
-    need_two = any(m == "TWO" for _, m in missing.values())
+    need_tw = any(m == "TW" for _, m in missing.values()) or any(m == "TW" for _, m, _, _ in stale_today.values())
+    need_two = any(m == "TWO" for _, m in missing.values()) or any(m == "TWO" for _, m, _, _ in stale_today.values())
     official_tw = _fetch_official_recent_days("TW", target_days=3, timeout=timeout) if need_tw else []
     official_two = _fetch_official_recent_days("TWO", target_days=3, timeout=timeout) if need_two else []
 
     results: Dict[str, Dict[str, Any]] = {}
+    refreshed_codes: set[str] = set()
+    for sc, (base, mkt, existing_rows, prev_latest) in stale_today.items():
+        off_days = official_two if mkt == "TWO" else official_tw
+        merged = list(existing_rows)
+        added_any = False
+        for dm in off_days:
+            if base in dm:
+                merged.append(dm[base])
+                added_any = True
+        if added_any:
+            summary = compute_chips_summary_from_daily(merged)
+            if summary and str(summary.get("chips_latest_date") or "") > prev_latest:
+                results[sc] = summary
+                refreshed_codes.add(sc)
+                cache_data[sc] = summary["chips_daily_60d"]
+
     to_query: List[Tuple[str, str, str]] = []
     for sc, (base, mkt) in missing.items():
         if sc in cache_data and isinstance(cache_data[sc], list) and cache_data[sc]:
@@ -320,7 +365,10 @@ def backfill_chips_60d_for_items(
             for dm in off_days:
                 if base in dm:
                     rows.append(dm[base])
-            results[sc] = compute_chips_summary_from_daily(rows)
+            summary = compute_chips_summary_from_daily(rows)
+            if summary:
+                results[sc] = summary
+                cache_data[sc] = summary["chips_daily_60d"]
         else:
             to_query.append((sc, base, mkt))
 
@@ -372,18 +420,19 @@ def backfill_chips_60d_for_items(
         it["chips_days"] = hit["chips_days"]
         it["chips_windows"] = hit["chips_windows"]
         it["chips_1d"] = hit["chips_1d"]
-        if it.get("radar_foreign_5d") is None:
+        if sc in refreshed_codes or it.get("radar_foreign_5d") is None:
             it["radar_foreign_5d"] = hit["radar_foreign_5d"]
-        if it.get("radar_trust_5d") is None:
+        if sc in refreshed_codes or it.get("radar_trust_5d") is None:
             it["radar_trust_5d"] = hit["radar_trust_5d"]
         it["radar_dealer_5d"] = hit["radar_dealer_5d"]
         it["radar_total_5d"] = hit["radar_total_5d"]
         applied += 1
 
     logger.info(
-        "[Chips60d] Backfilled %d/%d items (rate_limited=%s)",
+        "[Chips60d] Backfilled %d/%d items (post_1700_overlay=%d, rate_limited=%s)",
         applied,
-        len(missing),
+        len(missing) + len(stale_today),
+        len(refreshed_codes),
         rate_limited,
     )
     return applied

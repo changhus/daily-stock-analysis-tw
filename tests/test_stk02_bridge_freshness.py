@@ -102,11 +102,11 @@ class TestStk02DsaBridgeAndFreshness(unittest.TestCase):
 
     def test_x03_dsa12_stale_trade_date_gate_and_renderer_banner(self) -> None:
         """X-03 / DSA-12: Afternoon session consuming previous day's snapshot must flag stale + render banner."""
-        now_afternoon = datetime(2026, 12, 11, 16, 45, tzinfo=_TPE)  # Friday 16:45 Taipei
+        now_afternoon = datetime(2026, 12, 11, 17, 45, tzinfo=_TPE)  # Friday 17:45 Taipei
         res_stale = evaluate_radar_snapshot_freshness(
             "2026-12-10",
             now_tpe=now_afternoon,
-            run_label="盤後完整 16:45",
+            run_label="盤後完整 17:45",
             sync_failed=True,
         )
         self.assertTrue(res_stale["is_stale"])

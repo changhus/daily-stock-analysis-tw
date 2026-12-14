@@ -25,6 +25,7 @@ Units are **shares (股)**, not lots (張). Buy/sell-net signs are preserved
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import logging
 import threading
 import time
@@ -35,6 +36,19 @@ import requests
 from data_provider.realtime_types import CircuitBreaker
 
 logger = logging.getLogger(__name__)
+
+_TAIPEI_TZ = timezone(timedelta(hours=8))
+_INST_RELEASE_HOUR_TPE = 17
+
+
+def _inst_release_cutoff_epoch(now_ts: Optional[float] = None) -> Optional[float]:
+    """Return today's 17:00 Asia/Taipei epoch on Mon-Fri at/after 17:00, else None."""
+    now_tpe = datetime.fromtimestamp(time.time() if now_ts is None else now_ts, tz=_TAIPEI_TZ)
+    if now_tpe.weekday() < 5 and now_tpe.hour >= _INST_RELEASE_HOUR_TPE:
+        return datetime(
+            now_tpe.year, now_tpe.month, now_tpe.day, _INST_RELEASE_HOUR_TPE, 0, 0, tzinfo=_TAIPEI_TZ
+        ).timestamp()
+    return None
 
 _T86_URL = "https://www.twse.com.tw/rwd/zh/fund/T86"
 _TPEX_URL = "https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading"
@@ -239,9 +253,16 @@ class TwInstitutionalFetcher:
             return table
 
     def _read_cache(self, key: Any) -> Optional[Dict[str, dict]]:
+        now_ts = time.time()
+        cutoff_ts = _inst_release_cutoff_epoch(now_ts)
+        today_ymd = datetime.fromtimestamp(now_ts, tz=_TAIPEI_TZ).strftime("%Y%m%d")
+        req_date = key[1] if isinstance(key, tuple) and len(key) >= 2 else None
         with self._lock:
             cached = self._cache.get(key)
-            if cached is not None and (time.time() - self._cache_at.get(key, 0.0)) < self._cache_ttl:
+            cached_at = self._cache_at.get(key, 0.0)
+            if cached is not None and (now_ts - cached_at) < self._cache_ttl:
+                if cutoff_ts is not None and (req_date is None or req_date >= today_ymd) and cached_at < cutoff_ts:
+                    return None
                 return cached
         return None
 

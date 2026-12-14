@@ -34,7 +34,7 @@
 
 ## Pipeline and schedule
 
-- [.github/workflows/tw-cloud-cockpit.yml](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/.github/workflows/tw-cloud-cockpit.yml): Mon–Fri Taipei 11:30 / 16:45; runs `scripts/run_cloud_cockpit.py --output-dir outputs/pages`, then `upload-pages-artifact` + `deploy-pages`.
+- [.github/workflows/tw-cloud-cockpit.yml](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/.github/workflows/tw-cloud-cockpit.yml): Mon–Fri Taipei 11:30 / 17:45 (post-17:00 institutional update); runs `scripts/run_cloud_cockpit.py --output-dir outputs/pages`, then `upload-pages-artifact` + `deploy-pages`.
 - [scripts/check_english_logs.py](https://github.com/changhus/daily-stock-analysis-tw/blob/tw-edition/scripts/check_english_logs.py): Log-language check (run logs are concise English).
 
 ## Related project

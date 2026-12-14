@@ -53,15 +53,43 @@ _VALUATION_CACHE: tuple[float, Dict[str, Dict[str, Any]]] = (0.0, {})
 _MOPS_CACHE: tuple[float, Dict[str, List[Dict[str, str]]]] = (0.0, {})
 _DAILY_SNAPSHOT_CACHE: tuple[float, Dict[str, Dict[str, Any]]] = (0.0, {})
 _MIS_BATCH_CACHE: Dict[str, tuple[float, Dict[str, Dict[str, Any]]]] = {}
-_INST_STREAK_CACHE: tuple[float, Dict[str, Dict[str, Any]]] = (0.0, {})
+_INST_STREAK_CACHE: tuple[float, float, Dict[str, Dict[str, Any]]] = (0.0, 0.0, {})
 
 _VALUATION_TTL_SECONDS = 1800.0
 _MOPS_TTL_SECONDS = 900.0
 _DAILY_SNAPSHOT_TTL_SECONDS = 300.0
 _MIS_CACHE_TTL_SECONDS = 15.0
 _INST_STREAK_TTL_SECONDS = 1800.0
+_INST_RELEASE_HOUR_TPE = 17
 _INST_DISK_CACHE_DIR = Path(__file__).resolve().parents[1] / "data" / "cache" / "tw_inst_daily"
 _INST_BG_REFRESH_RUNNING = False
+
+
+def _taipei_now() -> datetime:
+    return datetime.now(_TAIPEI_TZ)
+
+
+def _is_tw_trading_day(day_obj: date) -> bool:
+    if day_obj.weekday() >= 5:
+        return False
+    try:
+        from src.core.trading_calendar import is_market_open
+
+        return bool(is_market_open("tw", day_obj))
+    except Exception:
+        return True
+
+
+def _inst_release_cutoff_epoch(now_tpe: Optional[datetime] = None) -> Optional[float]:
+    """Return today's 17:00 Asia/Taipei epoch on trading days at/after 17:00, else None."""
+    now = now_tpe or _taipei_now()
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=_TAIPEI_TZ)
+    else:
+        now = now.astimezone(_TAIPEI_TZ)
+    if _is_tw_trading_day(now.date()) and now.hour >= _INST_RELEASE_HOUR_TPE:
+        return datetime(now.year, now.month, now.day, _INST_RELEASE_HOUR_TPE, 0, 0, tzinfo=_TAIPEI_TZ).timestamp()
+    return None
 
 
 def _clean_text(value: Any) -> str:
@@ -816,14 +844,25 @@ def _parse_tpex_rwd_day(payload: Any) -> Dict[str, List[int]]:
     return parsed
 
 
-def _read_daily_inst_disk_cache(market: str, day_obj: date, today_obj: date) -> Optional[Dict[str, List[int]]]:
+def _read_daily_inst_disk_cache(
+    market: str,
+    day_obj: date,
+    today_obj: date,
+    *,
+    now_tpe: Optional[datetime] = None,
+) -> Optional[Dict[str, List[int]]]:
     cache_file = _INST_DISK_CACHE_DIR / f"{market}_{day_obj.strftime('%Y%m%d')}.json"
     if not cache_file.is_file():
         return None
     try:
-        # Past trading days are immutable; today's cache expires after 60 minutes.
+        # Past trading days are immutable; today's cache expires after 60 minutes
+        # and is immediately invalidated once Taiwan 17:00 institutional release passes.
         if day_obj >= today_obj:
-            age_sec = time.time() - cache_file.stat().st_mtime
+            mtime = cache_file.stat().st_mtime
+            cutoff_ts = _inst_release_cutoff_epoch(now_tpe)
+            if cutoff_ts is not None and mtime < cutoff_ts:
+                return None
+            age_sec = time.time() - mtime
             if age_sec > 3600.0:
                 return None
         data = json.loads(cache_file.read_text(encoding="utf-8"))
@@ -853,6 +892,7 @@ def _load_cached_days_from_disk(
     *,
     target_days: int,
     max_lookback_days: int,
+    now_tpe: Optional[datetime] = None,
 ) -> List[tuple[str, Dict[str, List[int]]]]:
     """Read already-cached institutional trading days from local disk in chronological order."""
     collected: List[tuple[str, Dict[str, List[int]]]] = []
@@ -862,7 +902,7 @@ def _load_cached_days_from_disk(
         day_obj = today_obj - timedelta(days=offset)
         if day_obj.weekday() >= 5:
             continue
-        disk_hit = _read_daily_inst_disk_cache(market, day_obj, today_obj)
+        disk_hit = _read_daily_inst_disk_cache(market, day_obj, today_obj, now_tpe=now_tpe)
         if disk_hit is not None:
             collected.append((day_obj.isoformat(), disk_hit))
     collected.reverse()
@@ -913,6 +953,7 @@ def _refresh_market_days_to_disk(
     timeout: float,
     force_refresh_today: bool = False,
     budget_seconds: float = 20.0,
+    now_tpe: Optional[datetime] = None,
 ) -> List[tuple[str, Dict[str, List[int]]]]:
     """Fetch missing TWSE T86 / TPEx RWD trading days onto local disk within a time budget."""
     started = time.monotonic()
@@ -928,7 +969,7 @@ def _refresh_market_days_to_disk(
         iso = day_obj.isoformat()
 
         if not (force_refresh_today and day_obj >= today_obj):
-            disk_hit = _read_daily_inst_disk_cache(market, day_obj, today_obj)
+            disk_hit = _read_daily_inst_disk_cache(market, day_obj, today_obj, now_tpe=now_tpe)
             if disk_hit is not None:
                 collected.append((iso, disk_hit))
                 continue
@@ -1012,7 +1053,7 @@ def _trigger_background_inst_topup(
             rebuilt = _build_streak_map_from_days(tw_days, otc_days)
             if rebuilt and tw_days and otc_days:
                 with _CACHE_LOCK:
-                    _INST_STREAK_CACHE = (time.monotonic(), rebuilt)
+                    _INST_STREAK_CACHE = (time.monotonic(), time.time(), rebuilt)
                 logger.info(
                     "[TWBatch] Background refreshed institutional streaks for %d stocks (TWSE=%dd, TPEx=%dd)",
                     len(rebuilt),
@@ -1046,18 +1087,33 @@ def get_tw_institutional_streaks(
     """
     global _INST_STREAK_CACHE
     now = time.monotonic()
+    now_tpe = _taipei_now()
+    release_cutoff = _inst_release_cutoff_epoch(now_tpe)
     if not force_refresh:
         with _CACHE_LOCK:
-            ts, cached = _INST_STREAK_CACHE
-            if cached and (now - ts) < _INST_STREAK_TTL_SECONDS:
+            ts, wall_ts, cached = _INST_STREAK_CACHE
+            pre_release_stale = release_cutoff is not None and wall_ts < release_cutoff
+            if cached and (now - ts) < _INST_STREAK_TTL_SECONDS and not pre_release_stale:
                 return cached
 
-    today_obj = datetime.now(_TAIPEI_TZ).date()
-    twse_days = _load_cached_days_from_disk("twse", today_obj, target_days=target_days, max_lookback_days=max_lookback_days)
-    tpex_days = _load_cached_days_from_disk("tpex", today_obj, target_days=target_days, max_lookback_days=max_lookback_days)
+    today_obj = now_tpe.date()
+    today_iso = today_obj.isoformat()
+    twse_days = _load_cached_days_from_disk(
+        "twse", today_obj, target_days=target_days, max_lookback_days=max_lookback_days, now_tpe=now_tpe
+    )
+    tpex_days = _load_cached_days_from_disk(
+        "tpex", today_obj, target_days=target_days, max_lookback_days=max_lookback_days, now_tpe=now_tpe
+    )
 
-    # If either market has fewer than 2 cached days on disk, run a fast bounded synchronous fetch first.
-    if len(twse_days) < 2 or len(tpex_days) < 2:
+    expect_today = release_cutoff is not None
+    twse_missing_today = expect_today and (not twse_days or twse_days[-1][0] < today_iso)
+    tpex_missing_today = expect_today and (not tpex_days or tpex_days[-1][0] < today_iso)
+    need_sync_twse = len(twse_days) < 2 or twse_missing_today
+    need_sync_tpex = len(tpex_days) < 2 or tpex_missing_today
+
+    # Run a bounded synchronous parallel fetch on cold start OR after 17:00 Taipei when today's
+    # official institutional release is not yet on disk (otherwise disk cache alone would serve T-1).
+    if need_sync_twse or need_sync_tpex:
         with ThreadPoolExecutor(max_workers=2, thread_name_prefix="tw_inst_sync_") as pool:
             f_twse = (
                 pool.submit(
@@ -1067,10 +1123,11 @@ def get_tw_institutional_streaks(
                     target_days=target_days,
                     max_lookback_days=max_lookback_days,
                     timeout=min(timeout, 4.5),
-                    force_refresh_today=force_refresh,
+                    force_refresh_today=force_refresh or twse_missing_today,
                     budget_seconds=6.5,
+                    now_tpe=now_tpe,
                 )
-                if len(twse_days) < 2
+                if need_sync_twse
                 else None
             )
             f_tpex = (
@@ -1081,10 +1138,11 @@ def get_tw_institutional_streaks(
                     target_days=target_days,
                     max_lookback_days=max_lookback_days,
                     timeout=min(timeout, 4.5),
-                    force_refresh_today=force_refresh,
+                    force_refresh_today=force_refresh or tpex_missing_today,
                     budget_seconds=6.5,
+                    now_tpe=now_tpe,
                 )
-                if len(tpex_days) < 2
+                if need_sync_tpex
                 else None
             )
             if f_twse is not None:
@@ -1114,7 +1172,7 @@ def get_tw_institutional_streaks(
     # Only persist to long-lived in-memory cache when BOTH TWSE and TPEx are populated!
     if out and twse_days and tpex_days:
         with _CACHE_LOCK:
-            _INST_STREAK_CACHE = (time.monotonic(), out)
+            _INST_STREAK_CACHE = (time.monotonic(), time.time(), out)
         logger.info(
             "[TWBatch] Loaded institutional streaks for %d Taiwan stocks (TWSE=%dd, TPEx=%dd)",
             len(out),
