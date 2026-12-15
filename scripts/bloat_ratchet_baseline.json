@@ -62,7 +62,7 @@
     "src/services/alert_worker.py": 910,
     "src/services/analysis_context_builder.py": 783,
     "src/services/backtest_service.py": 1196,
-    "src/services/cloud_cockpit_renderer.py": 6015,
+    "src/services/cloud_cockpit_renderer.py": 6012,
     "src/services/daily_market_context.py": 967,
     "src/services/data_capability_service.py": 1311,
     "src/services/day_trader_engine.py": 1823,

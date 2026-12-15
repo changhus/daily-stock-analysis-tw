@@ -223,6 +223,8 @@ def render_cloud_cockpit_html(
     --grid-cols: 4;
     --kpi-cols: 6;
     --radius: 14px;
+    /* Unified 5-tier quant type scale (shared with tw-stock-radar) */
+    --fs-name: 16px; --fs-kpi: 15px; --fs-num: 14px; --fs-th: 13.5px; --fs-badge: 12.5px;
   }}
 
   html[data-theme="dark"] {{
@@ -289,6 +291,8 @@ def render_cloud_cockpit_html(
     --grid-cols: 4;
     --kpi-cols: 6;
     --radius: 14px;
+    /* Unified 5-tier quant type scale (shared with tw-stock-radar) */
+    --fs-name: 16px; --fs-kpi: 15px; --fs-num: 14px; --fs-th: 13.5px; --fs-badge: 12.5px;
   }}
 
   /* 4K Ultra-Wide / High-Res Mode: expansive 5-column command wall with scaled typography */
@@ -512,12 +516,10 @@ def render_cloud_cockpit_html(
     margin: -6px 2px 14px;
   }}
   .pool-footnote:empty {{ display: none; }}
-  .industry-tag-row {{ width: 100%; }}
-  .industry-tag-copy {{
-    font-size: 0.8rem;
-    color: var(--muted);
-    padding: 2px 2px 6px;
-  }}
+  .industry-tag-row {{ width: 100%; display: flex; flex-direction: column; gap: 6px; }}
+  .industry-tag-copy {{ font-size: var(--fs-th); color: var(--muted); line-height: 1.4; }}
+  .industry-tag-row .chip-group {{ display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }}
+  .industry-tag-row .chip {{ font-size: var(--fs-badge); padding: 4px 10px; white-space: nowrap; flex-shrink: 0; }}
 
   /* Ma Xinfa (馬克羊心法) compact 1-line bar -> click opens floating modal */
   #ma-xinfa-strip {{ margin-bottom: 8px; }}
@@ -1045,11 +1047,6 @@ def render_cloud_cockpit_html(
     background: transparent;
     transition: background 0.15s ease;
   }}
-  .table-wrap table {{ font-size: 0.82rem; }}
-  .table-wrap th {{ font-size: 0.74rem; font-weight: 700; padding: 7px 6px; }}
-  .table-wrap td {{ font-size: 0.82rem; padding: 7px 6px; vertical-align: middle; }}
-  .table-wrap .cell-sub {{ font-size: 0.73rem; }}
-  .table-wrap .stock-code {{ font-size: 0.76rem; }}
   .pin-btn.pinned .pin-dot {{ background: var(--orange); }}
   tr.pinned-row {{
     background: rgba(249, 115, 22, 0.11);
@@ -1292,36 +1289,31 @@ def render_cloud_cockpit_html(
      divergence board is deliberately excluded: its items open their
      detail in the right pane, and hiding the pane there would break
      click-to-detail with no room mode to fall back to. */
-  .split-wrap.table {{
-    grid-template-columns: 1fr;
-  }}
+  .split-wrap.table {{ grid-template-columns: 1fr; }}
   .split-wrap.table #detail-pane {{ display: none; }}
-  /* Table-mode compaction (same scope, so room/wall/card/divergence are
-     untouched): the 14-column table's conservative intrinsic width is
-     ~1575px at the base 0.76rem/6px padding, just over the ~1503px a
-     1543px viewport leaves; 0.72rem + 4px side padding brings the same
-     upper-bound estimate to ~1440px. The 1366px display mode already
-     uses 6px 4px / 0.73rem as precedent. */
-  .split-wrap.table table {{ font-size: 0.72rem; }}
-  .split-wrap.table th, .split-wrap.table td {{ padding: 6px 4px; }}
-  /* STK-12 (ChuShi grill Q1-Q12, 2026-12-14): quant-table type scale.
-     Tabs/badges/main numbers/rank keep; warning 16, header 14,
-     name/code 16/14, sub-lines & general numbers 14, mini K/MACD x1.6.
-     No horizontal scroll: columns compress, headers/badges wrap. */
-  .risk-alert {{ font-size: 16px; }}
-  .split-wrap.table table {{ table-layout: auto; width: 100%; }}
-  .split-wrap.table th {{ font-size: 14px !important; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }}
-  .split-wrap.table td {{ font-size: 14px; }}
-  .split-wrap.table td .cell-sub {{ font-size: 14px; }}
-  .split-wrap.table td strong {{ font-size: 14px; }}
-  .split-wrap.table .cell-stack strong[style] {{ font-size: 16px !important; }}
-  .split-wrap.table td[data-col="price"] strong, .split-wrap.table td[data-col="score"] strong {{ font-size: 14px !important; }}
-  .split-wrap.table .stock-code {{ font-size: 14px !important; }}
-  .split-wrap.table .badge {{ font-size: 12px !important; white-space: normal; }}
-  .split-wrap.table .mini-btn {{ font-size: 12px; }}
-  .split-wrap.table td[data-col="kline"] svg {{ width: 29px; height: 42px; }}
-  .split-wrap.table td[data-col="macd"] svg {{ width: 38px; height: 42px; }}
-  .split-wrap.table td.num, .split-wrap.table td .mono {{ white-space: nowrap; }}
+  .risk-alert {{ font-size: var(--fs-name); }}
+  /* Single-source quant table (5-tier tokens + colgroup + h-scroll w/ sticky stock col) */
+  .table-wrap table.quant-table {{ border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; min-width: 1360px; font-size: var(--fs-num); }}
+  .table-wrap col.c-pin {{ width: 52px; }} .table-wrap col.c-stock {{ width: 186px; }} .table-wrap col.c-price {{ width: 88px; }} .table-wrap col.c-ret {{ width: 78px; }}
+  .table-wrap col.c-kline {{ width: 64px; }} .table-wrap col.c-macd {{ width: 78px; }} .table-wrap col.c-score {{ width: 90px; }} .table-wrap col.c-tm {{ width: 96px; }}
+  .table-wrap col.c-bias {{ width: 76px; }} .table-wrap col.c-trap {{ width: 66px; }} .table-wrap col.c-pe {{ width: 112px; }} .table-wrap col.c-risk {{ width: 172px; }}
+  .table-wrap col.c-rr {{ width: 92px; }} .table-wrap col.c-ops {{ width: 110px; }}
+  .table-wrap thead tr.th-grp-row th {{ padding: 4px 6px; font-size: var(--fs-badge); font-weight: 600; color: var(--muted); background: var(--surface-2); border-bottom: 1px solid var(--border); text-align: center; white-space: nowrap; position: static; }}
+  .table-wrap thead tr.th-grp-row th.l {{ text-align: left; }}
+  .table-wrap table.quant-table th {{ padding: 6px 5px; font-size: var(--fs-th); font-weight: 700; line-height: 1.28; white-space: normal; word-break: keep-all; overflow-wrap: normal; vertical-align: middle; background: var(--surface-2); }}
+  .table-wrap table.quant-table td {{ padding: 7px 5px; font-size: var(--fs-num); line-height: 1.3; vertical-align: middle; background: var(--surface-solid); white-space: normal; word-break: keep-all; overflow-wrap: normal; }}
+  .table-wrap table.quant-table th.col-stock, .table-wrap table.quant-table td.col-stock, .table-wrap thead tr.th-grp-row th.th-grp-sticky {{ position: sticky; left: 0; z-index: 2; box-shadow: 2px 0 6px -2px rgba(15,23,42,0.12); }}
+  .table-wrap table.quant-table thead th.col-stock, .table-wrap thead tr.th-grp-row th.th-grp-sticky {{ z-index: 4; }}
+  .table-wrap .tbl-stock-name {{ font-size: var(--fs-name); font-weight: 700; color: var(--accent); line-height: 1.28; }}
+  .table-wrap .stock-code, .table-wrap .rank-idx {{ font-size: var(--fs-badge); color: var(--muted); }}
+  .table-wrap td[data-col="price"] strong, .table-wrap .tbl-score-main {{ font-size: var(--fs-kpi); font-weight: 700; }}
+  .table-wrap .cell-sub {{ font-size: var(--fs-badge); color: var(--muted); white-space: nowrap; }}
+  .table-wrap td.num, .table-wrap td .mono {{ white-space: nowrap; }}
+  .table-wrap .badge {{ display: inline-flex; align-items: center; padding: 1.5px 6px; font-size: var(--fs-badge); line-height: 1.3; white-space: nowrap; max-width: none; }}
+  .table-wrap .sig-wrap, .table-wrap .vol-mini {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }}
+  .table-wrap .mini-btn {{ font-size: var(--fs-badge); padding: 2px 7px; white-space: nowrap; }}
+  .table-wrap td[data-col="kline"] svg {{ width: 28px; height: 38px; }} .table-wrap td[data-col="macd"] svg {{ width: 34px; height: 38px; }}
+  @media (max-width: 768px) {{ .table-wrap col.c-stock {{ width: 146px; }} .table-wrap .tbl-stock-name {{ font-size: 15px; }} .industry-tag-row .chip {{ font-size: 12px; padding: 3px 8px; }} }}
   .wall-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); gap: 12px; }}
   .wall-card {{
     background: var(--surface);
@@ -3655,7 +3647,9 @@ def render_cloud_cockpit_html(
       (tags.length > limit
         ? '<button type="button" class="chip" id="btn-toggle-ind-tags" style="border-style:dashed;">' + (state.indExpanded ? '▴ 收合產業' : ('📂 展開全部產業 (' + tags.length + ') ▾')) + '</button>'
         : '');
-    return '<div class="industry-tag-row"><div class="chip-group">' + btns + '</div></div>';
+    return '<div class="industry-tag-row">' +
+      '<div class="industry-tag-copy">全市場精選最高 100 檔，點選或展開下方官方產業標籤可切換各產業 Top 35 初篩名單</div>' +
+      '<div class="chip-group">' + btns + '</div></div>';
   }}
 
   /* === Render Filter Toolbar === */
@@ -4450,7 +4444,7 @@ def render_cloud_cockpit_html(
 
       var indTag = it.radar_industry || (/^00/.test(base) ? "ETF" : (it.market_badge || "上市"));
       var showGrpBadge = (mode !== "watchlist" || state.wlGroup === "all") && Array.isArray(it.radar_groups) && it.radar_groups.length > 0;
-      var grpBadgeHtml = showGrpBadge ? (' <span class="badge b-muted" style="font-size:0.68rem;padding:1px 5px;">' + escHtml(it.radar_groups[0]) + '</span>') : '';
+      var grpBadgeHtml = showGrpBadge ? (' <span class="badge b-muted">' + escHtml(it.radar_groups[0]) + '</span>') : '';
       var rowCls = "row-clickable" + (pinned ? " pinned-row" : (it.orange_highlight ? " orange-row" : ""));
       var wlActionBtn = mode === "watchlist"
         ? '<button type="button" class="mini-btn" data-edit-wl-grp="' + escHtml(code) + '" title="編輯或移動所屬自選分組">✏️編輯</button><button type="button" class="mini-btn danger" data-remove-wl="' + escHtml(code) + '" title="' + (state.wlGroup !== "all" ? ('移出 ' + state.wlGroup) : '移除自選') + '">移除</button>'
@@ -4459,13 +4453,13 @@ def render_cloud_cockpit_html(
       return '<tr class="' + rowCls + '" data-open-detail="' + escHtml(code) + '">' +
         '<td style="text-align:center;">' +
           '<button type="button" class="pin-btn' + (pinned ? ' pinned' : '') + '" data-pin-code="' + escHtml(code) + '" title="' + (pinned ? '解除鎖定置頂' : '鎖定置頂以排列比較') + '"><span class="pin-dot"></span></button>' +
-          ' <span class="mono muted" style="font-size:0.74rem;margin-left:3px;">' + (idx + 1) + '</span>' +
+          ' <span class="mono rank-idx">' + (idx + 1) + '</span>' +
         '</td>' +
-        '<td>' +
+        '<td class="col-stock">' +
           '<div class="cell-stack">' +
-            '<div><strong style="color:var(--accent);">' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(base) + '</span>' + grpBadgeHtml + '</div>' +
-            '<div class="vol-mini"><span class="badge b-muted" style="font-size:0.68rem;padding:1px 5px;">' + escHtml(indTag) + '</span>' +
-              (volLots ? ('<span class="vol-bar-track"><span class="vol-bar-fill" style="width:' + volPct + '%"></span></span><span class="mono">' + fmtVolLots(volLots) + '</span>') : '') +
+            '<div><strong class="tbl-stock-name">' + escHtml(it.stock_name) + '</strong> <span class="stock-code mono">' + escHtml(base) + '</span>' + grpBadgeHtml + '</div>' +
+            '<div class="vol-mini"><span class="badge b-muted">' + escHtml(indTag) + '</span>' +
+              (volLots ? ('<span class="vol-bar-track"><span class="vol-bar-fill" style="width:' + volPct + '%"></span></span><span class="mono cell-sub">' + fmtVolLots(volLots) + '</span>') : '') +
             '</div>' +
             nameBadgesHtml(it) +
           '</div>' +
@@ -4481,7 +4475,7 @@ def render_cloud_cockpit_html(
         '<td data-col="macd" style="text-align:center;">' + renderMiniMacdSvg(tf) + '</td>' +
         '<td data-col="score" class="num mono">' +
           '<div class="cell-stack">' +
-            '<strong class="' + (it.dt_risk_verdict === "PASS" ? 'tw-up' : (it.dt_risk_verdict === "BLOCK" ? 'tw-down' : '')) + '" style="font-size:0.9rem;">' + (dtScore !== null ? dtScore.toFixed(1) : "--") + '</strong>' +
+            '<strong class="tbl-score-main ' + (it.dt_risk_verdict === "PASS" ? 'tw-up' : (it.dt_risk_verdict === "BLOCK" ? 'tw-down' : '')) + '">' + (dtScore !== null ? dtScore.toFixed(1) : "--") + '</strong>' +
             '<span class="cell-sub">D:' + (dsaAux !== null ? dsaAux.toFixed(0) : '-') + ' R:' + (rScore !== null ? rScore.toFixed(0) : '-') + '</span>' +
           '</div>' +
         '</td>' +
@@ -4522,9 +4516,12 @@ def render_cloud_cockpit_html(
       '</tr>';
     }}).join("");
 
-    return '<div class="table-wrap"><table><thead><tr>' +
+    return '<div class="table-wrap"><table class="quant-table">' +
+      '<colgroup><col class="c-pin"><col class="c-stock"><col class="c-price"><col class="c-ret"><col class="c-kline"><col class="c-macd">' +
+      '<col class="c-score"><col class="c-tm"><col class="c-bias"><col class="c-trap"><col class="c-pe"><col class="c-risk"><col class="c-rr"><col class="c-ops"></colgroup>' +
+      '<thead><tr class="th-grp-row"><th colspan="2" class="l th-grp-sticky">標的資訊</th><th colspan="4">量價與週期技術</th><th colspan="5">評分、回測與籌碼體質</th><th colspan="3">風控與操作</th></tr><tr>' +
       '<th style="text-align:center;" title="點前端圓點鎖定置頂排列比較">📌 #</th>' +
-      thSort("code", "標的 / 類股量能") +
+      thSort("code", "標的 / 類股量能", "col-stock") +
       thSort("price", "現價", "num").replace("<th", '<th data-col="price"') +
       thSort("tf_ret", tfLbl + "漲跌", "num").replace("<th", '<th data-col="ret"') +
       '<th data-col="kline" style="text-align:center;">' + escHtml(tfLbl) + 'K線</th>' +

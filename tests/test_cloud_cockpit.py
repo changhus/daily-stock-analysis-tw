@@ -1211,7 +1211,7 @@ class TestKpiPoolReconciliation(unittest.TestCase):
         # jsdom; assert the CSS + wiring strings here.)
         self.assertIn(".split-wrap.table {", html_text)
         self.assertIn(".split-wrap.table #detail-pane { display: none; }", html_text)
-        self.assertIn(".split-wrap.table table { font-size: 0.72rem; }", html_text)
+        self.assertIn(".table-wrap table.quant-table {", html_text)
         self.assertIn("function isTableMode()", html_text)
         self.assertIn('wrap.classList.toggle("table", isTableMode());', html_text)
         self.assertIn('var inTableRow = isTableMode()', html_text)
@@ -1219,6 +1219,30 @@ class TestKpiPoolReconciliation(unittest.TestCase):
         # depends on dualView/wlView, not just viewMode).
         self.assertIn('state.dualView = b.getAttribute("data-dview"); applyViewMode();', html_text)
         self.assertIn('state.wlView = b.getAttribute("data-wview"); applyViewMode();', html_text)
+
+    def test_quant_table_single_source_five_tier_design_system(self) -> None:
+        html_text = render_cloud_cockpit_html(
+            comparison={"all_items": [], "top35": [], "top100": [], "summary": {}},
+            watchlist={"items": [], "summary": {}},
+            run_meta={"trade_date": "2026-12-15"},
+        )
+        style_block = html_text.split("<style>", 1)[1].split("</style>", 1)[0]
+        for token in ("--fs-name:", "--fs-kpi:", "--fs-num:", "--fs-th:", "--fs-badge:"):
+            self.assertIn(token, style_block)
+        # Legacy STK-12 !important override stack must not return.
+        self.assertNotIn("/* STK-12", style_block)
+        for ln in style_block.splitlines():
+            if any(k in ln for k in (".table-wrap", ".quant-table", ".industry-tag-row")):
+                self.assertNotIn("!important", ln, f"Forbidden !important in quant/industry CSS: {ln}")
+        # Single-source structural contract: colgroup, grouped header row, sticky col, mobile rule.
+        self.assertIn("<colgroup>", html_text)
+        self.assertIn('class="th-grp-row"', html_text)
+        self.assertIn("position: sticky; left: 0;", style_block)
+        self.assertIn("@media (max-width: 768px)", style_block)
+        self.assertIn("industry-tag-copy", html_text)
+        # Zero inline font-size hacks inside renderHorizontalTable cells.
+        tbl_fn = html_text.split("function renderHorizontalTable", 1)[1].split("function renderDualTable", 1)[0]
+        self.assertNotIn("font-size:", tbl_fn)
 
 
 if __name__ == "__main__":
