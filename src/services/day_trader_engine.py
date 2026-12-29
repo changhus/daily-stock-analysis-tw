@@ -74,32 +74,11 @@ SETUP_LABELS_ZH: Dict[str, str] = {
     "oversold": "RSI 超賣警戒",
 }
 
-# 1日 ~ 6個月 (營業日 / trading days) multi-timeframe specs: (key, zh_label, trading_days)
+# 1日 ~ 12月(1年) (營業日 / trading days) multi-timeframe specs: (key, zh_label, trading_days)
 TIMEFRAME_SPECS: Tuple[Tuple[str, str, int], ...] = (
-    ("1d", "1日", 1),
-    ("2d", "2日", 2),
-    ("3d", "3日", 3),
-    ("4d", "4日", 4),
-    ("5d", "5日", 5),
-    ("7d", "7日", 7),
-    ("10d", "10日", 10),
-    ("11d", "11日", 11),
-    ("12d", "12日", 12),
-    ("13d", "13日", 13),
-    ("14d", "14日", 14),
-    ("15d", "15日", 15),
-    ("16d", "16日", 16),
-    ("18d", "18日", 18),
-    ("1m", "1月", 20),
-    ("21d", "21日", 21),
-    ("23d", "23日", 23),
-    ("24d", "24日", 24),
-    ("1.5m", "1.5月", 30),
-    ("2m", "2月", 40),
-    ("2.5m", "2.5月", 50),
-    ("3m", "3月", 60),
-    ("4m", "4月", 80),
-    ("6m", "6月", 120),
+    tuple((f"{d}d", f"{d}日", d) for d in range(1, 31))
+    + (("1m", "1月", 20), ("1.5m", "1.5月", 30), ("2m", "2月", 40), ("2.5m", "2.5月", 50))
+    + tuple((f"{m}m", "1年" if m == 12 else f"{m}月", m * 20) for m in range(3, 13))
 )
 
 
@@ -435,7 +414,7 @@ def compute_multi_timeframe_metrics(daily_bars: Sequence[Dict[str, Any]]) -> Tup
             "vol_lots": avg_vol_lots,
         }
 
-    # Compact 155-trading-day daily OHLCV bars (6 calendar months + MA20 headroom) for interactive Detail Modal chart & dynamic client-side horizons
+    # Compact 275-trading-day daily OHLCV bars (12 calendar months + MA20 headroom) for interactive charts & dynamic client-side horizons
     chart_bars = [
         [
             b["date"][5:],  # MM-DD
@@ -445,7 +424,7 @@ def compute_multi_timeframe_metrics(daily_bars: Sequence[Dict[str, Any]]) -> Tup
             round(float(b["c"]), 2),
             int(round(float(b.get("v") or 0) / 1000.0)),
         ]
-        for b in bars[-155:]
+        for b in bars[-275:]
     ]
     return tf_map, chart_bars
 
@@ -1720,9 +1699,9 @@ def analyze_stock_live(
     replays: int = 10000,
     seed: int = 19,
 ) -> Dict[str, Any]:
-    """Fetch Yahoo v8 daily (9mo for full 1d-6m horizons) + 5m bars for a Taiwan stock and run Day-Trader-Skill."""
+    """Fetch Yahoo v8 daily (15mo for full 1d-12m/1y horizons) + 5m bars for a Taiwan stock and run Day-Trader-Skill."""
     sym = stock_code.strip().upper()
-    daily_payload = _yahoo_fetch_json(sym, rng="9mo", interval="1d")
+    daily_payload = _yahoo_fetch_json(sym, rng="15mo", interval="1d")
     _, daily_bars = parse_yahoo_chart_bars(daily_payload or {})
     intraday_bars: List[Dict[str, Any]] = []
     if fetch_intraday:

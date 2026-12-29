@@ -1860,14 +1860,9 @@ def render_cloud_cockpit_html(
   var wlMgrFilterGrp = "all";
   var pinnedCodes = [];
 
-  var TF_OPTIONS = [
-    {{ key: "1d", label: "1日", days: 1 }}, {{ key: "2d", label: "2日", days: 2 }}, {{ key: "3d", label: "3日", days: 3 }}, {{ key: "4d", label: "4日", days: 4 }},
-    {{ key: "5d", label: "5日", days: 5 }}, {{ key: "7d", label: "7日", days: 7 }}, {{ key: "10d", label: "10日", days: 10, sepAfter: true }}, {{ key: "11d", label: "11日", days: 11 }},
-    {{ key: "12d", label: "12日", days: 12 }}, {{ key: "13d", label: "13日", days: 13 }}, {{ key: "14d", label: "14日", days: 14 }}, {{ key: "15d", label: "15日", days: 15 }},
-    {{ key: "16d", label: "16日", days: 16 }}, {{ key: "18d", label: "18日", days: 18 }}, {{ key: "1m", label: "1月", days: 20 }}, {{ key: "21d", label: "21日", days: 21 }},
-    {{ key: "23d", label: "23日", days: 23 }}, {{ key: "24d", label: "24日", days: 24, sepAfter: true }}, {{ key: "1.5m", label: "1.5月", days: 30 }}, {{ key: "2m", label: "2月", days: 40 }},
-    {{ key: "2.5m", label: "2.5月", days: 50 }}, {{ key: "3m", label: "3月", days: 60 }}, {{ key: "4m", label: "4月", days: 80 }}, {{ key: "6m", label: "6月", days: 120 }}
-  ];
+  var TF_OPTIONS = [];
+  for (var _d = 1; _d <= 30; _d++) TF_OPTIONS.push({{ key: _d + "d", label: _d + "日", days: _d, sepAfter: (_d === 10 || _d === 20 || _d === 30) }});
+  [[1,"1月",20],[1.5,"1.5月",30],[2,"2月",40],[2.5,"2.5月",50],[3,"3月",60],[4,"4月",80],[5,"5月",100],[6,"6月",120],[7,"7月",140],[8,"8月",160],[9,"9月",180],[10,"10月",200],[11,"11月",220],[12,"1年",240]].forEach(function(m) {{ TF_OPTIONS.push({{ key: m[0] + "m", label: m[1], days: m[2] }}); }});
   var TF_LABEL_MAP = {{}};
   var TF_DAYS_MAP = {{}};
   TF_OPTIONS.forEach(function(o) {{ TF_LABEL_MAP[o.key] = o.label; TF_DAYS_MAP[o.key] = o.days; }});
@@ -2944,7 +2939,7 @@ def render_cloud_cockpit_html(
       change_pct: chg,
       bias_ma5: bias5,
       sparkline: closes.slice(-10).map(function(v) {{ return Number(v.toFixed(2)); }}),
-      dt_chart_bars: bars.slice(-155),
+      dt_chart_bars: bars.slice(-275),
       dt_timeframes: tfs,
       dt_rsi14: rsi14,
       dt_atr14: Number(atr14.toFixed(2)),
@@ -2993,7 +2988,7 @@ def render_cloud_cockpit_html(
       stop_loss: stopPx,
       take_profit: targetPx,
       risk_reward_ratio: targetR,
-      one_sentence: "網頁即時補齊 CNYES 160日 K 線與 DayTrader 時光機分析；點「複製 STOCK_LIST」可納入雲端排程。",
+      one_sentence: "網頁即時補齊 CNYES 275日 K 線與 DayTrader 時光機分析；點「複製 STOCK_LIST」可納入雲端排程。",
       model_used: "網頁即時 DayTrader"
     }};
   }}
@@ -3001,7 +2996,7 @@ def render_cloud_cockpit_html(
   async function hydrateLocalStocksFromCnyes(bases) {{
     if (!Array.isArray(bases) || !bases.length) return;
     var nowSec = Math.floor(Date.now() / 1000);
-    var oldSec = nowSec - 260 * 86400;
+    var oldSec = nowSec - 430 * 86400;
     var doneNames = [];
     for (var i = 0; i < bases.length; i++) {{
       var b = normBaseCode(bases[i]);
@@ -5076,7 +5071,7 @@ def render_cloud_cockpit_html(
 
         '<div class="detail-tab-panel' + (state.detailTab === "tfmatrix" ? " active" : "") + '" data-detail-panel="tfmatrix">' +
           '<div class="detail-panel">' +
-            '<div class="detail-panel-title"><span>⏱️ 1日 ～ 6個月 多週期分析矩陣</span><span class="muted" style="font-size:0.94rem;">目前檢視：' + escHtml(TF_LABEL_MAP[state.tfKey] || "1日") + '</span></div>' +
+            '<div class="detail-panel-title"><span>⏱️ 1日 ～ 1年 多週期分析矩陣</span><span class="muted" style="font-size:0.94rem;">目前檢視：' + escHtml(TF_LABEL_MAP[state.tfKey] || "1日") + '</span></div>' +
             '<table class="detail-tf-table"><thead><tr><th>週期</th><th>漲跌</th><th style="text-align:center;">K線</th><th style="text-align:center;">MACD</th><th>乖離</th><th>套牢</th><th>均量</th></tr></thead><tbody>' + tfRows + '</tbody></table>' +
           '</div>' +
         '</div>' +

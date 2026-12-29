@@ -75,6 +75,12 @@ body.sf-lock { overflow: hidden !important; }
   border-radius: 7px; font-size: 13px; font-weight: 600; cursor: pointer;
 }
 .sf-seg button.active { background: #2563eb; color: #fff; }
+.sf-range-panel { display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; padding: 7px 9px; background: var(--sub, #f1f5f9); border-radius: 10px; }
+.sf-range-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.sf-range-lbl { font-size: 11.5px; font-weight: 700; color: var(--muted, #64748b); margin-right: 3px; white-space: nowrap; }
+.sf-rbtn { border: 1px solid var(--border, rgba(148,163,184,0.35)); background: var(--surface, #fff); color: var(--ink, #0f172a); padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; line-height: 1.35; }
+.sf-rbtn:hover { border-color: #2563eb; color: #2563eb; }
+.sf-rbtn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
 .sf-ind-wrap { position: relative; margin-bottom: 8px; }
 .sf-ind-menu {
   display: none; margin-top: 6px; padding: 12px; border-radius: 10px;

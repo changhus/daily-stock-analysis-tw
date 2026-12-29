@@ -129,12 +129,40 @@ STOCK_FOCUS_UI_JS = r"""
     return "";
   }
 
-  function sfCalcWindow(total) {
-    var cntMap = { "3m": sfState.period === "D" ? 64 : (sfState.period === "W" ? 13 : 3), "6m": sfState.period === "D" ? 126 : (sfState.period === "W" ? 26 : 6), "1y": sfState.period === "D" ? 250 : (sfState.period === "W" ? 52 : 12), "all": total };
-    if (!sfState.winCount) sfState.winCount = Math.min(total, cntMap[sfState.range] || total);
-    sfState.winCount = Math.max(Math.min(10, total), Math.min(total, sfState.winCount));
+  function sfCalcWindow(total, dates) {
+    var rk = String(sfState.range || "6m");
+    var want = total;
+    if (rk !== "all") {
+      var dm = /^(\d+)d$/.exec(rk), mm = /^(\d+(?:\.\d+)?)m$/.exec(rk);
+      if (dm) {
+        var dn = parseInt(dm[1], 10);
+        want = sfState.period === "D" ? dn : (sfState.period === "W" ? Math.max(2, Math.ceil(dn / 5)) : Math.max(2, Math.ceil(dn / 20)));
+      } else if (mm || rk === "1y") {
+        var mo = rk === "1y" ? 12 : parseFloat(mm[1]);
+        if (Array.isArray(dates) && dates.length === total && total > 1 && /^\d{4}-\d{2}-\d{2}/.test(String(dates[total - 1]))) {
+          var ep = String(dates[total - 1]).split("-"), cut = new Date(parseInt(ep[0], 10), parseInt(ep[1], 10) - 1, parseInt(ep[2], 10));
+          var tm = cut.getMonth() - Math.floor(mo);
+          cut.setDate(Math.min(cut.getDate(), new Date(cut.getFullYear(), tm + 1, 0).getDate()));
+          cut.setMonth(tm); cut.setDate(cut.getDate() - Math.round((mo % 1) * 30));
+          var cs = cut.getFullYear() + "-" + String(cut.getMonth() + 1).padStart(2, "0") + "-" + String(cut.getDate()).padStart(2, "0");
+          var sIdx = total - 1; while (sIdx > 0 && String(dates[sIdx - 1]) > cs) sIdx--;
+          want = total - sIdx;
+        } else {
+          want = sfState.period === "D" ? Math.round(mo * 21) : (sfState.period === "W" ? Math.round(mo * 4.33) : Math.ceil(mo));
+        }
+      }
+    }
+    if (!sfState.winCount) sfState.winCount = Math.min(total, want);
+    sfState.winCount = Math.max(1, Math.min(total, sfState.winCount));
     sfState.winStart = Math.max(0, Math.min(Math.max(0, total - sfState.winCount), total - sfState.winCount - sfState.winStart));
     return [sfState.winStart, Math.min(total, sfState.winStart + sfState.winCount)];
+  }
+  function sfRangePanelHtml() {
+    var dBtns = [], mBtns = [[1,"1月"],[1.5,"1.5月"],[2,"2月"],[2.5,"2.5月"],[3,"3月"],[4,"4月"],[5,"5月"],[6,"6月"],[7,"7月"],[8,"8月"],[9,"9月"],[10,"10月"],[11,"11月"],[12,"1年"]];
+    for (var d = 1; d <= 30; d++) { var dk = d + "d"; dBtns.push('<button type="button" class="sf-rbtn' + (sfState.range === dk ? ' active' : '') + '" data-sf-range="' + dk + '">' + d + '日</button>'); }
+    var mHtml = mBtns.map(function(x) { var mk = x[0] + "m"; return '<button type="button" class="sf-rbtn' + (sfState.range === mk ? ' active' : '') + '" data-sf-range="' + mk + '">' + x[1] + '</button>'; }).join("") +
+      '<button type="button" class="sf-rbtn' + (sfState.range === "all" ? ' active' : '') + '" data-sf-range="all">全部</button>';
+    return '<div class="sf-range-panel"><div class="sf-range-row"><span class="sf-range-lbl">交易日</span>' + dBtns.join("") + '</div><div class="sf-range-row"><span class="sf-range-lbl">月／年</span>' + mHtml + '</div></div>';
   }
 
   function sfRender() {
@@ -180,7 +208,7 @@ STOCK_FOCUS_UI_JS = r"""
 
     var chartHtml = '<div class="sf-card">暫無足夠 K 線資料，請選擇其他標的或確認來源。</div>';
     if (ind && ind.ohlc.length) {
-      var n = ind.ohlc.length, win = sfCalcWindow(n), i0 = win[0], i1 = win[1];
+      var n = ind.ohlc.length, win = sfCalcWindow(n, ind.dates), i0 = win[0], i1 = win[1];
       var hiIdx = sfState.hoverIdx >= i0 && sfState.hoverIdx < i1 ? sfState.hoverIdx : i1 - 1;
       var hb = ind.ohlc[hiIdx], spot = ind.ohlc[n - 1][3];
       var rNear = lad.filter(function(x) { return x.grp !== "spot" && x.grp !== "sys" && x.price > spot; }).sort(function(a, b) { return a.price - b.price; })[0];
@@ -197,9 +225,9 @@ STOCK_FOCUS_UI_JS = r"""
       chartHtml = '<div class="sf-card">' +
         '<div class="sf-toolbar">' +
           '<div class="sf-seg">' + [["D","日線"],["W","週線"],["M","月線"]].map(function(p) { return '<button type="button" data-sf-period="' + p[0] + '"' + (sfState.period === p[0] ? ' class="active"' : '') + '>' + p[1] + '</button>'; }).join("") + '</div>' +
-          '<div class="sf-seg">' + [["3m","3月"],["6m","6月"],["1y","1年"],["all","全部"]].map(function(r) { return '<button type="button" data-sf-range="' + r[0] + '"' + (sfState.range === r[0] ? ' class="active"' : '') + '>' + r[1] + '</button>'; }).join("") + '</div>' +
           '<div class="sf-bar-group"><button type="button" class="sf-btn" id="sf-zout">−</button><button type="button" class="sf-btn" id="sf-zin">＋</button><button type="button" class="sf-btn" id="sf-zreset">重設</button></div>' +
         '</div>' +
+        sfRangePanelHtml() +
         '<div class="sf-ind-wrap">' +
           '<button type="button" class="sf-btn" id="sf-ind-toggle">技術指標 <b>' + sfState.enabled.length + ' / 16</b> ' + (sfState.indOpen ? "▴" : "▾") + '</button>' +
           (ind.meta.partial ? ' <span class="sf-pill warn">' + sfEsc(ind.dates[n - 1]) + ' · 盤中未收盤</span>' : ' <span class="sf-muted">快照 ' + sfEsc(ind.dates[n - 1]) + '</span>') +
@@ -271,7 +299,7 @@ STOCK_FOCUS_UI_JS = r"""
     body.innerHTML =
       '<div class="sf-summary">' +
         '<div class="sf-sum-top">' +
-          '<div><div class="sf-title-row"><span class="sf-name">' + sfEsc(stock.name || stock.code) + '</span><span class="sf-code">' + sfEsc(stock.code) + '.' + sfEsc(stock.market || "TW") + (stock.industry ? " · " + sfEsc(stock.industry) : "") + '</span></div>' +
+          '<div><div class="sf-title-row"><span class="sf-name">' + sfEsc(stock.name || stock.code) + '</span><span class="sf-code">' + sfEsc(/\.(TW|TWO)$/i.test(String(stock.code || "")) ? stock.code : (stock.code + "." + (stock.market || "TW"))) + (stock.industry ? " · " + sfEsc(stock.industry) : "") + '</span></div>' +
           '<div style="display:flex;align-items:baseline;gap:10px;margin-top:4px;"><span class="sf-price ' + pCls + '">' + sfFmt(closeV) + '</span>' + (pctV !== null ? '<span class="sf-chg ' + pCls + '">' + (pctV > 0 ? "+" : "") + pctV.toFixed(2) + '%</span>' : '') + '<span class="sf-muted">' + perLbl + '</span></div></div>' +
           '<div class="sf-ohlc-grid">' +
             '<div>開盤<b>' + (lastBar ? sfFmt(lastBar[0]) : "–") + '</b></div><div>最高<b>' + (lastBar ? sfFmt(lastBar[1]) : "–") + '</b></div>' +
@@ -313,7 +341,7 @@ STOCK_FOCUS_UI_JS = r"""
       mSvg.addEventListener("mousemove", function(ev) {
         var rect = mSvg.getBoundingClientRect(); if (!rect.width) return;
         var relX = ((ev.clientX - rect.left) / rect.width) * 820;
-        var w = sfCalcWindow(ind.ohlc.length), frac = (relX - 10) / (820 - 74);
+        var w = sfCalcWindow(ind.ohlc.length, ind.dates), frac = (relX - 10) / (820 - 74);
         var idx = Math.max(w[0], Math.min(w[1] - 1, w[0] + Math.floor(frac * (w[1] - w[0]))));
         if (idx !== sfState.hoverIdx) { sfState.hoverIdx = idx; var hbEl = document.getElementById("sf-hover-bar"); if (hbEl && ind.ohlc[idx]) { var b0 = ind.ohlc[idx]; hbEl.textContent = ind.dates[idx] + "　開 " + sfFmt(b0[0]) + "　高 " + sfFmt(b0[1]) + "　低 " + sfFmt(b0[2]) + "　收 " + sfFmt(b0[3]) + "　量 " + Math.round(ind.vols[idx] || 0).toLocaleString() + " 張"; } }
       });

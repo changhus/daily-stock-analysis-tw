@@ -604,17 +604,17 @@ class TestCloudCockpitRenderer(unittest.TestCase):
         self.assertNotIn("rawBars.slice(-60)", html_text)
         self.assertNotIn("dt_chart_bars.slice(-20)", html_text)
         self.assertIn("renderDetailPane(true);", html_text.split("function bindTimeframeBar()")[1][:400])
-        self.assertIn("bars.slice(-155)", html_text)  # CNYES watchlist refill
+        self.assertIn("bars.slice(-275)", html_text)  # CNYES watchlist refill
         # Antigravity review fixes: month-end setMonth clamp + MA in hi/lo.
         self.assertIn("new Date(cut.getFullYear(), tm + 1, 0).getDate()", html_text)
         self.assertIn("[5, 20].forEach(function(period)", html_text)
-        # Backend keeps 155 bars: 6 calendar months plus MA20 headroom.
+        # Backend keeps 275 bars: 12 calendar months plus MA20 headroom.
         bars = [
             {"date": f"2026-{(i // 28) + 1:02d}-{(i % 28) + 1:02d}", "o": 100 + i, "h": 101 + i, "l": 99 + i, "c": 100 + i, "v": 1000000}
-            for i in range(200)
+            for i in range(300)
         ]
         _, chart_bars = compute_multi_timeframe_metrics(bars)
-        self.assertEqual(len(chart_bars), 155)
+        self.assertEqual(len(chart_bars), 275)
 
     def test_room_mode_split_pane(self) -> None:
         comparison, watchlist, run_meta = self._sample_data()

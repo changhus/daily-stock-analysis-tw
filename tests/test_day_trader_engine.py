@@ -210,15 +210,16 @@ class TestDayTraderEngineTW(unittest.TestCase):
         self.assertIn("renderMiniCandleSvg", html)
         self.assertIn("renderMiniMacdSvg", html)
         self.assertIn('"6m"', html)
+        self.assertIn('12,"1年"', html)
         self.assertIn('"1.5m"', html)
         self.assertIn('"2.5m"', html)
-        self.assertIn('"24d"', html)
+        self.assertIn('_d <= 30', html)
         self.assertIn("dsa_cloud_wl_groups_v1", html)
         self.assertIn("hydrateLocalStocksFromCnyes", html)
 
-        # Verify 1d ~ 6m (24 business-day horizons) multi-timeframe telemetry attached on items
+        # Verify 1d ~ 12m/1y (business-day horizons 1..30d + 1..12m) multi-timeframe telemetry attached on items
         tfs = watchlist_board["items"][0]["dt_timeframes"]
-        for k in ("1d", "5d", "11d", "14d", "18d", "1m", "21d", "24d", "1.5m", "2m", "2.5m", "3m", "6m"):
+        for k in ("1d", "6d", "8d", "9d", "11d", "14d", "18d", "20d", "24d", "30d", "1m", "1.5m", "2m", "2.5m", "3m", "6m", "7m", "11m", "12m"):
             self.assertIn(k, tfs)
             self.assertIn("ret", tfs[k])
             self.assertIn("trapped", tfs[k])
