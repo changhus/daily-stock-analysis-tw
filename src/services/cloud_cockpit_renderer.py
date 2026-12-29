@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
+from .stock_focus_view import STOCK_FOCUS_CSS, render_dsa_stock_focus_tail
 
 _TAIPEI_TZ = timezone(timedelta(hours=8))
 
@@ -1547,7 +1548,7 @@ def render_cloud_cockpit_html(
     .b-accent {{ background: var(--accent-soft); color: var(--accent); border-color: rgba(56, 189, 248, 0.35); }}
     .tm-fan {{ background: rgba(15, 23, 42, 0.35); }}
   }}
-</style>
+</style><style id="stock-focus-css">{STOCK_FOCUS_CSS}</style>
 </head>
 <body>
   <header class="topbar">
@@ -5643,7 +5644,7 @@ def render_cloud_cockpit_html(
             renderToolbar();
             renderContent();
           }}
-          selectStock(dCode);
+          (window.openStockFocus && (!window.getStockViewPref || window.getStockViewPref() !== "split")) ? window.openStockFocus(dCode) : selectStock(dCode);
         }}
       }}
     }});
@@ -5920,8 +5921,7 @@ def render_cloud_cockpit_html(
     }}, 45000);
   }}
 }})();
-</script>
-</body>
+</script>{render_dsa_stock_focus_tail()}</body>
 </html>
 """
     return html_doc
