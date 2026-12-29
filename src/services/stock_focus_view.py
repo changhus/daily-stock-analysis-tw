@@ -445,9 +445,12 @@ STOCK_FOCUS_DSA_ADAPTER_JS = r"""
     }
     return out;
   }
+  function _dsaData() {
+    return window.__DSA_DATA__ || (typeof DATA !== "undefined" ? DATA : null);
+  }
   function _dsaPool() {
-    var map = {}, out = [];
-    var arr = [].concat((typeof DATA !== "undefined" && DATA.watchlist_items) || [], (typeof DATA !== "undefined" && DATA.all_items) || []);
+    var map = {}, out = [], D = _dsaData();
+    var arr = [].concat((D && D.watchlist_items) || [], (D && D.all_items) || []);
     arr.forEach(function(it) {
       var c = String((it && it.stock_code) || "").toUpperCase();
       if (!c || map[c]) return;
@@ -457,11 +460,11 @@ STOCK_FOCUS_DSA_ADAPTER_JS = r"""
   }
   window.__STOCK_FOCUS_ADAPTER__ = {
     getStock: function(code) {
-      var c = String(code || "").trim().toUpperCase(), pool = _dsaPool();
+      var c = String(code || "").trim().toUpperCase(), pool = _dsaPool(), D = _dsaData();
       var it = pool.map[c] || pool.map[c + ".TW"] || pool.map[c + ".TWO"];
       if (!it) return null;
       var raw = Array.isArray(it.dt_chart_bars) ? it.dt_chart_bars : [];
-      var dates = _dsaInferFullDates(raw.map(function(b) { return b[0]; }), (typeof DATA !== "undefined" && DATA.trade_date) || "");
+      var dates = _dsaInferFullDates(raw.map(function(b) { return b[0]; }), (D && D.trade_date) || "");
       var ohlc = raw.map(function(b) { return [+b[1], +b[2], +b[3], +b[4]]; });
       var vols = raw.map(function(b) { return +b[5] || 0; });
       var sc = String(it.stock_code || c), mkt = sc.indexOf(".TWO") >= 0 ? "TWO" : "TW";

@@ -1741,7 +1741,7 @@ def render_cloud_cockpit_html(
 
 <script>
 (function() {{
-  var DATA = {payload_json};
+  var DATA = window.__DSA_DATA__ = {payload_json};
   var LS_DISPLAY_KEY = "dsa_cloud_display_mode_v1", LS_THEME_KEY = "dsa_cloud_theme_v1", LS_WL_ADDED_KEY = "dsa_cloud_wl_added_v1";
   var LS_WL_REMOVED_KEY = "dsa_cloud_wl_removed_v1", LS_WL_GROUPS_KEY = "dsa_cloud_wl_groups_v1", LS_WL_CUSTOM_GROUPS_KEY = "dsa_cloud_wl_custom_groups_v1";
   var LS_WL_GROUP_ORDER_KEY = "dsa_cloud_wl_group_order_v1", LS_UI_LAYOUT_KEY = "dsa_cloud_ui_layout_v1", LS_BUDGET_KEY = "dsa_cloud_dt_budget_v1";
