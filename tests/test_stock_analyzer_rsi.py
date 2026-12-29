@@ -265,9 +265,12 @@ class WilderRsiFallbackTestCase(unittest.TestCase):
         if rsi_utils.fp is not None:
             native_alert = rsi_utils.wilder_rsi(alert_like, 2)
             native_screen_val = screening_daily._compute_rsi(screening_like, 14)
-            self.assertEqual(float(fb_alert.iloc[-1]), float(native_alert.iloc[-1]))
-            self.assertEqual(fb_screen_val, native_screen_val)
-            self.assertTrue(np.array_equal(fb_alert.to_numpy(), native_alert.to_numpy(), equal_nan=True))
+            # fin-primitives 4.x slightly refines fixed-scale rounding (diff ~1.7e-13 on exact 70.0 limit).
+            self.assertAlmostEqual(float(fb_alert.iloc[-1]), float(native_alert.iloc[-1]), places=11)
+            self.assertAlmostEqual(fb_screen_val, native_screen_val, places=11)
+            np.testing.assert_allclose(
+                fb_alert.to_numpy(), native_alert.to_numpy(), rtol=0.0, atol=1e-11, equal_nan=True
+            )
 
         overflow_series = pd.Series([7.9e28, 0.0, 7.9e28, 0.0], dtype="float64")
         with patch.object(rsi_utils, "fp", None):
